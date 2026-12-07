@@ -35,6 +35,9 @@ TOKEN_FILE="${PALMZZU_TOKEN_FILE:-C:/Work/palmzzu_token.txt}"
 APK_SRC="app/build/outputs/apk/release/app-release.apk"
 APK_NAME="PalmZZU-${VERSION_NAME}.apk"
 
+# 本机可复用已缓存的 Gradle（避免 wrapper 重新下载发行包）：
+#   GRADLE_BIN="/path/to/gradle" ./scripts/release.sh 0.39.0
+GRADLE_BIN="${GRADLE_BIN:-./gradlew}"
 log()  { printf '\033[1;34m[release]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[release]\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[release]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -73,7 +76,7 @@ fi
 
 # ── 1. 单测 + lint ───────────────────────────────────────────
 log "1/6 单测 + lint"
-./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug
+"$GRADLE_BIN" --console=plain :app:testDebugUnitTest :app:lintDebug
 
 log "2/6 检查 lint 无 error"
 LINT_TXT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
@@ -84,7 +87,7 @@ fi
 
 # ── 2. 构建 release ──────────────────────────────────────────
 log "3/6 构建 release APK"
-./gradlew --console=plain :app:assembleRelease
+"$GRADLE_BIN" --console=plain :app:assembleRelease
 [[ -f "$APK_SRC" ]] || die "release APK 未产出：$APK_SRC"
 
 # ── 3. 打 tag + push ─────────────────────────────────────────
