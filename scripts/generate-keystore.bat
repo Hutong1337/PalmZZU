@@ -1,53 +1,59 @@
 @echo off
 chcp 65001 >nul
-setlocal
+title PalmZZU release signing - keystore generator
+setlocal EnableExtensions EnableDelayedExpansion
+
 set "REPO_ROOT=%~dp0.."
 set "KS_DIR=F:\dsh work\PalmZZU\keystore"
 set "KS_FILE=%KS_DIR%\palmzzu-release.jks"
 set "PROPS=%REPO_ROOT%\keystore.properties"
+set "KEYTOOL=F:\jdk17\bin\keytool.exe"
 
 echo ============================================
-echo  PalmZZU 发版签名生成（只需做一次）
+echo  PalmZZU release signing (run once)
 echo ============================================
 echo.
-if exist "%KS_FILE%" (
-  echo [!] 已存在 %KS_FILE%
-  echo     如确认要覆盖重生成，请先手动删除该文件再运行本脚本。
+
+if not exist "%KEYTOOL%" (
+  echo [x] keytool not found: %KEYTOOL%
+  echo     Please tell the assistant this message.
   pause
   exit /b 1
 )
-
+if exist "%KS_FILE%" (
+  echo [!] Already exists: %KS_FILE%
+  echo     Delete it manually first if you really want to regenerate.
+  pause
+  exit /b 1
+)
 if not exist "%KS_DIR%" mkdir "%KS_DIR%"
 
 :askpw
 set "PW="
-set /p PW=请输入签名密码（自定，记住它；至少 6 位，输入时不显示）:
-if "%PW%"=="" goto askpw
-if "%PW%"==" " goto askpw
+set /p PW=Set a signing password (min 6 chars, remember it): 
+if "!PW!"=="" goto askpw
+for /f "delims=" %%A in ("!PW!") do set "PW=%%A"
 
 echo.
-echo 正在生成 keystore（RSA 4096，有效期 30 年）...
-"F:\jdk17\bin\keytool.exe" -genkeypair -v ^
-  -keystore "%KS_FILE%" -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10950 ^
-  -alias palmzzu -storepass "%PW%" -keypass "%PW%" ^
-  -dname "CN=PalmZZU, O=Lengzure233, C=CN"
+echo Generating keystore (RSA 4096, 30 years)...
+"%KEYTOOL%" -genkeypair -v -keystore "%KS_FILE%" -storetype PKCS12 -keyalg RSA -keysize 4096 -validity 10950 -alias palmzzu -storepass "!PW!" -keypass "!PW!" -dname "CN=PalmZZU, O=Lengzure233, C=CN"
 if errorlevel 1 (
   echo.
-  echo [x] 生成失败，请把上面的报错发给我。
+  echo [x] keytool failed. Send the error above to the assistant.
   pause
   exit /b 1
 )
 
 (
   echo storeFile=F:/dsh work/PalmZZU/keystore/palmzzu-release.jks
-  echo storePassword=%PW%
+  echo storePassword=!PW!
   echo keyAlias=palmzzu
-  echo keyPassword=%PW%
+  echo keyPassword=!PW!
 ) > "%PROPS%"
 
 echo.
-echo [√] keystore 已生成: %KS_FILE%
-echo [√] 已写入: %PROPS%（该文件不会进 git）
+echo [OK] keystore: %KS_FILE%
+echo [OK] properties: %PROPS%  (gitignored)
 echo.
-echo 请把 keystore 文件和密码自己备份好：以后每次发版都要用它，丢了就无法覆盖升级。
+echo Back up the .jks file and the password. Needed for every future release.
 pause
