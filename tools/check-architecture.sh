@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#
+# 分层依赖护栏：
+# 检查 app 源码的依赖方向，禁止出现反向依赖。规则：
+#   core   ← 不依赖任何业务层（可依赖 JDK/标准库）
+#   domain ← 只依赖 core（纯领域模型，禁止依赖 data/ui）
+#   data   ← 只依赖 core/domain（禁止依赖 ui）
+#   ui     ← 可依赖 core/domain/data（最上层），但**禁止 data.db / data.eas /
+#            data.ecard / data.gms / data.lib / data.auth / data.repo / data.update**
+#            这些内部实现细节之外的包，一律经 AppGraph 或 domain 模型收口。
+#
+# 本脚本被 CI 调用（见 .github/workflows/ci.yml），也可本地手动运行：
+#   bash tools/check-architecture.sh
+#
+# 返回 0 = 通过；返回 1 = 发现违规。
+#
+# ⚠️ 两条重要经验（2026-12 加固）：
+#  1. 只 grep `^import` 会漏掉**全限定名**写法（`com.palmzzu.app.data.db.Xxx`）。
+#     所以匹配的是包前缀本身，而不是 "import …"。当年就是靠全限定名把
+#     `data.db.RoomSnapshotSummary` 藏在 ui 里，commit 标题却写着「已清零」。
+#  2. 注释里的包名不该算违规（文档链接、历史说明会提到它们），所以先剥掉
+#     `//` 与 `*` 开头的注释行。
+
+set -euo pipefail
+
+SRC="app/src/main/java/com/palmzzu/app"
+
+# 去掉注释后再匹配：只保留代码行（行尾注释也一并剥掉）
+# 注意先 tr -d '\r'：源码是 CRLF，不去掉的话 $ 锚点会被 \r 顶掉。
+code_of() {
+  grep -rnE "com\.palmzzu\.app\." "$1" 2>/dev/null \
+    | tr -d '\r' \
+    | grep -vE ':[0-9]+: *(//|\*)' \
+    | sed -E 's://.*::' || true
+}
+
+# 1) domain 禁止依赖 data / ui
+domain_bad=$(code_of "$SRC/domain" | grep -E "com\.palmzzu\.app\.(data|ui)\." || true)
+
+# 2) data 禁止依赖 ui
+data_bad=$(code_of "$SRC/data" | grep -E "com\.palmzzu\.app\.ui\." || true)
+
+# 3) core 禁止依赖 domain / data / ui
+core_bad=$(code_of "$SRC/core" | grep -E "com\.palmzzu\.app\.(domain|data|ui)\." || true)
+
+# 4) ui 禁止直接依赖 data 的**内部实现包**（只允许 data.prefs 里的 *Store）
+#    这是 phase 3 + 模块化准备的成果：以前 ui 直连 Repository/Client/Entity，
+#    改完全部经 AppGraph；配置模型（UiPrefs/主题枚举/FocusPrefs）也已下沉 domain，
+#    所以 data.prefs 现在只该剩下真正碰 DataStore 的 *Store 类。
+#
+#    例外：
+#    a) **Repository 的 import 与构造注入**是正当需求 —— androidTest 要注入隔离的
+#       临时库/拦截器，必须能替换掉 AppGraph 里的真实单例。
+#    b) **`*PrefsStore` 的构造注入**同理（UiPrefsStore/FocusPrefsStore 是 data 层
+#       真实现，ui 的 ViewModel 需要它来读写偏好）。
+#    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
+ui_bad=$(code_of "$SRC/ui" \
+  | grep -E "com\.palmzzu\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
+  | grep -vE "import com\.palmzzu\.app\.data\.repo\.\w+Repository$" \
+  | grep -vE "private val \w+: \w+Repository" \
+  | grep -vE "import com\.palmzzu\.app\.data\.prefs\.\w+PrefsStore$" \
+  | grep -vE "private val \w+: \w+PrefsStore" \
+  || true)
+
+fail=0
+report() { # $1=标题 $2=内容
+  if [[ -n "$2" ]]; then
+    echo "❌ $1"
+    echo "$2"
+    fail=1
+  fi
+}
+
+report "架构违规：domain 层反向依赖了 data/ui ——" "$domain_bad"
+report "架构违规：data 层反向依赖了 ui ——" "$data_bad"
+report "架构违规：core 层反向依赖了 domain/data/ui ——" "$core_bad"
+report "架构违规：ui 层直连了 data 的内部实现包（应经 AppGraph 或 domain 模型）——" "$ui_bad"
+
+if [[ $fail -eq 0 ]]; then
+  echo "✅ 分层依赖方向检查通过（core → domain → data → ui 单向，ui 不碰 data 实现包）"
+fi
+
+exit $fail
