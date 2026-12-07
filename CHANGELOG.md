@@ -6,7 +6,7 @@
 
 ---
 
-## 0.39.0（未发布）
+## 0.39.0（2026-12-07）
 
 - **项目更名 PalmZZU**：显示名、`rootProject.name`、applicationId 与 Kotlin 包名（`com.zzupocket.app` → `com.palmzzu.app`）、
   主题/样式名、数据库文件名（`zzupocket.db` → `palmzzu.db`）、文档与脚本统一改名。
