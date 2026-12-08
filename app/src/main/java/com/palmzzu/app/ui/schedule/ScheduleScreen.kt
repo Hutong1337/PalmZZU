@@ -159,11 +159,22 @@ fun ScheduleScreen(
                 },
                 actions = {
                     if (!state.gradMode) {
-                        IconButton(onClick = { vm.openPlanEditor() }) {
+                        // 未登录时课表不渲染，补录日程也就没有落点 —— 直接带去登录，
+                        // 免得打开一个保存后也看不见的编辑框。
+                        IconButton(onClick = { if (state.loggedIn) vm.openPlanEditor() else onOpenLogin() }) {
                             Icon(Icons.Filled.Add, contentDescription = "添加日程")
                         }
                     }
-                    IconButton(onClick = { if (state.gradMode) vm.loadGmsWeek(force = true) else vm.refresh() }) {
+                    IconButton(
+                        onClick = {
+                            when {
+                                // 研究生课表走独立会话：未登录统一认证也能刷新
+                                state.gradMode -> vm.loadGmsWeek(force = true)
+                                !state.loggedIn -> onOpenLogin()
+                                else -> vm.refresh()
+                            }
+                        },
+                    ) {
                         Icon(Icons.Filled.Refresh, contentDescription = "刷新课表")
                     }
                     // 顶栏只留一个设置入口：教学周、显示、背景、入学年、课程总览都在里面
@@ -292,7 +303,9 @@ fun ScheduleScreen(
 
                 // gradMode 优先：从 0.31.0 覆盖升级的账号可能已有学期缓存，weeks 非空；
                 // 只看 weeks 会让研究生区块和底部兜底入口都被本科周表格挡住。
-                state.gradMode || state.weeks.isEmpty() -> NoSemesterBlock(
+                // 未登录同样走这里：即使本地还留着上次的学期/课表缓存，也不渲染课表内容，
+                // 只显示登录提示（NoSemesterBlock 内 !loggedIn 分支排在 loading 之前）。
+                state.gradMode || state.weeks.isEmpty() || !state.loggedIn -> NoSemesterBlock(
                     loggedIn = state.loggedIn,
                     loading = state.loading,
                     gradMode = state.gradMode,
@@ -1435,20 +1448,28 @@ private fun NoSemesterBlock(
                 }
             }
 
-            loading -> {
-                CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                Spacer(Modifier.height(12.dp))
-                Text("正在获取课表…", style = MaterialTheme.typography.bodyMedium)
-            }
-
+            // 未登录必须排在 loading 之前：否则「未登录 + 本地无缓存」会一直停在转圈态，
+            // 登录入口永远出不来（2026-12-08 用户反馈：未登录进课表页只看到"正在获取课表…"）。
             !loggedIn -> {
-                Text("登录后查看课表", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
+                Text("未登录", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "登录后可以查看课表、今日课程与教学周。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
                 Button(onClick = onLogin) {
                     Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("登录")
                 }
+            }
+
+            loading -> {
+                CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                Spacer(Modifier.height(12.dp))
+                Text("正在获取课表…", style = MaterialTheme.typography.bodyMedium)
             }
 
             else -> {

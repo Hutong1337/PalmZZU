@@ -27,10 +27,10 @@ import androidx.compose.ui.unit.dp
 import com.palmzzu.app.BuildConfig
 
 /** 本仓库地址（改仓库时与 AppUpdate.RELEASES_URL、release.sh 同步） */
-private const val REPO_URL = "https://github.com/Lengzure233/PalmZZU"
+private const val REPO_URL = "https://github.com/Hutong1337/PalmZZU"
 
 /** 作者主页 */
-private const val AUTHOR_URL = "https://github.com/Lengzure233"
+private const val AUTHOR_URL = "https://github.com/Hutong1337"
 
 /**
  * 「关于」页：**这个 App 是什么、数据从哪来、怎么用你的数据、开源与致谢**。

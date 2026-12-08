@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 主题图标（A13 monochrome）单色层：双圆角方块剪影（交叠关系即剪影） -->
+<!-- 主题图标（Android 13 monochrome）单色层：双圆角方块剪影。
+     两个同色路径叠加即为并集轮廓，交叠处不会出现深浅差。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,8 +8,8 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M55,46 h14 a9,9 0 0 1 9,9 v14 a9,9 0 0 1 -9,9 h-14 a9,9 0 0 1 -9,-9 v-14 a9,9 0 0 1 9,-9 z" />
+        android:pathData="M38.4649,31 H54.2018 A7.4649,7.4649 0 0 1 61.6667,38.4649 V54.2018 A7.4649,7.4649 0 0 1 54.2018,61.6667 H38.4649 A7.4649,7.4649 0 0 1 31,54.2018 V38.4649 A7.4649,7.4649 0 0 1 38.4649,31 Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M39,30 h14 a9,9 0 0 1 9,9 v14 a9,9 0 0 1 -9,9 h-14 a9,9 0 0 1 -9,-9 v-14 a9,9 0 0 1 9,-9 z" />
+        android:pathData="M53.7982,46.3333 H69.5351 A7.4649,7.4649 0 0 1 77,53.7982 V69.5351 A7.4649,7.4649 0 0 1 69.5351,77 H53.7982 A7.4649,7.4649 0 0 1 46.3333,69.5351 V53.7982 A7.4649,7.4649 0 0 1 53.7982,46.3333 Z" />
 </vector>

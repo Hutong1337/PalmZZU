@@ -33,11 +33,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +88,7 @@ import com.palmzzu.app.ui.news.NewsScreen
 import com.palmzzu.app.ui.news.NewsViewModel
 import com.palmzzu.app.ui.news.canOpenAiDetail
 import com.palmzzu.app.ui.about.AboutScreen
+import com.palmzzu.app.ui.liushui.LiuShuiScreen
 import com.palmzzu.app.ui.settings.AiProviderScreen
 import com.palmzzu.app.ui.settings.ClassReminderSettingsScreen
 import com.palmzzu.app.ui.settings.WidgetSettingsScreen
@@ -127,6 +130,14 @@ enum class Destination(
     /** 底栏第三格的两个候选；具体显示哪一个由 [UiPrefs.dockThirdSlot] 决定 */
     FOCUS(AppRoutes.FOCUS, "记录", Icons.Filled.Timer, Icons.Outlined.Timer),
     NEWS(AppRoutes.NEWS, "资讯雷达", Icons.Filled.Radar, Icons.Outlined.Radar),
+    // 流水：直接用 Material 的 ReceiptLong（票据 + 明细线），filled/outlined 区分选中态；
+    // 页面本体后续开发，先进底栏占位，图标规范见《流水图标实装交接包.md》。
+    LIUSHUI(
+        AppRoutes.LIUSHUI,
+        "流水",
+        Icons.AutoMirrored.Filled.ReceiptLong,
+        Icons.AutoMirrored.Outlined.ReceiptLong,
+    ),
     CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
 }
 
@@ -176,12 +187,14 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val context = LocalContext.current
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     // 底栏第三格三态：记录（默认，和 0.36.x 一致）/ 资讯雷达 / 隐藏。
-    // 隐藏时收成三格，三格均匀排布；选中哪一格由下面的 currentRoute 判定。
+    // 隐藏时收成四格（首页 / 课表 / 流水 / 更多），四格均匀排布；选中哪一格由下面的 currentRoute 判定。
+    // 「流水」固定占第 4 格，不参与这套设置，这样「第三格」的说法和设置页文案都不用改。
     val dockDestinations = when (prefs.dockThirdSlot) {
         DockThirdSlot.FOCUS -> listOf(
             Destination.TODAY,
             Destination.SCHEDULE,
             Destination.FOCUS,
+            Destination.LIUSHUI,
             Destination.CAMPUS,
         )
 
@@ -189,12 +202,14 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
             Destination.TODAY,
             Destination.SCHEDULE,
             Destination.NEWS,
+            Destination.LIUSHUI,
             Destination.CAMPUS,
         )
 
         DockThirdSlot.NONE -> listOf(
             Destination.TODAY,
             Destination.SCHEDULE,
+            Destination.LIUSHUI,
             Destination.CAMPUS,
         )
     }
@@ -317,7 +332,6 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
                         onOpenSchedule = { switchTab(Destination.SCHEDULE.route) },
                         onOpenElectricity = { navController.navigate(ROUTE_ELECTRICITY) },
-                        onOpenCard = { navController.navigate(ROUTE_CARD) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                     )
@@ -330,6 +344,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         },
                         onOpenDisplaySettings = { navController.navigate(ROUTE_DISPLAY) },
                     )
+                }
+                composable(Destination.LIUSHUI.route) {
+                    // 流水分区：本轮落「图标 + 底栏入口 + 路由骨架 + 校园卡消费入口迁移」，
+                    // 收支读取 / 汇总 / 明细等主功能待方案确认后再开发。
+                    // 路由排在这里（课表之后）只是源码顺序，底栏位置由 dockDestinations 决定。
+                    LiuShuiScreen(onOpenCard = { navController.navigate(ROUTE_CARD) })
                 }
                 composable(AppRoutes.FOCUS) {
                     // 底栏 tab（第三格选「记录」时）与「更多 → 学习记录」共用同一页。

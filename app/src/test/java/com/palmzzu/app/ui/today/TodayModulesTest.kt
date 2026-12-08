@@ -21,7 +21,7 @@ class TodayModulesTest {
         val layout = TodayModules.resolved(
             listOf(
                 TodayModules.TODAY_MODULE_SCHEDULE,
-                TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_TIMELINE,
             ),
             setOf(TodayModules.TODAY_MODULE_TIMELINE),
@@ -34,17 +34,17 @@ class TodayModulesTest {
     fun `隐藏的模块不再渲染`() {
         val layout = TodayModules.resolved(
             emptyList(),
-            setOf(TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_LIBRARY),
+            setOf(TodayModules.TODAY_MODULE_ELECTRICITY, TodayModules.TODAY_MODULE_LIBRARY),
         )
         val ids = layout.map { it.first }
-        assertFalse(TodayModules.TODAY_MODULE_CARD in ids.filter { id ->
+        assertFalse(TodayModules.TODAY_MODULE_ELECTRICITY in ids.filter { id ->
             layout.first { it.first == id }.second
         })
         assertFalse(TodayModules.TODAY_MODULE_LIBRARY in ids.filter { id ->
             layout.first { it.first == id }.second
         })
         // 其余模块不受影响
-        assertTrue(layout.first { it.first == TodayModules.TODAY_MODULE_ELECTRICITY }.second)
+        assertTrue(layout.first { it.first == TodayModules.TODAY_MODULE_ROOMS }.second)
     }
 
     @Test
@@ -53,16 +53,15 @@ class TodayModulesTest {
         //（模拟用户表是旧版本存下的、新版本加了新模块的场景）：
         // 规则 = 用户顺序原样保留 + 缺省模块按默认顺序**追加到末尾** + 时间轴钉最前。
         val layout = TodayModules.resolved(
-            listOf("ghost", TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_ELECTRICITY),
+            listOf("ghost", TodayModules.TODAY_MODULE_LIBRARY, TodayModules.TODAY_MODULE_ELECTRICITY),
             emptySet(),
         )
         assertEquals(
             listOf(
                 TodayModules.TODAY_MODULE_TIMELINE,
-                TodayModules.TODAY_MODULE_CARD,
+                TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
                 TodayModules.TODAY_MODULE_SCHEDULE,
-                TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_ROOMS,
             ),
             layout.map { it.first },
@@ -72,11 +71,11 @@ class TodayModulesTest {
     @Test
     fun `重复 id 去重`() {
         val layout = TodayModules.resolved(
-            listOf(TodayModules.TODAY_MODULE_CARD, TodayModules.TODAY_MODULE_CARD),
+            listOf(TodayModules.TODAY_MODULE_LIBRARY, TodayModules.TODAY_MODULE_LIBRARY),
             emptySet(),
         )
         assertEquals(
-            layout.map { it.first }.count { it == TodayModules.TODAY_MODULE_CARD },
+            layout.map { it.first }.count { it == TodayModules.TODAY_MODULE_LIBRARY },
             1,
         )
     }

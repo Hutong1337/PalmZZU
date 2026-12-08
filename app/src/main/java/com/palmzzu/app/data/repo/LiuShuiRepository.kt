@@ -1,0 +1,127 @@
+package com.palmzzu.app.data.repo
+
+import com.palmzzu.app.data.db.LiuShuiTxnDao
+import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.data.liushui.AlipayCsvParser
+import com.palmzzu.app.data.liushui.BillParsing
+import com.palmzzu.app.data.liushui.WeChatXlsxParser
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * 流水台账仓库：写路径两条——支付宝 CSV、微信 XLSX；读路径是整表流。
+ *
+ * 把解析和落库放在同一个方法里，是为了让「导入」在界面上只有一个结果：
+ * 解析了多少行、新进多少、重复多少、跳过多少（以及为什么跳）。
+ * 用户拿到的是一句话结论，而不是"导入完成"这种没法对账的提示。
+ *
+ * 主键是各渠道自己的交易单号，所以同一份账单重复导入只会命中唯一约束、不会翻倍；
+ * 支付宝和微信的单号空间不重叠，两边的记录可以共存在一张表里。
+ */
+class LiuShuiRepository(
+    private val dao: LiuShuiTxnDao,
+) {
+
+    data class ImportOutcome(
+        val parsed: Int,
+        val inserted: Int,
+        val duplicates: Int,
+        val skipped: List<String>,
+        /** 展示用：「CSV · GBK」/「XLSX」 */
+        val format: String,
+        val dateFrom: Long?,
+        val dateTo: Long?,
+    ) {
+        val nothingParsed: Boolean get() = parsed == 0
+    }
+
+    fun observeAll(): Flow<List<LiuShuiTxnEntity>> = dao.observeAll()
+
+    suspend fun clear(): Unit = dao.clear()
+
+    /** 保存用户填的「来源 / 用途备注 / 手动分类」；金额等账单字段不在这里改。 */
+    suspend fun updateDetails(
+        id: String,
+        source: String,
+        note: String,
+        manualCategory: String?,
+    ) = dao.updateDetails(id, source.trim(), note.trim(), manualCategory ?: "")
+
+    suspend fun importAlipayCsv(bytes: ByteArray): ImportOutcome {
+        val parsed = AlipayCsvParser.parse(bytes)
+        return persist(
+            rows = parsed.rows,
+            skipped = parsed.skipped,
+            source = SOURCE_ALIPAY,
+            format = "CSV · ${parsed.encoding}",
+            dateFrom = parsed.dateFrom,
+            dateTo = parsed.dateTo,
+        )
+    }
+
+    suspend fun importWeChatXlsx(bytes: ByteArray): ImportOutcome {
+        val parsed = WeChatXlsxParser.parse(bytes)
+        return persist(
+            rows = parsed.rows,
+            skipped = parsed.skipped,
+            source = SOURCE_WECHAT,
+            format = "XLSX",
+            dateFrom = parsed.dateFrom,
+            dateTo = parsed.dateTo,
+        )
+    }
+
+    private suspend fun persist(
+        rows: List<BillParsing.BillRow>,
+        skipped: List<String>,
+        source: String,
+        format: String,
+        dateFrom: Long?,
+        dateTo: Long?,
+    ): ImportOutcome {
+        if (rows.isEmpty()) {
+            return ImportOutcome(
+                parsed = 0,
+                inserted = 0,
+                duplicates = 0,
+                skipped = skipped.ifEmpty { listOf("文件里没有可导入的交易") },
+                format = format,
+                dateFrom = null,
+                dateTo = null,
+            )
+        }
+        val now = System.currentTimeMillis()
+        val entities = rows.map {
+            LiuShuiTxnEntity(
+                id = it.id,
+                source = source,
+                ts = it.ts,
+                direction = it.direction,
+                amountCents = it.amountCents,
+                counterpart = it.counterpart,
+                goods = it.goods,
+                type = it.type,
+                status = it.status,
+                refundCents = it.refundCents,
+                counted = it.counted,
+                importedAt = now,
+            )
+        }
+        val results = dao.insertIgnore(entities)
+        val inserted = results.count { it != -1L }
+        return ImportOutcome(
+            parsed = rows.size,
+            inserted = inserted,
+            duplicates = rows.size - inserted,
+            skipped = skipped,
+            format = format,
+            dateFrom = dateFrom,
+            dateTo = dateTo,
+        )
+    }
+
+    companion object {
+        const val SOURCE_ALIPAY = "alipay"
+        const val SOURCE_WECHAT = "wechat"
+        const val SOURCE_CARD = "card"
+    }
+}

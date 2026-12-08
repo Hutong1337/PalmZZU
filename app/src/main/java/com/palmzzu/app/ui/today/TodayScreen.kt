@@ -76,7 +76,8 @@ private val TIME_FMT = SimpleDateFormat("HH:mm", Locale.getDefault())
 /**
  * 「首页」页（原「今天」）。
  *
- * 结构：**今天的时间轴**（上课 / 已完成的专注）+ 今天的日程 + 几张现成数据的卡片（电费、校园卡）。
+ * 结构：**今天的时间轴**（上课 / 已完成的专注）+ 今天的日程 + 几张现成数据的卡片（电费、图书馆、空教室）。
+ * 校园卡消费卡已于 2026-12-08 迁到「流水」分区，首页不再出现。
  * 时间轴只做"我这一天长什么样"，不做成就/打卡那套通用番茄钟的东西，
  * 也不画课间空档、不提示"够不够一个番茄"—— 那些是替用户做安排，属于噪音。
  */
@@ -87,16 +88,13 @@ fun TodayScreen(
     onOpenDiagnostics: () -> Unit,
     onOpenSchedule: () -> Unit,
     onOpenElectricity: () -> Unit,
-    onOpenCard: () -> Unit,
     onOpenLibrary: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
-    cardVm: TodayCardViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val timeline by timelineVm.state.collectAsStateWithLifecycle()
-    val card by cardVm.state.collectAsStateWithLifecycle()
 
     // 首页模块自定义（issue #19）：顺序 + 隐藏，从 UiPrefs 读
     val scope = rememberCoroutineScope()
@@ -108,11 +106,10 @@ fun TodayScreen(
 
     // 从登录页返回、或从后台切回来时重新确认登录态并补一次刷新。
     // 少了这一步，登录成功回到「今天」仍会显示"未登录"——因为 ViewModel 不会重建。
-    // 时间轴和校园卡也要重算：刚在专注页记完一笔，回到这里就该看到。
+    // 时间轴也要重算：刚在专注页记完一笔，回到这里就该看到。
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         vm.onResume()
         timelineVm.reload()
-        cardVm.reload()
     }
 
     Scaffold(
@@ -189,9 +186,6 @@ fun TodayScreen(
                             onOpen = onOpenElectricity,
                         )
 
-                    TodayModules.TODAY_MODULE_CARD ->
-                        // ④ 校园卡：余额 + 今日消费
-                        TodayCardBalanceCard(state = card, onOpen = onOpenCard)
                 }
             }
 

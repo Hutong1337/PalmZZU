@@ -90,6 +90,9 @@ class UiPrefsStore(context: Context) {
             todayModuleOrder = p[KEY_TODAY_MODULE_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             todayModulesHidden = p[KEY_TODAY_MODULES_HIDDEN]?.split(',')?.filter { it.isNotBlank() }?.toSet()
                 ?: emptySet(),
+            liushuiDailyLimitCents = p[KEY_LIUSHUI_DAILY_LIMIT] ?: 0L,
+            liushuiWeeklyLimitCents = p[KEY_LIUSHUI_WEEKLY_LIMIT] ?: 0L,
+            liushuiMonthlyLimitCents = p[KEY_LIUSHUI_MONTHLY_LIMIT] ?: 0L,
         )
     }
 
@@ -175,6 +178,15 @@ class UiPrefsStore(context: Context) {
     suspend fun setShowDescriptions(v: Boolean) = store.edit { p -> p[KEY_SHOW_DESCRIPTIONS] = v }
 
     suspend fun setDockThirdSlot(v: DockThirdSlot) = store.edit { p -> p[KEY_DOCK_THIRD_SLOT] = v.name }
+
+    /** 流水消费额度（分）；0 = 关闭该周期的警示。 */
+    suspend fun setLiuShuiLimit(period: String, cents: Long) = store.edit { p ->
+        when (period) {
+            "day" -> p[KEY_LIUSHUI_DAILY_LIMIT] = cents.coerceAtLeast(0)
+            "week" -> p[KEY_LIUSHUI_WEEKLY_LIMIT] = cents.coerceAtLeast(0)
+            else -> p[KEY_LIUSHUI_MONTHLY_LIMIT] = cents.coerceAtLeast(0)
+        }
+    }
 
     suspend fun setClassReminderEnabled(v: Boolean) = store.edit { p -> p[KEY_CLASS_REMINDER_ENABLED] = v }
 
@@ -351,6 +363,11 @@ class UiPrefsStore(context: Context) {
         val KEY_UPDATE_MUTED = stringPreferencesKey("update_muted_version")
         val KEY_TODAY_MODULE_ORDER = stringPreferencesKey("today_module_order")
         val KEY_TODAY_MODULES_HIDDEN = stringPreferencesKey("today_modules_hidden")
+
+        /** 流水消费额度（分），0 = 未设 */
+        val KEY_LIUSHUI_DAILY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_daily_limit_cents")
+        val KEY_LIUSHUI_WEEKLY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_weekly_limit_cents")
+        val KEY_LIUSHUI_MONTHLY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_monthly_limit_cents")
 
         /** 旧版（0.31.6 及以前）研究生周次锚点：只保留键名用于一次性清理 */
         val KEY_GMS_WEEK_ONE = androidx.datastore.preferences.core.longPreferencesKey("gms_week_one_epoch_day")

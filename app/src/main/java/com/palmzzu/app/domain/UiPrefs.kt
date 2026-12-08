@@ -207,6 +207,15 @@ data class UiPrefs(
      * 时间轴是首页的核心，不在可隐藏之列。
      */
     val todayModulesHidden: Set<String> = emptySet(),
+    /**
+     * 流水页的消费额度（分）。0 = 没设，不参与红色警示与周期评估。
+     *
+     * 存在偏好里而不是数据库：它是「界面警示阈值」，不参与账目本身；
+     * 换设备、清数据时可以跟着界面设置一起丢，不影响已导入的账单。
+     */
+    val liushuiDailyLimitCents: Long = 0,
+    val liushuiWeeklyLimitCents: Long = 0,
+    val liushuiMonthlyLimitCents: Long = 0,
 ) {
     val dayCount: Int get() = if (showWeekend) 7 else 5
 

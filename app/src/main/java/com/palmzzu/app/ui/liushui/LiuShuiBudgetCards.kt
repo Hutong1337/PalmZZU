@@ -1,0 +1,240 @@
+package com.palmzzu.app.ui.liushui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import com.palmzzu.app.domain.BudgetLimits
+import com.palmzzu.app.domain.BudgetPeriod
+import com.palmzzu.app.domain.BudgetStatus
+import com.palmzzu.app.domain.BudgetVerdict
+import com.palmzzu.app.domain.PeriodReview
+import kotlin.math.roundToLong
+
+/**
+ * 「消费额度」卡：今日 / 本周 / 本月三条，超出额度转红并给一句差额。
+ *
+ * 额度存在偏好里，单位是元，但内部一律用分算——显示与输入都在这里做一次换算。
+ */
+@Composable
+internal fun BudgetLimitsCard(
+    limits: BudgetLimits,
+    statuses: List<BudgetStatus>,
+    onEdit: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("消费额度", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "设置消费额度",
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (!limits.hasAny) {
+                Text(
+                    "还没有设置额度。设了之后，今日/本周/本月的支出一旦超线就会变红提醒。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                statuses.forEach { status ->
+                    BudgetStatusRow(status)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BudgetStatusRow(status: BudgetStatus) {
+    val exceeded = status.exceeded
+    val color = if (exceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                status.period.label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "¥" + formatMoney(status.spentCents) + " / ¥" + formatMoney(status.limitCents),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (exceeded) FontWeight.SemiBold else FontWeight.Normal,
+                color = color,
+            )
+        }
+        if (exceeded) {
+            Text(
+                "已超出 ¥" + formatMoney(status.spentCents - status.limitCents) + "，注意控制支出",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+/** 额度设置对话框；0 表示关闭该周期的提醒。 */
+@Composable
+internal fun BudgetLimitsDialog(
+    limits: BudgetLimits,
+    onDismiss: () -> Unit,
+    onSave: (Long, Long, Long) -> Unit,
+) {
+    var dayText by remember { mutableStateOf(yuanText(limits.dailyCents)) }
+    var weekText by remember { mutableStateOf(yuanText(limits.weeklyCents)) }
+    var monthText by remember { mutableStateOf(yuanText(limits.monthlyCents)) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("消费额度") },
+        text = {
+            Column {
+                Text(
+                    "按元填写，留空或填 0 表示不提醒该周期。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                LimitField("每日上限", dayText) { dayText = it }
+                Spacer(Modifier.height(8.dp))
+                LimitField("每周上限", weekText) { weekText = it }
+                Spacer(Modifier.height(8.dp))
+                LimitField("每月上限", monthText) { monthText = it }
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val day = parseYuan(dayText)
+                val week = parseYuan(weekText)
+                val month = parseYuan(monthText)
+                if (day < 0 || week < 0 || month < 0) {
+                    error = "金额要填正数，或者留空表示不提醒"
+                } else {
+                    onSave(day, week, month)
+                }
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun LimitField(label: String, value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private fun yuanText(cents: Long): String =
+    if (cents <= 0) "" else String.format(java.util.Locale.CHINA, "%.2f", cents / 100.0).trimEnd('0').trimEnd('.')
+
+/** "12.5" → 1250 分；空串 → 0（=关闭）；非法 → -1。 */
+private fun parseYuan(text: String): Long {
+    val raw = text.trim()
+    if (raw.isEmpty()) return 0
+    val v = raw.replace("¥", "").replace(",", "").toDoubleOrNull() ?: return -1
+    if (v < 0 || v > 10_000_000) return -1
+    return (v * 100).roundToLong()
+}
+
+/**
+ * 已结束周期的回顾卡（上周 / 上月）：结论 + 一句话总结 + 建议。
+ *
+ * 「节俭 / 正常 / 超支」用三套容器色，深色模式下会自动换成对应的深色容器，
+ * 不写死颜色，保证和「外观」设置里的强调色、明暗、对比度一起走。
+ */
+@Composable
+internal fun PeriodReviewCard(review: PeriodReview) {
+    val (bg, fg) = when (review.verdict) {
+        BudgetVerdict.FRUGAL -> MaterialTheme.colorScheme.secondaryContainer to
+            MaterialTheme.colorScheme.onSecondaryContainer
+        BudgetVerdict.NORMAL -> MaterialTheme.colorScheme.surfaceContainerHigh to
+            MaterialTheme.colorScheme.onSurface
+        BudgetVerdict.OVERSPENT -> MaterialTheme.colorScheme.errorContainer to
+            MaterialTheme.colorScheme.onErrorContainer
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = bg),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    review.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = fg,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    review.verdict.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = fg,
+                )
+            }
+            Text(
+                "${review.start} ~ ${review.endInclusive} · ${review.count} 笔",
+                style = MaterialTheme.typography.bodySmall,
+                color = fg.copy(alpha = 0.75f),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(review.summary, style = MaterialTheme.typography.bodyMedium, color = fg)
+            review.suggestions.forEach { line ->
+                Spacer(Modifier.height(6.dp))
+                Text("· $line", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
+            }
+        }
+    }
+}

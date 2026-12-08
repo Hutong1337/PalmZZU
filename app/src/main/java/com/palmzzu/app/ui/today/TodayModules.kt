@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
  * 首页模块的定义与解析（issue #19：模块可隐藏、可调序）。
  *
  * 时间轴（[TODAY_MODULE_TIMELINE]）是首页的核心，**不可隐藏**但可以调序；
- * 其余模块都能隐藏——有同学根本用不到校园卡。
+ * 其余模块都能隐藏——有同学根本用不到图书馆、空教室或宿舍电量。
+ *
+ * 「校园卡消费」不再是首页模块：入口已迁到「流水」分区（余额/今日消费/明细都在那边）。
  */
 object TodayModules {
 
@@ -37,7 +39,6 @@ object TodayModules {
     const val TODAY_MODULE_LIBRARY = "library"
     const val TODAY_MODULE_ROOMS = "rooms"
     const val TODAY_MODULE_ELECTRICITY = "electricity"
-    const val TODAY_MODULE_CARD = "card"
 
     /** 默认顺序（= 0.36.x 的固定版式） */
     val DEFAULT_ORDER = listOf(
@@ -46,7 +47,6 @@ object TodayModules {
         TODAY_MODULE_LIBRARY,
         TODAY_MODULE_ROOMS,
         TODAY_MODULE_ELECTRICITY,
-        TODAY_MODULE_CARD,
     )
 
     /** 展示名（自定义编辑器里用） */
@@ -56,7 +56,6 @@ object TodayModules {
         TODAY_MODULE_LIBRARY to "图书馆 · 座位预约",
         TODAY_MODULE_ROOMS to "空教室查询",
         TODAY_MODULE_ELECTRICITY to "宿舍电量",
-        TODAY_MODULE_CARD to "校园卡",
     )
 
     /** 可隐藏的模块（时间轴除外） */
@@ -65,7 +64,6 @@ object TodayModules {
         TODAY_MODULE_LIBRARY,
         TODAY_MODULE_ROOMS,
         TODAY_MODULE_ELECTRICITY,
-        TODAY_MODULE_CARD,
     )
 
     /**

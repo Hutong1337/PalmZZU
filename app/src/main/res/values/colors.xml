@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#FFFBFE</color>
-    <!-- 启动器图标桌面背景（浅色模式，纸白，配合 G1 日版前景）；深色模式覆盖在 values-night/colors.xml -->
+    <!-- 启动器图标桌面背景：与仓库根 icon.png 的纸白底色一致（#F7F7F4），
+         深浅色模式统一，不随主题切换（图标是品牌，不再做夜版）。 -->
     <color name="ic_launcher_background">#F7F7F4</color>
 
     <!--

@@ -53,14 +53,14 @@ object AppUpdate {
 object AppReleaseClient {
 
     /**
-     * 发布源：本仓库（Lengzure233/PalmZZU）的 GitHub Releases。
+     * 发布源：本仓库（Hutong1337/PalmZZU）的 GitHub Releases。
      *
      * 仓库必须是 **public**：未登录调用 api.github.com 限 60 次/小时/IP，私有仓直接 404
      * （[latest] 静默返回 null，不打扰用户）。Release 需挂 `.apk` 资产，
      * 否则拿不到直链，界面退化为打开 Release 页（CampusScreen 已处理 downloadUrl=null）。
      */
     private const val RELEASES_URL =
-        "https://api.github.com/repos/Lengzure233/PalmZZU/releases/latest"
+        "https://api.github.com/repos/Hutong1337/PalmZZU/releases/latest"
 
     /** 检测只求「问一下」：起连/整次都用短超时，开屏静默场景与手动场景都不该卡很久 */
     private val http = OkHttpClient.Builder()
@@ -89,7 +89,7 @@ object AppReleaseClient {
                     version = version.removePrefix("v").removePrefix("V"),
                     notes = root["body"]?.jsonPrimitive?.content.orEmpty(),
                     pageUrl = root["html_url"]?.jsonPrimitive?.content
-                        ?: "https://github.com/Lengzure233/PalmZZU/releases/latest",
+                        ?: "https://github.com/Hutong1337/PalmZZU/releases/latest",
                     downloadUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content,
                 )
             }

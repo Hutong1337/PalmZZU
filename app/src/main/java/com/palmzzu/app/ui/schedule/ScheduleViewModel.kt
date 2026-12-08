@@ -630,7 +630,14 @@ cacheNoticeNeedsLogin = expired,
         // 用户重登一次、界面一模一样，形成死循环（2026-10-14 用户报告）。
         // 本地令牌有效就按"已登录"渲染；教务被拒是另一回事，交给 error 说明。
         val loggedIn = auth.isLoggedIn()
-        _state.update { it.copy(started = true, loading = true, error = null, loggedIn = loggedIn) }
+        // 未登录：课表内容一律不上屏（本地缓存也不画），只留登录入口。
+        // 旧逻辑在未登录时照样读本地学期/课表缓存并渲染 —— 退出登录后仍能看到课表；
+        // 全新安装（本地无缓存）时又会把 loading 停在 true，界面永远转圈"正在获取课表…"。
+        if (!loggedIn) {
+            publishLoggedOut()
+            return
+        }
+        _state.update { it.copy(started = true, loading = true, error = null, loggedIn = true) }
         try {
             var all = repo.semesters()
             if (all.isEmpty() && loggedIn) {
@@ -669,6 +676,50 @@ cacheNoticeNeedsLogin = expired,
         } catch (e: Throwable) {
             // 走到这里说明本地库读取都失败了（不是网络）：真异常才红条
             _state.update { it.copy(loading = false, error = e.toUserMessage()) }
+        }
+    }
+
+    /**
+     * 未登录时发布的状态：清掉一切课表内容，只留登录入口。
+     *
+     * 本科课表依赖统一认证令牌，令牌没了就不该再显示缓存 —— 退出登录或令牌过期后
+     * 还能看到课表是很直接的隐私问题；顺带修掉「本地无缓存时 loading 永远为 true、
+     * 界面无限转圈」的旧行为。研究生课表走独立会话，只有在研究生会话也失效时
+     * 才把 grad 视图一起清掉。
+     */
+    private fun publishLoggedOut() {
+        val keepGradView = _state.value.gradMode &&
+            runCatching { gmsSource.hasSession() }.getOrDefault(false)
+        _state.update {
+            it.copy(
+                started = true,
+                loading = false,
+                syncing = false,
+                refreshing = false,
+                loggedIn = false,
+                error = null,
+                notice = null,
+                cacheNotice = null,
+                cacheNoticeNeedsLogin = false,
+                dataFetchedAt = null,
+                allSemesters = emptyList(),
+                semesters = emptyList(),
+                selectedSemester = null,
+                allSessions = emptyList(),
+                courses = emptyList(),
+                periods = emptyList(),
+                plans = emptyList(),
+                weekIndex = 1,
+                weekResolvedOn = null,
+                gradMode = keepGradView,
+                gmsLessons = if (keepGradView) it.gmsLessons else emptyList(),
+                gmsSemester = if (keepGradView) it.gmsSemester else null,
+                gmsSessions = if (keepGradView) it.gmsSessions else emptyList(),
+                gmsCourses = if (keepGradView) it.gmsCourses else emptyList(),
+                gmsBusy = false,
+                gmsError = null,
+                gmsDialogOpen = false,
+            )
         }
     }
 
@@ -1401,14 +1452,16 @@ cacheNoticeNeedsLogin = expired,
     }
 
     fun refresh() {
+        // 未登录时刷新没有意义：把界面锁回登录提示（本地缓存也不画），
+        // 而不是留下一条"未登录，无法刷新课表"的红字挡在提示上方。
+        if (!auth.isLoggedIn()) {
+            publishLoggedOut()
+            return
+        }
         val semester = _state.value.selectedSemester
         viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, syncing = true) }
             try {
-                if (!auth.isLoggedIn()) {
-                    _state.update { it.copy(loading = false, error = "未登录，无法刷新课表") }
-                    return@launch
-                }
                 // ① 先把缓存画出来（loadSemester 渲染本地 + 同步放后台）：
                 // 旧顺序是学期列表网络请求在前、loadSemester 在后，验证网关黑洞期光第一笔
                 // 就吃满 15s 连接超时，期间整页 spinner 毫无变化——点刷新没反应

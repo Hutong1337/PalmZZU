@@ -18,6 +18,7 @@ import com.palmzzu.app.data.room.RoomCatalog
 import com.palmzzu.app.data.repo.CardRepository
 import com.palmzzu.app.data.repo.ElectricityRepository
 import com.palmzzu.app.data.repo.FocusRepository
+import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.data.repo.RoomRepository
 import com.palmzzu.app.data.repo.ScheduleRepository
 import com.palmzzu.app.core.net.HttpClients
@@ -179,6 +180,10 @@ object AppGraph {
     }
 
     val focusRepository: FocusRepository by lazy { FocusRepository(db) }
+
+    val liuShuiRepository: LiuShuiRepository by lazy {
+        LiuShuiRepository(db.liuShuiTxnDao())
+    }
 
     val cardRepository: CardRepository by lazy {
         CardRepository(db, ecardClient, authRepository)

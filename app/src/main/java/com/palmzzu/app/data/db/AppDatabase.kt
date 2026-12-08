@@ -169,8 +169,9 @@ interface NewsArticleDao {
         RoomOccupancyEntity::class,
         DisplayOverrideEntity::class,
         NewsArticleEntity::class,
+        LiuShuiTxnEntity::class,
     ],
-    version = 12,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -188,6 +189,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun roomOccupancyDao(): RoomOccupancyDao
     abstract fun displayOverrideDao(): DisplayOverrideDao
     abstract fun newsArticleDao(): NewsArticleDao
+    abstract fun liuShuiTxnDao(): LiuShuiTxnDao
 
     companion object {
         @Volatile
@@ -391,6 +393,42 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v13：流水台账（跨渠道收支）。新表，不动旧数据。
+         *
+         * 主键就是渠道交易号，`INSERT OR IGNORE` 天然幂等——同一份支付宝账单
+         * 反复导入不会重复计。索引只有 ts / source 两个：目前查询就这两条。
+         */
+        internal val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `liushui_txns` (" +
+                        "`id` TEXT NOT NULL, `source` TEXT NOT NULL, `ts` INTEGER NOT NULL, " +
+                        "`direction` INTEGER NOT NULL, `amountCents` INTEGER NOT NULL, " +
+                        "`counterpart` TEXT NOT NULL, `goods` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, `refundCents` INTEGER NOT NULL, " +
+                        "`counted` INTEGER NOT NULL, `importedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_liushui_txns_ts` ON `liushui_txns` (`ts`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_liushui_txns_source` ON `liushui_txns` (`source`)")
+            }
+        }
+
+        /**
+         * v14：流水补上「用户可编辑的三项」——来源、用途备注、手动分类。
+         *
+         * 三列都带默认值，老数据迁移后是空串：空串 = 没填 / 用自动分类，
+         * 所以「自动分类」这件事在老数据上不需要额外的回填脚本。
+         */
+        internal val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `liushui_txns` ADD COLUMN `userSource` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `liushui_txns` ADD COLUMN `note` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `liushui_txns` ADD COLUMN `manualCategory` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         /** SQLite 没有 ADD COLUMN IF NOT EXISTS，用 PRAGMA 判断（迁移里的兼容分支用）。 */
         private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
             query("PRAGMA table_info(`$table`)").use { cursor ->
@@ -443,6 +481,8 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_9_10,
                 MIGRATION_10_11,
                 MIGRATION_11_12,
+                MIGRATION_12_13,
+                MIGRATION_13_14,
             )
                 .build()
                 .also { instance = it }

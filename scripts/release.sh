@@ -17,6 +17,12 @@
 
 set -euo pipefail
 
+# 中文正文必须全程 UTF-8。Windows 下 python 的 stdout/argv 默认走 GBK，
+# 正文经 shell 变量转一手就会变成「Ã...」乱码（0.39.0 的 Release 页就是这样坏的）。
+# PYTHONUTF8 让解释器统一按 UTF-8 读写；后面的正文/JSON 也改成落文件，不再走 argv。
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8
+
 # ── 参数与路径 ──────────────────────────────────────────────
 VERSION_NAME="${1:-}"
 if [[ -z "$VERSION_NAME" ]]; then
@@ -29,7 +35,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 # 发布目标仓库：tag 与 Release 都推到这里
-OWNER_REPO="Lengzure233/PalmZZU"
+OWNER_REPO="Hutong1337/PalmZZU"
 # PAT 不进仓库；默认路径可按需用 PALMZZU_TOKEN_FILE 覆盖
 TOKEN_FILE="${PALMZZU_TOKEN_FILE:-C:/Work/palmzzu_token.txt}"
 APK_SRC="app/build/outputs/apk/release/app-release.apk"
@@ -127,15 +133,19 @@ TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
 # 取舍：CHANGELOG 是完整账本（含技术细节、子项、内部重构）；Release 页是给用户看的,
 # 只要「这一版带来什么 + 装之前要知道什么」。所以只取顶层条目、跳过「内部」、
 # 把升级提示（Room 迁移 / 数据保留）单独提到最前面。
-BODY="$(python - "$VERSION_NAME" CHANGELOG.md <<'PY'
+BODY_FILE="$(mktemp)"
+PAYLOAD_FILE="$(mktemp)"
+trap 'rm -f "$BODY_FILE" "$PAYLOAD_FILE"' EXIT
+
+python - "$VERSION_NAME" CHANGELOG.md "$BODY_FILE" <<'PYEOF'
 import re
 import sys
 
-version, path = sys.argv[1], sys.argv[2]
+version, path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     text = open(path, encoding="utf-8").read()
 except OSError:
-    print(f"见 CHANGELOG.md 中「{version}」条目。")
+    open(out_path, "w", encoding="utf-8").write(f"见 CHANGELOG.md 中「{version}」条目。\n")
     raise SystemExit
 
 pattern = re.compile(
@@ -144,11 +154,13 @@ pattern = re.compile(
 )
 match = pattern.search(text)
 section = match.group(1).strip() if match else ""
+# 去掉下一条目前的分隔线（`---`），它不是正文
+section = re.sub(r"(?m)^-{3,}\s*$", "", section).strip()
 if not section:
-    print(f"见 CHANGELOG.md 中「{version}」条目。")
+    open(out_path, "w", encoding="utf-8").write(f"见 CHANGELOG.md 中「{version}」条目。\n")
     raise SystemExit
 
-# 顶层条目：行首没有缩进的 `- `。子项（两个空格起）连同其续行一起跳过。
+# 顶层条目：行首没有缩进的 `- `；`  - ` 是子项（丢掉），普通缩进行是上一条的续行（接上）。
 top_level = []
 current = None
 for line in section.splitlines():
@@ -156,10 +168,12 @@ for line in section.splitlines():
         if current:
             top_level.append(current)
         current = line[2:].strip()
-    elif current and re.match(r"^  +\S", line):
-        continue  # 子项 / 续行：Release 正文不要
+    elif re.match(r"^\s+-\s", line):
+        continue  # 子项：Release 正文不要
     elif current and line.strip():
-        current += " " + line.strip()
+        # 中文续行不该多出空格：上一条以中文标点结尾时直接拼接，否则补一个空格
+        piece = line.strip()
+        current += piece if current and current[-1] in "，、；：。！？）》」』" else " " + piece
 if current:
     top_level.append(current)
 
@@ -178,17 +192,57 @@ if upgrade:
 if highlights:
     parts += ["", "**本次更新**", ""]
     parts += ["- " + t for t in highlights]
-print("\n".join(parts))
-PY
-)"
+open(out_path, "w", encoding="utf-8", newline="\n").write("\n".join(parts) + "\n")
+PYEOF
+
+# 正文和请求体都走文件：既避免 shell 变量把多字节字符转坏，也避免 argv 被按 GBK 解码。
+python - "$TAG_NAME" "$BODY_FILE" "$PAYLOAD_FILE" <<'PYEOF'
+import json
+import sys
+
+tag, body_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+body = open(body_path, encoding="utf-8").read()
+payload = {
+    "tag_name": tag,
+    "name": tag,
+    "body": body,
+    "draft": False,
+    "prerelease": False,
+}
+with open(out_path, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh, ensure_ascii=False)
+PYEOF
+
 create_resp="$(curl -s -X POST "https://api.github.com/repos/${OWNER_REPO}/releases" \
   -H "Authorization: token ${TOKEN}" \
   -H "Accept: application/vnd.github+json" \
-  -d "$(python -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": sys.argv[1], "body": sys.argv[2], "draft": False, "prerelease": False}))' "$TAG_NAME" "$BODY")")"
+  -H "Content-Type: application/json; charset=utf-8" \
+  --data-binary "@${PAYLOAD_FILE}")"
 
 release_id="$(echo "$create_resp" | python -c 'import sys,json; print(json.load(sys.stdin).get("id",""))')"
 [[ -n "$release_id" ]] || { echo "$create_resp" >&2; die "建 Release 失败"; }
 log "Release 已建，id=$release_id"
+
+# 校验落库正文不是乱码：UTF-8 被按 Latin-1/GBK 二次解码的典型特征是 Ã / ï¿½ / U+FFFD。
+BODY_JSON_FILE="$(mktemp)"
+curl -s "https://api.github.com/repos/${OWNER_REPO}/releases/${release_id}" \
+  -H "Authorization: token ${TOKEN}" \
+  -H "Accept: application/vnd.github+json" > "$BODY_JSON_FILE"
+python - "$BODY_JSON_FILE" "$BODY_FILE" <<'PYEOF'
+import json
+import sys
+
+remote_path, local_path = sys.argv[1], sys.argv[2]
+remote = json.load(open(remote_path, encoding="utf-8")).get("body", "")
+local = open(local_path, encoding="utf-8").read()
+bad_markers = ("Ã", "ï¿½", "\ufffd")
+if any(m in remote for m in bad_markers):
+    print("Release 正文疑似乱码：落库内容含二次解码特征字符", file=sys.stderr)
+    sys.exit(1)
+if "**本次更新**" in local and "**本次更新**" not in remote:
+    print("Release 正文与本地生成结果不一致（缺少「本次更新」小节）", file=sys.stderr)
+    sys.exit(1)
+PYEOF
 
 log "6/6 上传 APK（含 state=uploaded 校验）"
 upload_resp="$(curl -s -w '\n%{http_code}' -X POST \

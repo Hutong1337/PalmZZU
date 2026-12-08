@@ -146,7 +146,6 @@ fun CampusScreen(
                     // 登录态是状态，不是描述：关掉「显示描述」也必须留着
                     alwaysShowSubtitle = true,
                 )
-                Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
                 Entry(
                     Icons.Filled.VpnKey,
                     "网关认证",
@@ -275,6 +274,7 @@ fun CampusScreen(
 
             GroupTitle("系统")
             EntryCard {
+                Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则留一句"手动检查"的引导。
                 Entry(
                     Icons.Filled.SystemUpdate,

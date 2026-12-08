@@ -2,11 +2,11 @@
 
 郑州大学校园助手（Android）· 基于 ZZUPocket 的二次创作
 
-[![License](https://img.shields.io/github/license/Lengzure233/PalmZZU.svg?style=flat)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/Lengzure233/PalmZZU?style=flat&label=release)](https://github.com/Lengzure233/PalmZZU/releases)
+[![License](https://img.shields.io/github/license/Hutong1337/PalmZZU.svg?style=flat)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/Hutong1337/PalmZZU?style=flat&label=release)](https://github.com/Hutong1337/PalmZZU/releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-679-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-712-brightgreen?style=flat)](#构建)
 
 > ⚠️ 本项目是非官方项目，与郑州大学官方无关。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**。
@@ -22,7 +22,7 @@
 - **与上游的关系**：本项目不是官方续作，也不代表原作者的观点；上游的进度与本项目相互独立。
   发现的问题若源自上游实现，欢迎同时反馈给 [上游仓库](https://github.com/3beuml/ZZUPocket)。
 - **功能差异**：与上游的具体差异记录在 [CHANGELOG.md](CHANGELOG.md) 中；共有的功能说明见下方「功能特性」。
-- **维护仓库**：[Lengzure233/PalmZZU](https://github.com/Lengzure233/PalmZZU) —— 代码、Issue 与 Releases 都在这里。
+- **维护仓库**：[Hutong1337/PalmZZU](https://github.com/Hutong1337/PalmZZU) —— 代码、Issue 与 Releases 都在这里。
   若将来更换仓库地址，需同步 `AppUpdate.RELEASES_URL`、`AboutScreen` 的仓库/作者常量、`scripts/release.sh` 的 `OWNER_REPO`。
 - **包名与数据**：本项目的 applicationId 为 `com.palmzzu.app`，与上游 `com.zzupocket.app` 相互独立，
   两者可以并存安装、数据互不影响。
@@ -66,21 +66,20 @@
 
 ## 更新记录
 
-**0.39.0（2026-12-07）**
+**1.0.7（2026-12-08）**
 
-- **项目更名 PalmZZU**：显示名、包名（`com.palmzzu.app`）、数据库文件名与文档/脚本统一改名；
-  与上游使用不同 applicationId，可与上游并存安装、数据互不影响。
-- **二次创作声明**：README 新增「关于本项目（二次创作声明）」一节，「关于」页补上游出处与作者；
-  LICENSE 保留原作者版权声明并注明 PalmZZU 的修改部分。
-- **仓库地址**：维护仓库改为 [Lengzure233/PalmZZU](https://github.com/Lengzure233/PalmZZU)，
-  应用内检查更新与发版脚本一并指向该仓库。
+- **流水 · 明细来源筛选**：明细上方新增「账单来源」选择框（全部显示 / 仅微信 / 仅支付宝 / 仅校园卡），
+  列表按所选来源过滤；汇总、额度与周期回顾仍是全渠道口径。
+- **明细来源标识**：每条流水标题后加灰色小字标签，按真实来源显示「支付宝 / 微信 / 校园卡」。
+- **「关于」入口**：「更多」页从「账号」栏移到「系统」栏。
+- 仓库地址统一为 `Hutong1337/PalmZZU`。
 
 完整历史版本见 [CHANGELOG.md](CHANGELOG.md)。
 
 
 ## 下载安装
 
-到 [Releases](https://github.com/Lengzure233/PalmZZU/releases) 下载最新的 `PalmZZU-<版本号>.apk`（当前为 `0.39.0`），在手机上安装即可
+到 [Releases](https://github.com/Hutong1337/PalmZZU/releases) 下载最新的 `PalmZZU-<版本号>.apk`（当前为 `1.0.7`），在手机上安装即可
 （Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
