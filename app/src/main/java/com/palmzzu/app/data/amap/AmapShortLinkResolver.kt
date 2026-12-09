@@ -6,21 +6,25 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.Response
+import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 
 /**
- * 高德「位置分享」短链展开（1.1.0）。
+ * 高德「位置分享」短链展开。
  *
- * 现状：高德 App 里「分享 → 复制链接」给出的是 `https://surl.amap.com/xxxx` 短链，
- * 本身不含坐标。打开它会被 302 到 `https://m.amap.com/callAPP?...`，重定向后的 URL 里带着
+ * 关键事实（2026-12-09 实测）：`https://surl.amap.com/xxxx` 的第一跳 302 已经指向
+ * `https://wb.amap.com/?p=POIID,纬度,经度,名称,地址`——坐标在这一跳就齐了；
+ * 后面的 `http://m.amap.com/callAPP?...` 只是「唤起高德 App」的中转页，既不该跟、也过不去
+ * （Android 对 `http://` 明文直接抛 `CLEARTEXT ... not permitted`）。
  *
- *   ...&mo=http%3A%2F%2Fm.amap.com%2F%3Fp%3DB0FFF340SW%2C34.81705799352497%2C113.535777926445%2C郑州大学…
+ * 所以本类**不跟随任何重定向**（followRedirects / followSslRedirects 都关）：
+ *  1. 发一次 GET，只读 `Location` 头；
+ *  2. Location 里能解析出坐标就立刻返回——全程只有 1 个 https 请求，没有任何 http；
+ *  3. 解析不到才把 Location 的 `http://` 手动改写成 `https://` 再跟一跳（最多 3 跳）；
+ *  4. 网络抖动按 2 次重试 + 退避处理；不以 HTTP 200 判成功，只以「能解析出坐标」为准。
  *
- * 也就是 `p=POIID,纬度,经度,名称,地址`。所以这里只做两件事：跟随重定向拿到最终 URL，
- * 再把 URL（以及页面正文兜底）交给 [AmapNav.parse] 做坐标提取与方向纠正。
- *
- * 纯解析仍留在 domain/AmapNav（可单测）；网络只在这一层，超时 15s，失败给可操作的提示。
+ * 纯解析仍在 domain/AmapNav（可单测），本层只负责网络与跳转。
  */
 object AmapShortLinkResolver {
 
@@ -28,64 +32,124 @@ object AmapShortLinkResolver {
         "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
 
+    /** 一次不跟随重定向的响应：只看状态码、Location 与正文片段 */
+    internal data class Hop(val code: Int, val location: String?, val body: String = "")
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .callTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(20, TimeUnit.SECONDS)
             .build()
     }
 
-    /**
-     * 解析用户粘贴的内容：本地能解析就直接用，短链才联网展开。
-     *
-     * 注意：不要在网络线程外调用；本函数自己切到 IO。
-     */
     suspend fun resolve(raw: String): NavParseResult = withContext(Dispatchers.IO) {
         val text = raw.trim()
         if (text.isEmpty()) return@withContext NavParseResult.Failed("先粘贴高德里的路径点或分享链接")
+        // 本地就能解析的（坐标、带 position= 的完整链接）不联网
         if (!AmapNav.looksLikeShortLink(text)) return@withContext AmapNav.parse(text)
+        resolveWith(text) { url -> httpGet(url) }
+    }
 
-        // 用户常把整段分享文本贴进来（地点名/地址/链接），请求只能用其中的 URL。
-        val target = AmapNav.extractUrl(text) ?: text
+    /** 可注入 fetch 的核心逻辑，便于单测覆盖跳转/重试/断网分支 */
+    internal fun resolveWith(raw: String, get: (String) -> Hop): NavParseResult {
+        val text = raw.trim()
+        var url = httpsOnly(AmapNav.extractUrl(text) ?: text)
+        val visited = LinkedHashSet<String>()
+        var hops = 0
+        while (hops < MAX_HOPS && visited.add(url)) {
+            hops++
+            val resp = try {
+                getWithRetry(get, url)
+            } catch (e: Exception) {
+                return NavParseResult.Failed(networkMessage(e))
+            }
+            val location = resp.location?.trim().orEmpty()
+            if (location.isNotEmpty()) {
+                // 第一跳 Location 就可能已经带坐标（高德目前就是这样）
+                parseAny(location)?.let { return NavParseResult.Ok(it) }
+                // 没有坐标才继续，且强制升级 https，绝不去请求 http
+                url = httpsOnly(resolveLocation(url, location))
+                continue
+            }
+            // 200 且没有 Location：正文兜底（callAPP 页偶尔内嵌坐标）
+            parseAny(resp.body)?.let { return NavParseResult.Ok(it) }
+            return NavParseResult.Failed(
+                "短链能打开，但里面没有坐标。请在高德地图里打开该地点 → 分享 → 复制链接；" +
+                    "或直接粘贴形如 113.531,34.817 的坐标（不联网也能用）",
+            )
+        }
+        return NavParseResult.Failed("短链跳转太多次，没找到坐标；可以改用高德详情页里的坐标直接粘贴")
+    }
+
+    private fun getWithRetry(get: (String) -> Hop, url: String): Hop {
+        var last: Exception? = null
+        repeat(MAX_ATTEMPTS) { attempt ->
+            try {
+                return get(url)
+            } catch (e: Exception) {
+                last = e
+                if (attempt < MAX_ATTEMPTS - 1) {
+                    Thread.sleep(BACKOFF_MS * (attempt + 1))
+                }
+            }
+        }
+        throw last ?: IOException("短链请求失败")
+    }
+
+    private fun httpGet(url: String): Hop {
         val request = Request.Builder()
-            .url(target)
+            .url(url)
             .header("User-Agent", UA)
             .get()
             .build()
-        runCatching {
-            client.newCall(request).execute().use { resp -> expand(resp) }
-        }.getOrElse { err ->
-            val detail = err.message ?: err::class.java.simpleName
-            val reason = if (detail.contains("CLEARTEXT", ignoreCase = true)) {
-                "高德短链跳到了明文 http 页面，系统不允许连接。"
-            } else {
-                "短链联网解析失败：$detail。"
-            }
-            NavParseResult.Failed("$reason 可以改用高德详情页里的「经度,纬度」直接粘贴")
+        client.newCall(request).execute().use { resp ->
+            return Hop(
+                code = resp.code,
+                location = resp.header("Location"),
+                body = runCatching { resp.body?.string().orEmpty().take(120_000) }.getOrDefault(""),
+            )
         }
     }
 
-    /** 重定向后的最终 URL / 页面正文里找坐标；先 URL 后正文，都是本地纯解析。 */
-    private fun expand(resp: Response): NavParseResult {
-        if (!resp.isSuccessful) {
-            return NavParseResult.Failed("短链打开失败（HTTP ${resp.code}），稍后再试或换「分享 → 复制链接」")
+    /** Location 可能套一层/两层 percent-encoding，也可能中文按 latin-1 解出乱码；逐层尝试解析 */
+    private fun parseAny(raw: String): com.palmzzu.app.domain.NavPoint? {
+        if (raw.isBlank()) return null
+        for (candidate in AmapNav.decodedCandidates(raw)) {
+            val parsed = AmapNav.parse(candidate)
+            if (parsed is NavParseResult.Ok) return parsed.point
         }
-        val finalUrl = resp.request.url.toString()
-        val body = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
-        // 高德把参数套了两层 URL 编码；正文里也可能直接带 lat/lon，作为最后兜底。
-        val candidates = AmapNav.decodedCandidates(finalUrl) + body.take(300_000)
-        for (candidate in candidates) {
-            when (val r = AmapNav.parse(candidate)) {
-                is NavParseResult.Ok -> return r
-                is NavParseResult.Failed -> Unit
-            }
-        }
-        return NavParseResult.Failed(
-            "短链能打开，但里面没有坐标。请在高德地图里打开该地点 → 分享 → 复制链接；" +
-                "或直接粘贴形如 113.531,34.817 的坐标",
-        )
+        return null
     }
+
+    private fun networkMessage(e: Exception): String {
+        val detail = e.message ?: e::class.java.simpleName
+        return if (e is IOException) {
+            "网络不可用（$detail），短链需要联网解析；也可以直接粘贴 113.531,34.817 这样的坐标"
+        } else {
+            "短链解析失败：$detail。可以改用高德详情页里的坐标直接粘贴"
+        }
+    }
+
+    /** 绝不发 http：缺 scheme 补 https，`http://` 一律升级 */
+    internal fun httpsOnly(url: String): String {
+        val u = url.trim()
+        return when {
+            u.startsWith("http://", ignoreCase = true) -> "https://" + u.substring(7)
+            u.startsWith("https://", ignoreCase = true) -> u
+            u.startsWith("//") -> "https:$u"
+            u.isEmpty() -> u
+            else -> "https://$u"
+        }
+    }
+
+    private fun resolveLocation(base: String, location: String): String = runCatching {
+        URI(base).resolve(location.trim()).toString()
+    }.getOrDefault(location.trim())
+
+    private const val MAX_HOPS = 3
+    private const val MAX_ATTEMPTS = 3
+    private const val BACKOFF_MS = 350L
 }

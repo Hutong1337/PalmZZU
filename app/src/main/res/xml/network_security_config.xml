@@ -19,13 +19,4 @@
         <domain includeSubdomains="true">order.lib.zzu.edu.cn</domain>
         <domain includeSubdomains="true">gmsstu.zzu.edu.cn</domain>
     </domain-config>
-    <!--
-      高德位置分享短链：https://surl.amap.com/xxx 会 302 到 http://m.amap.com/callAPP?...，
-      重定向目标是明文 HTTP，不放行的话 OkHttp 走到第二跳就被系统拦下
-      （报 CLEARTEXT communication to m.amap.com not permitted）。
-      只放行高德自己的域名，其余仍然强制 HTTPS。
-    -->
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">amap.com</domain>
-    </domain-config>
 </network-security-config>
