@@ -1103,21 +1103,32 @@ private fun CourseBlock(
         // 顶部导航点小箭头：只占块内上沿一条窄带，顶到文字之前，
         // 不压字、不出块（1.1.6）
         if (!placeholder && hasNavPoint) {
-            Icon(
-                imageVector = Icons.Filled.ArrowUpward,
-                contentDescription = "已绑定教室导航点",
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+            // 1.1.6 修订：箭头外面套一枚 12dp 细圆环，位置不变、仍然只占块内上沿
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 1.dp)
-                    .size(9.dp),
-            )
+                    .size(12.dp)
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.ArrowUpward,
+                    contentDescription = "已绑定教室导航点",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                    modifier = Modifier.size(7.dp),
+                )
+            }
         }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .padding(horizontal = 2.dp)
-                .then(if (hasNavPoint) Modifier.padding(top = 10.dp) else Modifier)
+                .then(if (hasNavPoint) Modifier.padding(top = 13.dp) else Modifier)
                 .align(Alignment.Center),
         ) {
                 // 长课名（研究生常是班级名）自动小一号：行数不变、每行装得更多，
