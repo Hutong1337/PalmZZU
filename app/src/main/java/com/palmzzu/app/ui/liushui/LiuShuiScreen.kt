@@ -183,8 +183,8 @@ fun LiuShuiScreen(
         topBar = { TopAppBar(title = { Text("流水") }) },
         floatingActionButton = {
             // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
-            // 1.1.1：改成 32dp 高的自绘胶囊（比 ExtendedFAB 矮 24dp），下移到紧贴底栏上沿，
-            // 静止在页首时只压在「消费额度」卡片的底部留白上，不挡金额与超支提示文字。
+            // 1.1.2：32dp 高的自绘胶囊，底边与底栏胶囊上沿留 8dp 缝（底栏 = 8dp 外边距
+            // + 56dp 胶囊，上沿离屏底 64dp；这颗按钮底边离屏底 72dp），不再和导航栏糊在一起。
             // 点击区仍是整颗胶囊（约 32×73dp，宽高合计远超 48dp 的手指落点）。
             // （Material 建议 48dp，这里放宽：胶囊横向足够长，实际可点面积远大于 48×48。）
             Surface(
@@ -196,7 +196,7 @@ fun LiuShuiScreen(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shadowElevation = 4.dp,
-                modifier = Modifier.padding(bottom = DOCK_CLEARANCE - 51.dp),
+                modifier = Modifier.padding(bottom = DOCK_CLEARANCE - 32.dp),
             ) {
                 Row(
                     modifier = Modifier

@@ -48,18 +48,23 @@ object AmapShortLinkResolver {
         if (text.isEmpty()) return@withContext NavParseResult.Failed("先粘贴高德里的路径点或分享链接")
         if (!AmapNav.looksLikeShortLink(text)) return@withContext AmapNav.parse(text)
 
+        // 用户常把整段分享文本贴进来（地点名/地址/链接），请求只能用其中的 URL。
+        val target = AmapNav.extractUrl(text) ?: text
         val request = Request.Builder()
-            .url(text)
+            .url(target)
             .header("User-Agent", UA)
             .get()
             .build()
         runCatching {
             client.newCall(request).execute().use { resp -> expand(resp) }
         }.getOrElse { err ->
-            NavParseResult.Failed(
-                "短链联网解析失败：${err.message ?: err::class.java.simpleName}。" +
-                    "可以直接在高德详情页复制「经度,纬度」再粘贴",
-            )
+            val detail = err.message ?: err::class.java.simpleName
+            val reason = if (detail.contains("CLEARTEXT", ignoreCase = true)) {
+                "高德短链跳到了明文 http 页面，系统不允许连接。"
+            } else {
+                "短链联网解析失败：$detail。"
+            }
+            NavParseResult.Failed("$reason 可以改用高德详情页里的「经度,纬度」直接粘贴")
         }
     }
 

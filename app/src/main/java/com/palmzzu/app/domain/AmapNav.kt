@@ -82,6 +82,19 @@ object AmapNav {
     /** 短链域名；这些链接需要联网展开后才能拿到坐标。 */
     private val SHORT_HOSTS = setOf("surl.amap.com", "a.amap.com", "amap.com", "m.amap.com")
     private val HOST = Regex("""^https?://([^/?#]+)""")
+    private val URL_IN_TEXT = Regex("""https?://[^\s，。；、）)】\]]+""")
+
+    /**
+     * 从「分享文本」里取出第一个链接。
+     *
+     * 高德分享出来的往往不是一条裸链接，而是「地点名 + 地址 + 链接」多行文本
+     * （例如「高等教育\n科学大道100号…\nhttps://surl.amap.com/xxxx」），
+     * 所以不能拿整段文本直接当 URL 用。
+     */
+    fun extractUrl(raw: String): String? {
+        val match = URL_IN_TEXT.find(raw) ?: return null
+        return match.value.trimEnd('.', ',', ';', '，', '。', '；', '!', '！')
+    }
 
     /**
      * 是否是「需要联网展开」的高德短链（如 `https://surl.amap.com/hl7YLZIY10S`）。
@@ -91,7 +104,8 @@ object AmapNav {
      */
     fun looksLikeShortLink(raw: String): Boolean {
         val text = raw.trim()
-        val host = HOST.find(text)?.groupValues?.get(1)
+        val url = extractUrl(text) ?: text
+        val host = HOST.find(url)?.groupValues?.get(1)
             ?.substringBefore(':')?.lowercase()
             ?: return false
         if (host !in SHORT_HOSTS) return false

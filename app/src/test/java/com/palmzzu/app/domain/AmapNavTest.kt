@@ -96,4 +96,21 @@ class AmapNavTest {
         assertEquals(34.81705799352497, point.lat, 1e-9)
         assertEquals(113.535777926445, point.lng, 1e-9)
     }
+
+    @Test
+    fun `extracts link from a pasted share text`() {
+        val share = "高等教育\n科学大道100号郑州大学新校区湖滨路附近\nhttps://surl.amap.com/hl7YLZIY10S"
+        assertEquals("https://surl.amap.com/hl7YLZIY10S", AmapNav.extractUrl(share))
+        assertTrue(AmapNav.looksLikeShortLink(share))
+        // 纯文本分享里没有坐标，本地解析应当失败，交给短链展开
+        assertTrue(AmapNav.parse(share) is NavParseResult.Failed)
+    }
+
+    @Test
+    fun `extract url trims trailing punctuation`() {
+        assertEquals(
+            "https://surl.amap.com/abc",
+            AmapNav.extractUrl("分享：https://surl.amap.com/abc。"),
+        )
+    }
 }
