@@ -65,11 +65,18 @@ class AmapNavTest {
     }
 
     @Test
-    fun `navi uris carry coordinates`() {
+    fun `route uris carry coordinates and only ride or walk`() {
         val p = NavPoint(lat = 34.817, lng = 113.531, name = "材料馆 504")
-        assertTrue(AmapNav.amapNaviUri(p).contains("lat=34.817"))
-        assertTrue(AmapNav.amapNaviUri(p).contains("lon=113.531"))
-        assertTrue(AmapNav.webNaviUri(p).contains("to=113.531,34.817"))
+        val ride = AmapNav.amapRouteUri(p, NavMode.RIDE)
+        val walk = AmapNav.amapRouteUri(p, NavMode.WALK)
+        assertTrue(ride.contains("dlat=34.817"))
+        assertTrue(ride.contains("dlon=113.531"))
+        assertTrue(ride.contains("t=3"))
+        assertTrue(walk.contains("t=2"))
+        assertTrue(AmapNav.webNaviUri(p, NavMode.RIDE).contains("mode=ride"))
+        assertTrue(AmapNav.webNaviUri(p, NavMode.WALK).contains("mode=walk"))
+        assertFalse(AmapNav.webNaviUri(p, NavMode.RIDE).contains("mode=car"))
+        assertFalse(ride.contains("androidamap://navi"))
     }
 
     @Test

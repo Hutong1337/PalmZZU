@@ -123,15 +123,30 @@ object AmapNav {
         return listOf(twice, once, raw)
     }
 
-    /** 高德 App 的导航 scheme（带 package 时会直接调到高德，未安装会抛） */
-    fun amapNaviUri(p: NavPoint): String =
-        "androidamap://navi?sourceApplication=PalmZZU&lat=${p.lat}&lon=${p.lng}&dev=0&style=2"
+    /**
+     * 高德 App 的**路线规划** scheme：只提供骑行与步行两种方式，不提供驾车。
+     *
+     * 用 `androidamap://route` 而不是 `navi`：`navi` 是「开始驾车导航」的入口，
+     * 由高德自行决定出行方式；`route` 可以通过 `t` 参数明确指定
+     * t=2 步行、t=3 骑行，两种模式互不影响。
+     */
+    fun amapRouteUri(p: NavPoint, mode: NavMode): String {
+        val name = URLEncoder.encode(p.name.ifBlank { "教室" }, "UTF-8")
+        return "androidamap://route?sourceApplication=PalmZZU" +
+            "&dlat=${p.lat}&dlon=${p.lng}&dname=$name&dev=0&t=${mode.amapT}"
+    }
 
     /** 高德 Web 兜底：没装 App 时用浏览器打开（会提示唤起或在线导航） */
-    fun webNaviUri(p: NavPoint): String {
+    fun webNaviUri(p: NavPoint, mode: NavMode): String {
         val name = URLEncoder.encode(p.name.ifBlank { "教室" }, "UTF-8")
-        // callnative=1 让手机浏览器优先唤起高德 App
+        // callnative=1 让手机浏览器优先唤起高德 App；mode 决定骑行/步行，绝不传 car
         return "https://uri.amap.com/navigation?to=${p.lng},${p.lat},$name" +
-            "&mode=car&policy=1&src=palmzzu&coordinate=gaode&callnative=1"
+            "&mode=${mode.webMode}&src=palmzzu&coordinate=gaode&callnative=1"
     }
+}
+
+/** 教室导航的两种出行方式（产品要求：不提供机动车导航）。 */
+enum class NavMode(val label: String, val amapT: Int, val webMode: String) {
+    RIDE("骑行导航", 3, "ride"),
+    WALK("步行导航", 2, "walk"),
 }

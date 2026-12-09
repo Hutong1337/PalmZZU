@@ -19,12 +19,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.DirectionsBike
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import androidx.compose.ui.window.Dialog
 import com.palmzzu.app.data.amap.AmapShortLinkResolver
 import com.palmzzu.app.domain.AmapNav
 import com.palmzzu.app.domain.NavParseResult
+import com.palmzzu.app.domain.NavMode
 import com.palmzzu.app.domain.NavPoint
 import com.palmzzu.app.domain.Session
 import kotlinx.coroutines.launch
@@ -133,23 +137,25 @@ fun ClassNavDialog(
 
                 Spacer(Modifier.height(18.dp))
 
-                // 主操作：居中、整行、突出
-                Button(
-                    onClick = { launchAmapNav(context, point?.copy(name = room)) },
-                    enabled = point != null && hasRoom,
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text("导航至对应教室", fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                // 主操作：骑行 / 步行两个明确入口，不提供机动车导航
+                val enabled = point != null && hasRoom
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NavModeButton(
+                        mode = NavMode.RIDE,
+                        icon = Icons.AutoMirrored.Filled.DirectionsBike,
+                        enabled = enabled,
+                        filled = true,
+                        onClick = { launchAmapNav(context, point?.copy(name = room), NavMode.RIDE) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    NavModeButton(
+                        mode = NavMode.WALK,
+                        icon = Icons.AutoMirrored.Filled.DirectionsWalk,
+                        enabled = enabled,
+                        filled = false,
+                        onClick = { launchAmapNav(context, point?.copy(name = room), NavMode.WALK) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
                 Spacer(Modifier.height(6.dp))
@@ -260,20 +266,61 @@ private fun NavPointEditorDialog(
     }
 }
 
+/** 骑行 / 步行按钮：选中态用实心主色，另一个用描边，两者行为完全独立。 */
+@Composable
+private fun NavModeButton(
+    mode: NavMode,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean,
+    filled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (filled) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
+            modifier = modifier.height(52.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+            Text(mode.label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(16.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
+            modifier = modifier.height(52.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.size(6.dp))
+            Text(mode.label, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
 /**
  * 先把导航点交给高德 App（显式 package），装不上再退回 implicit scheme，
  * 都没有就打开高德网页版；连浏览器都没有才提示。全部失败路径都有 Toast。
  */
-private fun launchAmapNav(context: android.content.Context, p: NavPoint?) {
+private fun launchAmapNav(context: android.content.Context, p: NavPoint?, mode: NavMode) {
     if (p == null) return
-    val amapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapNaviUri(p)))
+    val amapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapRouteUri(p, mode)))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         .setPackage("com.autonavi.minimap")
     if (runCatching { context.startActivity(amapIntent) }.isSuccess) return
-    val implicitIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapNaviUri(p)))
+    val implicitIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapRouteUri(p, mode)))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     if (runCatching { context.startActivity(implicitIntent) }.isSuccess) return
-    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.webNaviUri(p)))
+    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.webNaviUri(p, mode)))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(webIntent) }
         .onFailure {
