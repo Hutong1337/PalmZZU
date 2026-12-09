@@ -75,6 +75,10 @@ interface LiuShuiTxnDao {
     @Query("DELETE FROM liushui_txns WHERE id = :id")
     suspend fun deleteById(id: String): Int
 
+    /** 批量删除（多选删除用）；返回受影响行数。 */
+    @Query("DELETE FROM liushui_txns WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>): Int
+
     /** 只改用户填的三项，其余字段（金额、单号、状态）永远以账单为准。 */
     @Query(
         "UPDATE liushui_txns SET userSource = :source, note = :note, manualCategory = :category " +

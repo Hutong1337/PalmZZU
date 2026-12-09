@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,12 +27,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuAnchorType
@@ -112,6 +116,11 @@ fun LiuShuiScreen(
     var showHelp by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
+    // 删除管理：showDeleteDialog 是入口弹窗，deleteStage 0=关闭 1=第一次确认 2=第二次确认
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var deleteStage by remember { mutableStateOf(0) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // 时间 / 分类 / 收支 / 来源四层筛选：列表、汇总、评估都走同一个过滤结果，
     // 避免出现「列表变了、汇总没变」这种对不上的情况。
@@ -182,7 +191,19 @@ fun LiuShuiScreen(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("流水") }) },
+        topBar = {
+            TopAppBar(
+                title = { Text("流水") },
+                actions = {
+                    IconButton(onClick = { showDeleteDialog = true }) {
+                        Icon(
+                            Icons.Filled.DeleteSweep,
+                            contentDescription = "删除流水",
+                        )
+                    }
+                },
+            )
+        },
         floatingActionButton = {
             // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
             // 1.1.2：32dp 高的自绘胶囊，底边与底栏胶囊上沿留 8dp 缝（底栏 = 8dp 外边距
@@ -217,6 +238,7 @@ fun LiuShuiScreen(
             }
         },
     ) { padding ->
+        Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -371,10 +393,36 @@ fun LiuShuiScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                TransactionList(visibleTxns, limit = 300, onEdit = { editing = it })
+                TransactionList(
+                    txns = visibleTxns,
+                    limit = 300,
+                    selecting = selectionMode,
+                    selectedIds = selectedIds,
+                    onToggle = { txn ->
+                        selectedIds = if (txn.id in selectedIds) selectedIds - txn.id else selectedIds + txn.id
+                    },
+                    onEdit = { if (!selectionMode) editing = it },
+                )
             }
 
             Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
+        }
+
+        // 多选模式下固定一条操作栏，浮在底栏之上：显示已选笔数，删除 / 取消。
+        if (selectionMode) {
+            DeleteSelectionBar(
+                count = selectedIds.size,
+                onDelete = { deleteStage = 3 },
+                onCancel = {
+                    selectionMode = false
+                    selectedIds = emptySet()
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = DOCK_CLEARANCE + 8.dp)
+                    .padding(horizontal = 16.dp),
+            )
+        }
         }
 
         if (showLimitDialog) {
@@ -424,6 +472,130 @@ fun LiuShuiScreen(
                     }
                 },
             )
+        }
+
+        // ── 删除入口：多选删除 / 清空全部（清空要确认两次）──────────────────
+        if (showDeleteDialog) {
+            val count = txns.size
+            AlertDialog(
+                onDismissRequest = { showDeleteDialog = false },
+                title = { Text("删除流水") },
+                text = {
+                    Column {
+                        Text(
+                            if (count == 0) {
+                                "现在还没有流水可删。"
+                            } else {
+                                "共 $count 笔流水。可以进入多选逐笔勾选删除，也可以一次清空全部。"
+                            },
+                        )
+                        // 危险操作单独一行，避免三个按钮挤在一行被裁掉
+                        TextButton(
+                            onClick = {
+                                deleteStage = 1
+                                showDeleteDialog = false
+                            },
+                            enabled = count > 0,
+                            modifier = Modifier.align(Alignment.Start),
+                        ) { Text("清空全部", color = MaterialTheme.colorScheme.error) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            selectionMode = true
+                            selectedIds = emptySet()
+                            showDeleteDialog = false
+                        },
+                        enabled = count > 0,
+                    ) { Text("批量选择") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
+                },
+            )
+        }
+
+        if (deleteStage == 1) {
+            AlertDialog(
+                onDismissRequest = { deleteStage = 0 },
+                title = { Text("清空全部流水？") },
+                text = { Text("共 ${txns.size} 笔，删除后无法恢复。") },
+                confirmButton = {
+                    TextButton(onClick = { deleteStage = 2 }) { Text("继续") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteStage = 0 }) { Text("取消") }
+                },
+            )
+        }
+
+        if (deleteStage == 2) {
+            AlertDialog(
+                onDismissRequest = { deleteStage = 0 },
+                title = { Text("再确认一次") },
+                text = { Text("确实要删除全部 ${txns.size} 笔流水吗？删除后无法撤销。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.deleteAll()
+                        deleteStage = 0
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    }) { Text("确认删除", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteStage = 0 }) { Text("返回") }
+                },
+            )
+        }
+
+        if (deleteStage == 3) {
+            AlertDialog(
+                onDismissRequest = { deleteStage = 0 },
+                title = { Text("删除选中的 ${selectedIds.size} 笔？") },
+                text = { Text("删除后无法恢复。") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.deleteTxns(selectedIds)
+                        selectedIds = emptySet()
+                        selectionMode = false
+                        deleteStage = 0
+                    }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteStage = 0 }) { Text("取消") }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeleteSelectionBar(
+    count: Int,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "已选 $count 笔",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDelete, enabled = count > 0) {
+                Text("删除", color = if (count > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            TextButton(onClick = onCancel) { Text("取消") }
         }
     }
 }
@@ -729,6 +901,9 @@ private fun SourceChip(
 private fun TransactionList(
     txns: List<LiuShuiTxnEntity>,
     limit: Int,
+    selecting: Boolean,
+    selectedIds: Set<String>,
+    onToggle: (LiuShuiTxnEntity) -> Unit,
     onEdit: (LiuShuiTxnEntity) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
@@ -747,7 +922,14 @@ private fun TransactionList(
                 )
                 Spacer(Modifier.height(4.dp))
             }
-            TransactionRow(txn, zone, onEdit)
+            TransactionRow(
+                txn = txn,
+                zone = zone,
+                selecting = selecting,
+                selected = txn.id in selectedIds,
+                onToggle = { onToggle(txn) },
+                onEdit = onEdit,
+            )
         }
         if (txns.size > limit) {
             Spacer(Modifier.height(8.dp))
@@ -764,6 +946,9 @@ private fun TransactionList(
 private fun TransactionRow(
     txn: LiuShuiTxnEntity,
     zone: ZoneId,
+    selecting: Boolean,
+    selected: Boolean,
+    onToggle: () -> Unit,
     onEdit: (LiuShuiTxnEntity) -> Unit,
 ) {
     val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
@@ -784,10 +969,17 @@ private fun TransactionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onEdit(txn) }
+            .clickable { if (selecting) onToggle() else onEdit(txn) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting) {
+            Checkbox(
+                checked = selected,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.padding(end = 4.dp),
+            )
+        }
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

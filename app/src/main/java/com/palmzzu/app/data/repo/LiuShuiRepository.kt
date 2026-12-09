@@ -78,6 +78,13 @@ class LiuShuiRepository(
     /** 删除单笔；返回删除行数。列表由 Room 的 Flow 自动刷新，不需要手动重查。 */
     suspend fun delete(id: String): Int = dao.deleteById(id)
 
+    /** 批量删除（多选删除用）；空集合直接返回 0，避免拼出 `IN ()` 这种非法 SQL。 */
+    suspend fun deleteMany(ids: Collection<String>): Int =
+        if (ids.isEmpty()) 0 else dao.deleteByIds(ids.toList())
+
+    /** 清空全部流水；返回前先让界面弹两次确认（由界面负责）。 */
+    suspend fun deleteAll(): Unit = dao.clear()
+
     /** 保存用户填的「来源 / 用途备注 / 手动分类」；金额等账单字段不在这里改。 */
     suspend fun updateDetails(
         id: String,

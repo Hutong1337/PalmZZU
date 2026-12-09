@@ -102,6 +102,17 @@ class LiuShuiViewModel(
         viewModelScope.launch { repo.delete(id) }
     }
 
+    /** 批量删除选中的流水；同样是 Flow 驱动刷新。 */
+    fun deleteTxns(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { repo.deleteMany(ids) }
+    }
+
+    /** 清空全部流水（界面负责两次确认）。 */
+    fun deleteAll() {
+        viewModelScope.launch { repo.deleteAll() }
+    }
+
     /** 从系统文件选择器拿到的 URI 读字节并解析——SAF 只给这一个文件的临时读权限，够用且零权限弹窗。 */
     fun import(context: Context, uri: Uri, channel: Channel) {
         if (importing) return
