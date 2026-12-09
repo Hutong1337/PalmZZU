@@ -48,6 +48,7 @@ class WeChatXlsxParserTest {
         "当前状态", "交易单号", "商户单号", "备注",
         "扫二维码付款", "某便利店", "零食", "支出", "支付成功", "微信支付", "4200001234",
         "转账", "张三", "转账备注", "收入", "已到账", "零钱提现", "/", "已转入零钱通", "1000000001",
+        "已全额退款",
     )
 
     private fun headerRow() = """<row r="3">${
@@ -87,6 +88,21 @@ class WeChatXlsxParserTest {
         val neutral = result.rows.first { it.id == "1000000002" }
         assertEquals(0, neutral.direction)
         assertFalse(neutral.counted)
+    }
+
+    @Test
+    fun `已全额退款的扣款与退款都不计入收支`() {
+        val rows = headerRow() +
+            // 支出行：状态 27「已全额退款」
+            """<row r="4"><c r="A4"><v>46364.5</v></c><c r="C4" t="s"><v>12</v></c><c r="E4" t="s"><v>14</v></c><c r="F4"><v>25.03</v></c><c r="H4" t="s"><v>27</v></c><c r="I4" t="s"><v>17</v></c></row>""" +
+            // 配对退款收入行：同状态，另一单号
+            """<row r="5"><c r="A5"><v>46364.6</v></c><c r="E5" t="s"><v>21</v></c><c r="F5"><v>25.03</v></c><c r="H5" t="s"><v>27</v></c><c r="I5" t="inlineStr"><is><t>4200009999</t></is></c></row>"""
+        val result = WeChatXlsxParser.parse(xlsx(shared, rows), zone)
+        assertEquals(2, result.rows.size)
+        // 两行都保留下来（明细里能查到），但都不参与汇总
+        assertTrue(result.rows.all { !it.counted })
+        assertEquals(-1, result.rows.first { it.id == "4200001234" }.direction)
+        assertEquals(1, result.rows.first { it.id == "4200009999" }.direction)
     }
 
     @Test

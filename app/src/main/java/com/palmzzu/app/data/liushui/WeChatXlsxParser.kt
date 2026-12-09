@@ -118,6 +118,9 @@ object WeChatXlsxParser {
             val status = cell(statusCol)
             val direction = BillParsing.directionOf(cell(inoutCol))
             val failed = status.contains("失败") || status.contains("关闭") || status.contains("撤销")
+            // 已全额退款的扣款不计入支出；它配对的那条「收入」退款行状态同为已全额退款，
+            // 也一并排除，这样支出、收入都不虚增，净额与账单一致。
+            val fullyRefunded = status.contains("已全额退款")
             parsed += BillParsing.BillRow(
                 id = id,
                 ts = ts,
@@ -128,7 +131,7 @@ object WeChatXlsxParser {
                 type = cell(typeCol),
                 status = status,
                 refundCents = 0L,
-                counted = direction != 0 && !failed,
+                counted = direction != 0 && !failed && !fullyRefunded,
             )
         }
 

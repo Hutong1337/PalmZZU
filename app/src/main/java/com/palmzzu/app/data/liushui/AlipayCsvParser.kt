@@ -121,6 +121,9 @@ object AlipayCsvParser {
             val direction = BillParsing.directionOf(cell(inoutCol))
             val ts = parseTs(cell(createdCol).ifBlank { cell(paidCol) })
             val status = cell(statusCol)
+            // 支付宝把整笔退回的行标记成「全额退款」/「退款成功」，这类扣款不计入支出；
+            // 与之配对的收入退款行同样排除，避免支出、收入两头虚增。
+            val fullyRefunded = status.contains("全额退款")
             rows += BillParsing.BillRow(
                 id = id,
                 ts = ts,
@@ -131,7 +134,7 @@ object AlipayCsvParser {
                 type = cell(typeCol),
                 status = status,
                 refundCents = parseCents(cell(refundCol)) ?: 0L,
-                counted = direction != 0 && status.contains("成功"),
+                counted = direction != 0 && status.contains("成功") && !fullyRefunded,
             )
         }
 
