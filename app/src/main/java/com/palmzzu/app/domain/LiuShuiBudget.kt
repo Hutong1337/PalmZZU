@@ -18,24 +18,30 @@ import java.time.temporal.TemporalAdjusters
  * 金额一律是**分**（Long），与实体层一致。
  */
 
-/** 消费分类：规则命中的四档，界面上按这个顺序展示。 */
+/** 消费分类：规则命中的档位，界面上按这个顺序展示。 */
 enum class SpendingCategory(val label: String) {
     FOOD("餐食"),
     SHOPPING("电商购物"),
     DAILY("日用品消费"),
+    MEDICAL("医药"),
+    UTILITIES("水费"),
+    COMMUTE("通勤"),
     OTHER("其他消费"),
 }
 
 /**
  * 自动分类规则（用户 2026-12-08 定的口径，按此顺序命中即停）：
  *
- * 1. 交易对方/商品/类型里出现主流电商平台 → [SpendingCategory.SHOPPING]；
- * 2. 出现「郑州大学」→ [SpendingCategory.FOOD]（校内食堂/后勤的收款方）；
- * 3. 出现「超市」→ [SpendingCategory.DAILY]；
- * 4. 其余 → [SpendingCategory.OTHER]。
+ * 0. 商户命中水费平台（UjingDevice / 企鹅科技）→ [SpendingCategory.UTILITIES]；
+ * 1. 出现「医药」「医院」「药店」等 → [SpendingCategory.MEDICAL]；
+ * 2. 出现「交通」→ [SpendingCategory.COMMUTE]；
+ * 3. 出现主流电商平台 → [SpendingCategory.SHOPPING]；
+ * 4. 出现「郑州大学」「蜜雪冰城」或炸鸡/鸡腿/烤冷面/面包/铁板烧 → [SpendingCategory.FOOD]；
+ * 5. 出现「超市」「便利店」「校园超市」→ [SpendingCategory.DAILY]；
+ * 6. 其余 → [SpendingCategory.OTHER]。
  *
- * 顺序是规则的一部分：例如「郑州大学超市」会先命中第 2 条归为餐食，
- * 这是按用户口径「来自郑州大学的账单归为餐食」优先于「含超市」。
+ * 顺序是规则的一部分：例如「京东健康买药」按医药优先，「郑州大学超市」按餐食优先，
+ * 「天猫超市」仍按电商优先。
  */
 object LiuShuiRules {
 
@@ -45,8 +51,23 @@ object LiuShuiRules {
         "得物", "网易严选", "小米有品", "盒马", "美团优选", "多多买菜",
     )
 
-    private const val SCHOOL_KEYWORD = "郑州大学"
-    private const val SUPERMARKET_KEYWORD = "超市"
+    /** 商户命中即算水费的两个缴费平台（大小写不敏感）。 */
+    private val WATER_MERCHANTS = listOf("ujingdevice", "企鹅科技")
+
+    /** 医药相关的商户/商品关键词。 */
+    private val MEDICAL_KEYWORDS = listOf("医药", "医院", "药店", "药房")
+
+    /** 通勤关键词：支付宝「交通」类目、地铁/公交订单都会带这个词。 */
+    private const val COMMUTE_KEYWORD = "交通"
+
+    /** 校内与餐饮品牌，按商户名命中。 */
+    private val FOOD_MERCHANTS = listOf("郑州大学", "蜜雪冰城")
+
+    /** 常见小吃/主食关键词，防止「美团外卖-炸鸡」这类被归到其他。 */
+    private val FOOD_KEYWORDS = listOf("炸鸡", "鸡腿", "烤冷面", "面包", "铁板烧")
+
+    /** 日用百货关键词。 */
+    private val DAILY_KEYWORDS = listOf("超市", "便利店", "校园超市")
 
     /** 纯自动分类；[note] 传用户填的用途备注，能帮助把「水果店」这类模糊商户分对。 */
     fun autoCategory(
@@ -56,10 +77,15 @@ object LiuShuiRules {
         note: String = "",
     ): SpendingCategory {
         val text = listOf(counterpart, goods, type, note).joinToString(" ")
+        val lower = text.lowercase()
         return when {
+            WATER_MERCHANTS.any { lower.contains(it) } -> SpendingCategory.UTILITIES
+            MEDICAL_KEYWORDS.any { text.contains(it) } -> SpendingCategory.MEDICAL
+            text.contains(COMMUTE_KEYWORD) -> SpendingCategory.COMMUTE
             ECOMMERCE_KEYWORDS.any { text.contains(it) } -> SpendingCategory.SHOPPING
-            text.contains(SCHOOL_KEYWORD) -> SpendingCategory.FOOD
-            text.contains(SUPERMARKET_KEYWORD) -> SpendingCategory.DAILY
+            FOOD_MERCHANTS.any { text.contains(it) } ||
+                FOOD_KEYWORDS.any { text.contains(it) } -> SpendingCategory.FOOD
+            DAILY_KEYWORDS.any { text.contains(it) } -> SpendingCategory.DAILY
             else -> SpendingCategory.OTHER
         }
     }
@@ -393,7 +419,7 @@ object LiuShuiAnalysis {
 
     /**
      * 有额度就按额度判：≤70% 节俭、≤100% 正常、>100% 超支。
-     * 没额度时退回看结构：非刚需（电商 + 其他）≥60% 记为超支，刚需（餐食 + 日用品）≥75% 记为节俭。
+     * 没额度时退回看结构：非刚需（电商 + 其他）≥60% 记为超支，刚需（餐食/日用/医药/水费/通勤）≥75% 记为节俭。
      */
     fun verdictOf(
         totalCents: Long,
@@ -412,7 +438,9 @@ object LiuShuiAnalysis {
         fun share(c: SpendingCategory): Double =
             (breakdown.firstOrNull { it.first == c }?.second ?: 0L).toDouble() / totalCents
         val nonEssential = share(SpendingCategory.SHOPPING) + share(SpendingCategory.OTHER)
-        val essential = share(SpendingCategory.FOOD) + share(SpendingCategory.DAILY)
+        val essential = share(SpendingCategory.FOOD) + share(SpendingCategory.DAILY) +
+            share(SpendingCategory.MEDICAL) + share(SpendingCategory.UTILITIES) +
+            share(SpendingCategory.COMMUTE)
         return when {
             nonEssential >= 0.6 -> BudgetVerdict.OVERSPENT
             essential >= 0.75 -> BudgetVerdict.FRUGAL
@@ -469,7 +497,7 @@ object LiuShuiAnalysis {
                 "支出结构正常，按现在的节奏走即可；想更省可以留意「${top?.label ?: "其他消费"}」。",
             )
             BudgetVerdict.FRUGAL -> listOf(
-                "支出集中在餐食与日用品，节奏稳，继续保持。",
+                "支出集中在餐食、日用等刚需上，节奏稳，继续保持。",
             )
         }
     }

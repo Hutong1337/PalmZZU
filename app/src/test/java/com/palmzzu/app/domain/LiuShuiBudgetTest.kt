@@ -84,8 +84,46 @@ class LiuShuiBudgetTest {
 
     @Test
     fun `无法匹配归其他消费`() {
-        assertEquals(SpendingCategory.OTHER, LiuShuiRules.autoCategory("某某便利店", "", ""))
+        assertEquals(SpendingCategory.OTHER, LiuShuiRules.autoCategory("某某打印店", "", ""))
         assertEquals(SpendingCategory.OTHER, LiuShuiRules.autoCategory("", "", ""))
+    }
+
+    @Test
+    fun `医药关键词归医药`() {
+        assertEquals(SpendingCategory.MEDICAL, LiuShuiRules.autoCategory("张仲景大药房", "", ""))
+        assertEquals(SpendingCategory.MEDICAL, LiuShuiRules.autoCategory("郑州大学第一附属医院", "", ""))
+        assertEquals(SpendingCategory.MEDICAL, LiuShuiRules.autoCategory("", "医药电商-感冒灵", ""))
+        // 医药优先于电商：京东健康买药按医药算
+        assertEquals(SpendingCategory.MEDICAL, LiuShuiRules.autoCategory("京东健康", "药店配送", ""))
+    }
+
+    @Test
+    fun `水费平台归水费`() {
+        assertEquals(SpendingCategory.UTILITIES, LiuShuiRules.autoCategory("UjingDevice", "", ""))
+        assertEquals(SpendingCategory.UTILITIES, LiuShuiRules.autoCategory("企鹅科技", "", ""))
+        assertEquals(SpendingCategory.UTILITIES, LiuShuiRules.autoCategory("ujingdevice", "", ""))
+    }
+
+    @Test
+    fun `交通关键词归通勤`() {
+        assertEquals(SpendingCategory.COMMUTE, LiuShuiRules.autoCategory("", "地铁 交通", ""))
+        assertEquals(SpendingCategory.COMMUTE, LiuShuiRules.autoCategory("", "", "交通"))
+        // 通勤优先于电商：淘宝买地铁票仍按通勤
+        assertEquals(SpendingCategory.COMMUTE, LiuShuiRules.autoCategory("淘宝", "交通卡充值", ""))
+    }
+
+    @Test
+    fun `餐饮关键词与蜜雪冰城归餐食`() {
+        listOf("炸鸡", "鸡腿", "烤冷面", "面包", "铁板烧").forEach { kw ->
+            assertEquals(SpendingCategory.FOOD, LiuShuiRules.autoCategory("", "外卖-$kw", ""))
+        }
+        assertEquals(SpendingCategory.FOOD, LiuShuiRules.autoCategory("蜜雪冰城", "", ""))
+    }
+
+    @Test
+    fun `便利店与校园超市归日用品`() {
+        assertEquals(SpendingCategory.DAILY, LiuShuiRules.autoCategory("某某便利店", "", ""))
+        assertEquals(SpendingCategory.DAILY, LiuShuiRules.autoCategory("", "校园超市-洗衣液", ""))
     }
 
     @Test

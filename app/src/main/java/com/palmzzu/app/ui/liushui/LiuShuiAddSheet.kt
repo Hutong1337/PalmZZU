@@ -286,25 +286,19 @@ private fun CategoryPicker(
     selected: SpendingCategory?,
     onSelect: (SpendingCategory) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SpendingCategory.entries.take(2).forEach { category ->
-            AddCategoryChip(
-                category = category,
-                selected = selected == category,
-                onClick = { onSelect(category) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-    Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SpendingCategory.entries.drop(2).forEach { category ->
-            AddCategoryChip(
-                category = category,
-                selected = selected == category,
-                onClick = { onSelect(category) },
-                modifier = Modifier.weight(1f),
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SpendingCategory.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { category ->
+                    AddCategoryChip(
+                        category = category,
+                        selected = selected == category,
+                        onClick = { onSelect(category) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
     }
 }

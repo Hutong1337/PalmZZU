@@ -144,25 +144,19 @@ internal fun LiuShuiDetailSheet(
                 onClick = { manual = null },
             )
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpendingCategory.entries.take(2).forEach { category ->
-                    CategoryChip(
-                        category = category,
-                        selected = manual == category,
-                        onClick = { manual = category },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SpendingCategory.entries.drop(2).forEach { category ->
-                    CategoryChip(
-                        category = category,
-                        selected = manual == category,
-                        onClick = { manual = category },
-                        modifier = Modifier.weight(1f),
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SpendingCategory.entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { category ->
+                            CategoryChip(
+                                category = category,
+                                selected = manual == category,
+                                onClick = { manual = category },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
 
