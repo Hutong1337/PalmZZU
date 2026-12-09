@@ -156,7 +156,9 @@ fun LiuShuiScreen(
                     endExclusive = to,
                     limitCents = when (timeScope) {
                         TimeScope.TODAY -> limits.dailyCents
+                        TimeScope.THIS_WEEK -> limits.weeklyCents
                         TimeScope.LAST_WEEK -> limits.weeklyCents
+                        TimeScope.THIS_MONTH -> limits.monthlyCents
                         TimeScope.LAST_MONTH -> limits.monthlyCents
                         TimeScope.ALL -> 0L
                     },

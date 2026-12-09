@@ -319,14 +319,22 @@ class LiuShuiBudgetTest {
     private val now = at(LocalDate.of(2026, 12, 9), 12) // 周三
 
     @Test
-    fun `时间窗口 当日 上周 上月 全部`() {
+    fun `时间窗口 当日 本周 上周 本月 上月 全部`() {
         assertEquals(
             LocalDate.of(2026, 12, 9) to LocalDate.of(2026, 12, 10),
             LiuShuiAnalysis.windowOf(TimeScope.TODAY, now, zone),
         )
         assertEquals(
+            LocalDate.of(2026, 12, 7) to LocalDate.of(2026, 12, 14),
+            LiuShuiAnalysis.windowOf(TimeScope.THIS_WEEK, now, zone),
+        )
+        assertEquals(
             LocalDate.of(2026, 11, 30) to LocalDate.of(2026, 12, 7),
             LiuShuiAnalysis.windowOf(TimeScope.LAST_WEEK, now, zone),
+        )
+        assertEquals(
+            LocalDate.of(2026, 12, 1) to LocalDate.of(2027, 1, 1),
+            LiuShuiAnalysis.windowOf(TimeScope.THIS_MONTH, now, zone),
         )
         assertEquals(
             LocalDate.of(2026, 11, 1) to LocalDate.of(2026, 12, 1),

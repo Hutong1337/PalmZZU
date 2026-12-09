@@ -128,7 +128,9 @@ object LiuShuiRules {
 enum class TimeScope(val label: String) {
     ALL("全部"),
     TODAY("当日"),
+    THIS_WEEK("本周"),
     LAST_WEEK("上周"),
+    THIS_MONTH("本月"),
     LAST_MONTH("上月"),
 }
 
@@ -235,9 +237,17 @@ object LiuShuiAnalysis {
         return when (scope) {
             TimeScope.ALL -> null
             TimeScope.TODAY -> today to today.plusDays(1)
+            TimeScope.THIS_WEEK -> {
+                val from = weekStart(today)
+                from to from.plusWeeks(1)
+            }
             TimeScope.LAST_WEEK -> {
                 val from = weekStart(today).minusWeeks(1)
                 from to from.plusWeeks(1)
+            }
+            TimeScope.THIS_MONTH -> {
+                val from = monthStart(today)
+                from to from.plusMonths(1)
             }
             TimeScope.LAST_MONTH -> {
                 val from = monthStart(today).minusMonths(1)
