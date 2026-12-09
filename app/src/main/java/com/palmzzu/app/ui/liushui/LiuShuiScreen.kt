@@ -224,27 +224,9 @@ fun LiuShuiScreen(
         ) {
             Spacer(Modifier.height(8.dp))
 
-            if (summaryFiltersActive) {
-                FilterSummaryCard(
-                    // 来源筛选只作用于明细，不参与汇总，所以标题里也不带它。
-                    title = filterTitle(timeScope, categoryFilter, flowFilter, SourceFilter.ALL),
-                    expenseCents = filteredExpenseCents,
-                    incomeCents = filteredIncomeCents,
-                    count = filteredCount,
-                    evaluation = evaluation,
-                )
-            } else {
+            // 筛选汇总卡（m04647 起）挪到「校园卡消费」下方，页面顶部只保留常态汇总。
+            if (!summaryFiltersActive) {
                 SummaryCard(summary)
-            }
-
-            // 「按时间段查看各分类」：选了当日/上周/上月、又没锁定单个分类时，
-            // 在汇总卡下面给一张分类合计表（支出、收入分开）。
-            if (timeScope != TimeScope.ALL && categoryFilter == null) {
-                Spacer(Modifier.height(12.dp))
-                CategoryTotalsCard(
-                    title = timeScope.label,
-                    totals = categoryTotals,
-                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -298,10 +280,29 @@ fun LiuShuiScreen(
                 onOpen = onOpenCard,
             )
 
-            Spacer(Modifier.height(16.dp))
+            if (summaryFiltersActive) {
+                Spacer(Modifier.height(16.dp))
+                FilterSummaryCard(
+                    // 来源筛选只作用于明细，不参与汇总，所以标题里也不带它。
+                    title = filterTitle(timeScope, categoryFilter, flowFilter, SourceFilter.ALL),
+                    expenseCents = filteredExpenseCents,
+                    incomeCents = filteredIncomeCents,
+                    count = filteredCount,
+                    evaluation = evaluation,
+                )
 
-            Text("明细", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
+                // 「按时间段查看各分类」：选了当日/上周/上月、又没锁定单个分类时，
+                // 紧跟汇总卡给一张分类合计表（支出、收入分开）。
+                if (timeScope != TimeScope.ALL && categoryFilter == null) {
+                    Spacer(Modifier.height(12.dp))
+                    CategoryTotalsCard(
+                        title = timeScope.label,
+                        totals = categoryTotals,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -343,6 +344,9 @@ fun LiuShuiScreen(
                 )
             }
 
+            Spacer(Modifier.height(16.dp))
+
+            Text("明细", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
 
             if (txns.isEmpty()) {
