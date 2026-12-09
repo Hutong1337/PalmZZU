@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -103,10 +105,10 @@ fun LiuShuiScreen(
 
     var showLimitDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LiuShuiTxnEntity?>(null) }
-    var sourceFilter by remember { mutableStateOf(SourceFilter.ALL) }
-    var timeScope by remember { mutableStateOf(TimeScope.ALL) }
-    var categoryFilter by remember { mutableStateOf<SpendingCategory?>(null) }
-    var flowFilter by remember { mutableStateOf(FlowFilter.ALL) }
+    var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
+    var timeScope by rememberSaveable { mutableStateOf(TimeScope.ALL) }
+    var categoryFilter by rememberSaveable { mutableStateOf<SpendingCategory?>(null) }
+    var flowFilter by rememberSaveable { mutableStateOf(FlowFilter.ALL) }
     var showHelp by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
@@ -180,16 +182,37 @@ fun LiuShuiScreen(
     Scaffold(
         topBar = { TopAppBar(title = { Text("流水") }) },
         floatingActionButton = {
-            // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度
-            ExtendedFloatingActionButton(
+            // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
+            // 1.1.1：改成 32dp 高的自绘胶囊（比 ExtendedFAB 矮 24dp），下移到紧贴底栏上沿，
+            // 静止在页首时只压在「消费额度」卡片的底部留白上，不挡金额与超支提示文字。
+            // 点击区仍是整颗胶囊（约 32×73dp，宽高合计远超 48dp 的手指落点）。
+            // （Material 建议 48dp，这里放宽：胶囊横向足够长，实际可点面积远大于 48×48。）
+            Surface(
                 onClick = {
                     addError = null
                     showAddSheet = true
                 },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("记一笔") },
-                modifier = Modifier.padding(bottom = DOCK_CLEARANCE),
-            )
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shadowElevation = 4.dp,
+                modifier = Modifier.padding(bottom = DOCK_CLEARANCE - 51.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .padding(start = 10.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("记一笔", fontSize = 11.sp)
+                }
+            }
         },
     ) { padding ->
         Column(
