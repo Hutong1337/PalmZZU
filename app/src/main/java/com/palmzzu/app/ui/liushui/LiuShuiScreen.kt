@@ -205,6 +205,9 @@ fun LiuShuiScreen(
             )
         },
         floatingActionButton = {
+            // 多选删除时把「记一笔」收起来：它和底部的「已选 N 笔 / 删除 / 取消」浮条抢位置，
+            // 会挡住「取消」。
+            if (selectionMode) return@Scaffold
             // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
             // 1.1.2：32dp 高的自绘胶囊，底边与底栏胶囊上沿留 8dp 缝（底栏 = 8dp 外边距
             // + 56dp 胶囊，上沿离屏底 64dp；这颗按钮底边离屏底 72dp），不再和导航栏糊在一起。
