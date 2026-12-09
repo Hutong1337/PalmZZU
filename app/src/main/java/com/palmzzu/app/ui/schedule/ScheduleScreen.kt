@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ChevronLeft
@@ -138,6 +139,8 @@ fun ScheduleScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
+    // 1.1.6：已经绑过教室导航点的课程，在格子顶部画一枚小箭头（键与长按小窗同一套）
+    val navBoundKeys = prefs.classNavPoints.keys
     var showSemesters by remember { mutableStateOf(false) }
     var showWeekPicker by remember { mutableStateOf(false) }
     // 长按课程块 → 教室导航小窗（1.0.9）。存整块是因为要看 displaySession 的教室/课名。
@@ -303,6 +306,7 @@ fun ScheduleScreen(
                         },
                         onWeekSelected = vm::goToGmsWeek,
                         prefs = prefs,
+                        navBoundKeys = navBoundKeys,
                         conflictChoices = state.conflictChoices,
                         nestedMode = prefs.nestedDisplayModeDefault,
                         scopeKey = state.gmsTermValue,
@@ -374,6 +378,7 @@ fun ScheduleScreen(
                             },
                             onWeekSelected = vm::goToWeek,
                             prefs = prefs,
+                            navBoundKeys = navBoundKeys,
                             // 点课程块 → 教务课开详情，自定义日程开编辑框
                             conflictChoices = state.conflictChoices,
                             nestedMode = prefs.nestedDisplayModeDefault,
@@ -685,6 +690,8 @@ private fun WeekPager(
     weekMondayOf: (Int) -> LocalDate?,
     onWeekSelected: (Int) -> Unit,
     prefs: UiPrefs,
+    /** 已绑定教室导航点的课程键；格子顶部画小箭头用 */
+    navBoundKeys: Set<String> = emptySet(),
     conflictChoices: List<ConflictDisplayChoice>,
     /** 课内安排的全局开关（设置页那项） */
     nestedMode: NestedDisplayMode? = null,
@@ -725,6 +732,7 @@ private fun WeekPager(
                 sessions = sessionsOf(week),
                 periods = periods,
                 prefs = prefs,
+                navBoundKeys = navBoundKeys,
                 // 星期表头下面那行日期要用它：算不出来（没学期/没起始日）就不显示日期
                 weekMonday = weekMondayOf(week),
                 conflictChoices = conflictChoices,
@@ -743,6 +751,8 @@ internal fun ScheduleGrid(
     sessions: List<Session>,
     periods: List<Period>,
     prefs: UiPrefs,
+    /** 已绑定教室导航点的课程键；格子顶部画小箭头用 */
+    navBoundKeys: Set<String> = emptySet(),
     /** 这一周周一的日期；null = 算不出来（没选学期/没同步），表头就只显示周几 */
     weekMonday: java.time.LocalDate?,
     conflictChoices: List<ConflictDisplayChoice>,
@@ -907,6 +917,7 @@ internal fun ScheduleGrid(
                         sessions = sessions,
                         periods = periods,
                         prefs = prefs,
+                        navBoundKeys = navBoundKeys,
                         cellH = cellH,
                         gap = gap,
                         dark = dark,
@@ -939,6 +950,8 @@ private fun DayColumn(
     sessions: List<Session>,
     periods: List<Period>,
     prefs: UiPrefs,
+    /** 已绑定教室导航点的课程键；格子顶部画小箭头用 */
+    navBoundKeys: Set<String> = emptySet(),
     cellH: Dp,
     gap: Dp,
     dark: Boolean,
@@ -988,6 +1001,13 @@ private fun DayColumn(
                     },
                 conflict = block.takeIf { it.isConflict },
                 nestedBlock = block.takeIf { it.hasNested },
+                hasNavPoint = navBoundKeys.contains(
+                    com.palmzzu.app.domain.AmapNav.classKey(
+                        session.courseCode,
+                        session.courseName,
+                        session.roomText,
+                    ),
+                ),
                 onClick = { onBlockClick(block) },
                 onNestedBadgeClick = { onNestedBadgeClick(block) },
                 onLongClick = { onBlockLongClick(block) },
@@ -1011,6 +1031,8 @@ private fun CourseBlock(
     conflict: ScheduleBlock? = null,
     /** 非空 = 这节课里排了课内安排（issue #26），右下角画同色系计数章 */
     nestedBlock: ScheduleBlock? = null,
+    /** 这节课已绑定教室导航点 → 顶部居中画一枚小箭头（1.1.6） */
+    hasNavPoint: Boolean = false,
     onClick: (Session) -> Unit,
     /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
     onNestedBadgeClick: () -> Unit = {},
@@ -1078,9 +1100,25 @@ private fun CourseBlock(
                     .padding(horizontal = 2.dp),
             )
         }
+        // 顶部导航点小箭头：只占块内上沿一条窄带，顶到文字之前，
+        // 不压字、不出块（1.1.6）
+        if (!placeholder && hasNavPoint) {
+            Icon(
+                imageVector = Icons.Filled.ArrowUpward,
+                contentDescription = "已绑定教室导航点",
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 1.dp)
+                    .size(9.dp),
+            )
+        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 2.dp).align(Alignment.Center),
+            modifier = Modifier
+                .padding(horizontal = 2.dp)
+                .then(if (hasNavPoint) Modifier.padding(top = 10.dp) else Modifier)
+                .align(Alignment.Center),
         ) {
                 // 长课名（研究生常是班级名）自动小一号：行数不变、每行装得更多，
                 // 比"放开行数撑爆格子"稳（issue #6）
