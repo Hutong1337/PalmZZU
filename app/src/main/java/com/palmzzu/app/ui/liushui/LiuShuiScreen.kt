@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,21 +23,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,10 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.domain.CategoryTotal
 import com.palmzzu.app.domain.FlowFilter
 import com.palmzzu.app.domain.LiuShuiAnalysis
 import com.palmzzu.app.domain.LiuShuiRules
@@ -94,6 +107,7 @@ fun LiuShuiScreen(
     var timeScope by remember { mutableStateOf(TimeScope.ALL) }
     var categoryFilter by remember { mutableStateOf<SpendingCategory?>(null) }
     var flowFilter by remember { mutableStateOf(FlowFilter.ALL) }
+    var showHelp by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
 
@@ -126,6 +140,7 @@ fun LiuShuiScreen(
         .filter { it.counted && it.ts > 0 && it.direction > 0 }
         .sumOf { it.amountCents }
     val filteredCount = summaryTxns.count { it.counted && it.ts > 0 }
+    val categoryTotals = remember(summaryTxns) { LiuShuiAnalysis.categoryTotals(summaryTxns) }
     val evaluation = remember(summaryTxns, timeScope, categoryFilter, flowFilter, limits) {
         // 只有「时间维度 + 支出视角」才谈额度评估：收入筛选、单分类筛选下评估没有意义。
         if (timeScope == TimeScope.ALL || categoryFilter != null || flowFilter == FlowFilter.INCOME) {
@@ -199,6 +214,16 @@ fun LiuShuiScreen(
                 SummaryCard(summary)
             }
 
+            // 「按时间段查看各分类」：选了当日/上周/上月、又没锁定单个分类时，
+            // 在汇总卡下面给一张分类合计表（支出、收入分开）。
+            if (timeScope != TimeScope.ALL && categoryFilter == null) {
+                Spacer(Modifier.height(12.dp))
+                CategoryTotalsCard(
+                    title = timeScope.label,
+                    totals = categoryTotals,
+                )
+            }
+
             Spacer(Modifier.height(12.dp))
 
             BudgetLimitsCard(limits = limits, statuses = statuses, onEdit = { showLimitDialog = true })
@@ -218,6 +243,7 @@ fun LiuShuiScreen(
                 importing = vm.importing,
                 outcome = vm.lastOutcome,
                 error = vm.error,
+                onShowHelp = { showHelp = true },
                 onPickAlipay = {
                     alipayPicker.launch(
                         arrayOf(
@@ -243,10 +269,6 @@ fun LiuShuiScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            HowToCard()
-
-            Spacer(Modifier.height(12.dp))
-
             LiuShuiEntryCard(
                 title = "校园卡消费",
                 subtitle = "余额、今日消费与明细 · 原「首页 → 校园卡」",
@@ -258,30 +280,45 @@ fun LiuShuiScreen(
             Text("明细", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
 
-            FilterRow(
-                label = "时间",
-                options = TimeScope.entries.map { it.label },
-                selectedIndex = timeScope.ordinal,
-                onSelect = { timeScope = TimeScope.entries[it] },
-            )
-            FilterRow(
-                label = "分类",
-                options = listOf("全部") + SpendingCategory.entries.map { it.label },
-                selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
-                onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
-            )
-            FilterRow(
-                label = "收支",
-                options = FlowFilter.entries.map { it.label },
-                selectedIndex = flowFilter.ordinal,
-                onSelect = { flowFilter = FlowFilter.entries[it] },
-            )
-            FilterRow(
-                label = "来源",
-                options = SourceFilter.entries.map { it.label },
-                selectedIndex = sourceFilter.ordinal,
-                onSelect = { sourceFilter = SourceFilter.entries[it] },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterDropdown(
+                    label = "时间",
+                    options = TimeScope.entries.map { it.label },
+                    selectedIndex = timeScope.ordinal,
+                    onSelect = { timeScope = TimeScope.entries[it] },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterDropdown(
+                    label = "分类",
+                    options = listOf("全部") + SpendingCategory.entries.map { it.label },
+                    selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
+                    onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterDropdown(
+                    label = "收支",
+                    options = FlowFilter.entries.map { it.label },
+                    selectedIndex = flowFilter.ordinal,
+                    onSelect = { flowFilter = FlowFilter.entries[it] },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterDropdown(
+                    label = "来源",
+                    options = SourceFilter.entries.map { it.label },
+                    selectedIndex = sourceFilter.ordinal,
+                    onSelect = { sourceFilter = SourceFilter.entries[it] },
+                    modifier = Modifier.weight(1f),
+                )
+            }
 
             Spacer(Modifier.height(4.dp))
 
@@ -335,6 +372,9 @@ fun LiuShuiScreen(
                 },
             )
         }
+        if (showHelp) {
+            ImportHelpDialog(onDismiss = { showHelp = false })
+        }
         if (showAddSheet) {
             LiuShuiAddSheet(
                 error = addError,
@@ -369,22 +409,27 @@ private fun SummaryCard(summary: LiuShuiViewModel.Summary) {
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("今日", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                AmountBlock("支出", summary.todayExpenseCents, negative = true)
-                AmountBlock("收入", summary.todayIncomeCents, negative = false)
-            }
+            SummaryRow("今日", summary.todayExpenseCents, summary.todayIncomeCents)
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
             Spacer(Modifier.height(12.dp))
-            Text("本月", style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                AmountBlock("支出", summary.monthExpenseCents, negative = true)
-                AmountBlock("收入", summary.monthIncomeCents, negative = false)
-            }
+            SummaryRow("本周", summary.weekExpenseCents, summary.weekIncomeCents)
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
+            Spacer(Modifier.height(12.dp))
+            SummaryRow("本月", summary.monthExpenseCents, summary.monthIncomeCents)
         }
+    }
+}
+
+/** 汇总卡里的一行：周期标签 + 支出/收入两个大数字。 */
+@Composable
+private fun SummaryRow(label: String, expenseCents: Long, incomeCents: Long) {
+    Text(label, style = MaterialTheme.typography.labelMedium)
+    Spacer(Modifier.height(4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        AmountBlock("支出", expenseCents, negative = true)
+        AmountBlock("收入", incomeCents, negative = false)
     }
 }
 
@@ -412,6 +457,7 @@ private fun ImportCard(
     error: String?,
     onPickAlipay: () -> Unit,
     onPickWechat: () -> Unit,
+    onShowHelp: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -430,6 +476,19 @@ private fun ImportCard(
                 )
                 Spacer(Modifier.size(8.dp))
                 Text("导入账单", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = onShowHelp,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.HelpOutline,
+                        contentDescription = "导入说明",
+                        modifier = Modifier.size(20.dp),
+                        // 灰色、不抢主按钮的视觉重量
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -501,44 +560,60 @@ private fun ImportCard(
     }
 }
 
-/** 「怎么做」提示：分条列项，覆盖渠道、文件、上传、结果、异常。 */
+/** 「导入账单」右侧 ? 的说明内容：渠道、文件、上传、结果、异常。 */
+private val IMPORT_STEPS = listOf(
+    "选渠道" to "支付宝导出的是 CSV，微信导出的是 XLSX，不要选错按钮。",
+    "准备文件" to "支付宝：我的 → 账单 → 开具交易流水证明 → 用于个人对账 → 接收方式选「支付宝接收」，下载 CSV。" +
+        "微信：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账，拿到未加密的 XLSX（不用解压密码）。",
+    "上传导入" to "点对应按钮，在系统文件选择器里选中刚下载的文件，等解析完成。",
+    "查看结果" to "导入卡会显示解析/新增/重复行数；明细按日分组，可与账单逐笔核对。",
+    "异常处理" to "提示缺列或不是 xlsx：多半选错了文件或文件被改动，回原渠道重新导出；重复导入只会提示重复，不会翻倍。",
+)
+
+/** 原本常驻页面的「怎么做」卡片，1.1.0 起收进这个弹层，减少首屏常驻内容。 */
 @Composable
-private fun HowToCard() {
-    val steps = listOf(
-        "选渠道" to "支付宝导出的是 CSV，微信导出的是 XLSX，不要选错按钮。",
-        "准备文件" to "支付宝：我的 → 账单 → 开具交易流水证明 → 用于个人对账 → 接收方式选「支付宝接收」，下载 CSV。" +
-            "微信：我 → 服务 → 钱包 → 账单 → 常见问题 → 下载账单 → 用于个人对账，拿到未加密的 XLSX（不用解压密码）。",
-        "上传导入" to "点对应按钮，在系统文件选择器里选中刚下载的文件，等解析完成。",
-        "查看结果" to "导入卡会显示解析/新增/重复行数；明细按日分组，可与账单逐笔核对。",
-        "异常处理" to "提示缺列或不是 xlsx：多半选错了文件或文件被改动，回原渠道重新导出；重复导入只会提示重复，不会翻倍。",
-    )
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text("怎么做", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(8.dp))
-            steps.forEachIndexed { index, (title, body) ->
-                Row(Modifier.padding(vertical = 4.dp)) {
-                    Text(
-                        "${index + 1}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Column {
-                        Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+private fun ImportHelpDialog(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            tonalElevation = 2.dp,
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                Modifier
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Text(
+                    "怎么做",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(10.dp))
+                IMPORT_STEPS.forEachIndexed { index, (title, body) ->
+                    Row(Modifier.padding(vertical = 4.dp)) {
                         Text(
-                            body,
+                            "${index + 1}.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        Spacer(Modifier.size(8.dp))
+                        Column {
+                            Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row {
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDismiss) { Text("知道了") }
                 }
             }
         }
@@ -779,36 +854,142 @@ private fun LiuShuiEntryCard(
     }
 }
 
-/** 一行筛选：左侧小标签 + 可横向滚动的胶囊选项。 */
+/** 明细筛选下拉框：点开是选项列表，选中后自动收起并刷新数据。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FilterRow(
+private fun FilterDropdown(
     label: String,
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    var expanded by remember { mutableStateOf(false) }
+    val selected = options.getOrElse(selectedIndex) { options.firstOrNull().orEmpty() }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(30.dp),
+        OutlinedTextField(
+            value = selected,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+            textStyle = MaterialTheme.typography.bodyMedium,
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
         )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
         ) {
             options.forEachIndexed { index, option ->
-                SourceChip(
-                    label = option,
-                    selected = index == selectedIndex,
-                    onClick = { onSelect(index) },
+                DropdownMenuItem(
+                    text = { Text(option) },
+                    onClick = {
+                        onSelect(index)
+                        expanded = false
+                    },
+                    trailingIcon = {
+                        if (index == selectedIndex) {
+                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    },
                 )
+            }
+        }
+    }
+}
+
+/** 某时间段的分类合计：每个分类给总支出与总收入（金额单位元）。 */
+@Composable
+private fun CategoryTotalsCard(title: String, totals: List<CategoryTotal>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text("分类合计", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "$title · 各分类的总支出与总收入",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth()) {
+                Text(
+                    "分类",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "总支出",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(78.dp),
+                    textAlign = TextAlign.End,
+                )
+                Text(
+                    "总收入",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(78.dp),
+                    textAlign = TextAlign.End,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            if (totals.isEmpty()) {
+                Text(
+                    "这段时间没有流水。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                totals.forEach { item ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            item.category.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "−" + formatMoney(item.expenseCents),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.End,
+                            color = if (item.expenseCents > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.width(78.dp),
+                        )
+                        Text(
+                            "+" + formatMoney(item.incomeCents),
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.End,
+                            color = if (item.incomeCents > 0) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.width(78.dp),
+                        )
+                    }
+                }
             }
         }
     }

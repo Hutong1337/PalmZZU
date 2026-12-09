@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,10 +45,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.palmzzu.app.data.amap.AmapShortLinkResolver
 import com.palmzzu.app.domain.AmapNav
 import com.palmzzu.app.domain.NavParseResult
 import com.palmzzu.app.domain.NavPoint
 import com.palmzzu.app.domain.Session
+import kotlinx.coroutines.launch
 
 /**
  * 「教室导航」小窗（1.0.9）。
@@ -144,7 +147,7 @@ fun ClassNavDialog(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                    Icon(Icons.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(8.dp))
                     Text("导航至对应教室", fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 }
@@ -195,6 +198,8 @@ private fun NavPointEditorDialog(
 ) {
     var raw by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var parsing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -211,7 +216,8 @@ private fun NavPointEditorDialog(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "在高德地图里搜到「${room.ifEmpty { "这节课的教室" }}」→ 分享 → 复制链接，" +
-                        "把整段链接或形如「113.531,34.817」的坐标粘贴进来。",
+                        "把整段链接或形如「113.531,34.817」的坐标粘贴进来；" +
+                        "surl.amap.com 的短链会自动联网展开。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -236,12 +242,18 @@ private fun NavPointEditorDialog(
                     Spacer(Modifier.size(6.dp))
                     Button(
                         onClick = {
-                            when (val r = AmapNav.parse(raw)) {
-                                is NavParseResult.Ok -> onSave(r.point.copy(name = room))
-                                is NavParseResult.Failed -> error = r.reason
+                            if (parsing) return@Button
+                            scope.launch {
+                                parsing = true
+                                when (val r = AmapShortLinkResolver.resolve(raw)) {
+                                    is NavParseResult.Ok -> onSave(r.point.copy(name = room))
+                                    is NavParseResult.Failed -> error = r.reason
+                                }
+                                parsing = false
                             }
                         },
-                    ) { Text("保存") }
+                        enabled = raw.isNotBlank() && !parsing,
+                    ) { Text(if (parsing) "解析中…" else "保存") }
                 }
             }
         }

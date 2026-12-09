@@ -172,6 +172,14 @@ data class PeriodReview(
     val suggestions: List<String>,
 )
 
+/** 一个分类在某段时间内的合计（金额单位：分）。 */
+data class CategoryTotal(
+    val category: SpendingCategory,
+    val expenseCents: Long = 0,
+    val incomeCents: Long = 0,
+    val count: Int = 0,
+)
+
 /**
  * 消费统计：额度用量 + 已结束周期的回顾。
  *
@@ -321,6 +329,33 @@ object LiuShuiAnalysis {
      *
      * [title] 直接进摘要文案（当日/上周/上月/筛选口径），[limitCents] = 0 表示不设额度、按结构评估。
      */
+    /**
+     * 按分类合计支出与收入（1.1.0「按时间段查看各分类」）。
+     *
+     * 收入也走同一套关键词归类（例如淘宝退款 → 电商购物），这样每个分类既有总支出
+     * 也有总收入；[SpendingCategory] 的顺序就是界面展示顺序，没数据的分类不返回。
+     */
+    fun categoryTotals(txns: List<LiuShuiTxnEntity>): List<CategoryTotal> {
+        val acc = LinkedHashMap<SpendingCategory, CategoryTotal>()
+        for (t in txns) {
+            if (!t.counted || t.ts <= 0 || t.direction == 0) continue
+            val category = LiuShuiRules.effectiveCategory(t)
+            val current = acc[category] ?: CategoryTotal(category)
+            acc[category] = if (t.direction < 0) {
+                current.copy(
+                    expenseCents = current.expenseCents + t.amountCents,
+                    count = current.count + 1,
+                )
+            } else {
+                current.copy(
+                    incomeCents = current.incomeCents + t.amountCents,
+                    count = current.count + 1,
+                )
+            }
+        }
+        return SpendingCategory.entries.mapNotNull { acc[it] }
+    }
+
     fun reviewOf(
         txns: List<LiuShuiTxnEntity>,
         title: String,

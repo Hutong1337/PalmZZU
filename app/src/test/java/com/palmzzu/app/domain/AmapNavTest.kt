@@ -1,6 +1,7 @@
 package com.palmzzu.app.domain
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -69,5 +70,30 @@ class AmapNavTest {
         assertTrue(AmapNav.amapNaviUri(p).contains("lat=34.817"))
         assertTrue(AmapNav.amapNaviUri(p).contains("lon=113.531"))
         assertTrue(AmapNav.webNaviUri(p).contains("to=113.531,34.817"))
+    }
+
+    @Test
+    fun `detects surl short link but leaves coordinates and marker links alone`() {
+        assertTrue(AmapNav.looksLikeShortLink("https://surl.amap.com/hl7YLZIY10S"))
+        assertFalse(AmapNav.looksLikeShortLink("113.531,34.817"))
+        assertFalse(AmapNav.looksLikeShortLink("https://uri.amap.com/marker?position=113.532,34.818"))
+    }
+
+    @Test
+    fun `decodes double-encoded mo target of a surl short link`() {
+        // 真实样本：surl.amap.com/hl7YLZIY10S 302 到 m.amap.com/callAPP?mo=<两层编码的目标页>
+        val inner = "http://m.amap.com/?p=B0FFF340SW,34.81705799352497,113.535777926445," +
+            "郑州大学计算机中心实验教学区,科学大道100号郑州大学新校区湖滨路附近"
+        val once = java.net.URLEncoder.encode(inner, "UTF-8")
+        val twice = java.net.URLEncoder.encode(once, "UTF-8")
+        val finalUrl = "https://m.amap.com/callAPP?callapp=amap&sm=1&v=6.6.0&mo=$twice"
+
+        val point = AmapNav.decodedCandidates(finalUrl)
+            .map { AmapNav.parse(it) }
+            .filterIsInstance<NavParseResult.Ok>()
+            .first()
+            .point
+        assertEquals(34.81705799352497, point.lat, 1e-9)
+        assertEquals(113.535777926445, point.lng, 1e-9)
     }
 }

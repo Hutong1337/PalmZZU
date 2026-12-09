@@ -38,9 +38,9 @@ sealed interface NavParseResult {
  */
 object AmapNav {
 
-    private val LAT_PARAM = Regex("""[?&\s](?:lat|dlat)=(-?\d{1,3}(?:\.\d{2,8}))""", RegexOption.IGNORE_CASE)
-    private val LON_PARAM = Regex("""[?&\s](?:lon|lng|dlon|dlng)=(-?\d{1,3}(?:\.\d{2,8}))""", RegexOption.IGNORE_CASE)
-    private val PAIR = Regex("""(-?\d{1,3}(?:\.\d{2,8}))\s*[,，]\s*(-?\d{1,3}(?:\.\d{2,8}))""")
+    private val LAT_PARAM = Regex("""[?&\s](?:lat|dlat)=(-?\d{1,3}(?:\.\d{2,15}))""", RegexOption.IGNORE_CASE)
+    private val LON_PARAM = Regex("""[?&\s](?:lon|lng|dlon|dlng)=(-?\d{1,3}(?:\.\d{2,15}))""", RegexOption.IGNORE_CASE)
+    private val PAIR = Regex("""(-?\d{1,3}(?:\.\d{2,15}))\s*[,，]\s*(-?\d{1,3}(?:\.\d{2,15}))""")
 
     /** 中国境内粗范围（含港澳台与南海），只用来判定「哪个是经度」 */
     private fun validLng(v: Double) = v in 70.0..140.0
@@ -77,6 +77,36 @@ object AmapNav {
             }
         }
         return NavParseResult.Failed("没找到经纬度，可复制高德「分享 → 复制链接」或形如 113.531,34.817 的坐标")
+    }
+
+    /** 短链域名；这些链接需要联网展开后才能拿到坐标。 */
+    private val SHORT_HOSTS = setOf("surl.amap.com", "a.amap.com", "amap.com", "m.amap.com")
+    private val HOST = Regex("""^https?://([^/?#]+)""")
+
+    /**
+     * 是否是「需要联网展开」的高德短链（如 `https://surl.amap.com/hl7YLZIY10S`）。
+     *
+     * 已经带坐标的分享链接（uri.amap.com/marker?position=…、POI 页 lat=/lon=）不算短链，
+     * 直接本地解析即可，不该为了它去发网络请求。
+     */
+    fun looksLikeShortLink(raw: String): Boolean {
+        val text = raw.trim()
+        val host = HOST.find(text)?.groupValues?.get(1)
+            ?.substringBefore(':')?.lowercase()
+            ?: return false
+        if (host !in SHORT_HOSTS) return false
+        return parse(text) !is NavParseResult.Ok
+    }
+
+    /**
+     * URL 解码候选：高德短链 302 后的 `mo=` 参数会把目标地址套两层 URL 编码，
+     * 解一层不够、解三层会把中文解坏，所以按「解两层 → 解一层 → 原文」给出候选。
+     * 纯函数，便于单测；网络请求不在这里。
+     */
+    internal fun decodedCandidates(raw: String): List<String> {
+        val once = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+        val twice = runCatching { java.net.URLDecoder.decode(once, "UTF-8") }.getOrDefault(once)
+        return listOf(twice, once, raw)
     }
 
     /** 高德 App 的导航 scheme（带 package 时会直接调到高德，未安装会抛） */

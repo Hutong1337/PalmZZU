@@ -384,4 +384,27 @@ class LiuShuiBudgetTest {
         )
     }
 
+    @Test
+    fun `category totals keep expense and income separately`() {
+        val day = LocalDate.of(2026, 12, 8)
+        val totals = LiuShuiAnalysis.categoryTotals(
+            listOf(
+                txn("a", at(day, 10), cents = 8900, direction = -1, goods = "淘宝订单-蓝牙耳机"),
+                txn("b", at(day, 11), cents = 1500, direction = -1, counterpart = "郑州大学"),
+                txn("c", at(day, 12), cents = 10000, direction = 1, type = "转账"),
+                txn("d", at(day, 13), cents = 8900, direction = 1, goods = "淘宝退款"),
+            ),
+        )
+        val shopping = totals.first { it.category == SpendingCategory.SHOPPING }
+        assertEquals(8900, shopping.expenseCents)
+        assertEquals(8900, shopping.incomeCents)
+        assertEquals(2, shopping.count)
+        assertEquals(1500, totals.first { it.category == SpendingCategory.FOOD }.expenseCents)
+        assertEquals(10000, totals.first { it.category == SpendingCategory.OTHER }.incomeCents)
+        // 按枚举顺序返回，界面才稳定
+        assertEquals(
+            listOf(SpendingCategory.FOOD, SpendingCategory.SHOPPING, SpendingCategory.OTHER),
+            totals.map { it.category },
+        )
+    }
 }

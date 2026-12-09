@@ -11,6 +11,7 @@ import com.palmzzu.app.AppGraph
 import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.domain.BudgetLimits
+import com.palmzzu.app.domain.LiuShuiAnalysis
 import com.palmzzu.app.domain.ManualTxnDraft
 import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.Dispatchers
@@ -141,10 +142,12 @@ class LiuShuiViewModel(
         }
     }
 
-    /** 顶部汇总：今日与本月，收入/支出分开，金额单位是分。 */
+    /** 顶部汇总：今日 / 本周 / 本月，收入、支出分开，金额单位是分。 */
     data class Summary(
         val todayExpenseCents: Long = 0,
         val todayIncomeCents: Long = 0,
+        val weekExpenseCents: Long = 0,
+        val weekIncomeCents: Long = 0,
         val monthExpenseCents: Long = 0,
         val monthIncomeCents: Long = 0,
     )
@@ -157,8 +160,12 @@ class LiuShuiViewModel(
             zone: ZoneId = ZoneId.systemDefault(),
         ): Summary {
             val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+            val weekStart = LiuShuiAnalysis.weekStart(today)
+            val weekEnd = weekStart.plusWeeks(1)
             var todayExpense = 0L
             var todayIncome = 0L
+            var weekExpense = 0L
+            var weekIncome = 0L
             var monthExpense = 0L
             var monthIncome = 0L
             for (t in txns) {
@@ -166,15 +173,25 @@ class LiuShuiViewModel(
                 val date = Instant.ofEpochMilli(t.ts).atZone(zone).toLocalDate()
                 val inMonth = date.year == today.year && date.monthValue == today.monthValue
                 val isToday = date == today
+                val inWeek = !date.isBefore(weekStart) && date.isBefore(weekEnd)
                 if (t.direction < 0) {
                     if (isToday) todayExpense += t.amountCents
+                    if (inWeek) weekExpense += t.amountCents
                     if (inMonth) monthExpense += t.amountCents
                 } else if (t.direction > 0) {
                     if (isToday) todayIncome += t.amountCents
+                    if (inWeek) weekIncome += t.amountCents
                     if (inMonth) monthIncome += t.amountCents
                 }
             }
-            return Summary(todayExpense, todayIncome, monthExpense, monthIncome)
+            return Summary(
+                todayExpenseCents = todayExpense,
+                todayIncomeCents = todayIncome,
+                weekExpenseCents = weekExpense,
+                weekIncomeCents = weekIncome,
+                monthExpenseCents = monthExpense,
+                monthIncomeCents = monthIncome,
+            )
         }
 
         fun dayOf(ts: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
