@@ -19,3 +19,8 @@ app/build/
 
 # 本地工作日志（不入库）
 WORKLOG*.md
+
+# 编译验证日志（模板 E 落盘，不入库）
+.compile.log
+.test.log
+.testfull.log

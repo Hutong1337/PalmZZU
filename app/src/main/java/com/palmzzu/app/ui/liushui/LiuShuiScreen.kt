@@ -23,11 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,8 +52,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.domain.FlowFilter
 import com.palmzzu.app.domain.LiuShuiAnalysis
 import com.palmzzu.app.domain.LiuShuiRules
+import com.palmzzu.app.domain.PeriodReview
+import com.palmzzu.app.domain.SpendingCategory
+import com.palmzzu.app.domain.TimeScope
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import java.time.Instant
 import java.time.LocalDate
@@ -81,9 +87,67 @@ fun LiuShuiScreen(
     val limits by vm.limits.collectAsStateWithLifecycle()
     val statuses = remember(txns, limits) { LiuShuiAnalysis.statuses(txns, limits) }
     val reviews = remember(txns, limits) { LiuShuiAnalysis.completedReviews(txns, limits) }
+
     var showLimitDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LiuShuiTxnEntity?>(null) }
     var sourceFilter by remember { mutableStateOf(SourceFilter.ALL) }
+    var timeScope by remember { mutableStateOf(TimeScope.ALL) }
+    var categoryFilter by remember { mutableStateOf<SpendingCategory?>(null) }
+    var flowFilter by remember { mutableStateOf(FlowFilter.ALL) }
+    var showAddSheet by remember { mutableStateOf(false) }
+    var addError by remember { mutableStateOf<String?>(null) }
+
+    // 时间 / 分类 / 收支 / 来源四层筛选：列表、汇总、评估都走同一个过滤结果，
+    // 避免出现「列表变了、汇总没变」这种对不上的情况。
+    val zone = ZoneId.systemDefault()
+    val timeWindow = remember(timeScope) { LiuShuiAnalysis.windowOf(timeScope) }
+    val scopedTxns = remember(txns, timeWindow) {
+        LiuShuiAnalysis.filterByWindow(txns, timeWindow, zone)
+    }
+    val categoryTxns = remember(scopedTxns, categoryFilter) {
+        LiuShuiAnalysis.filterByCategory(scopedTxns, categoryFilter)
+    }
+    val flowTxns = remember(categoryTxns, flowFilter) {
+        LiuShuiAnalysis.filterByFlow(categoryTxns, flowFilter)
+    }
+    // 汇总口径 = 时间 + 分类 + 收支三个筛选；来源筛选只作用在明细（1.0.7 起如此），
+    // 否则「只看支付宝」会把顶部汇总变成全时段数字，和「今日 / 本月」对不上。
+    val summaryTxns = flowTxns
+    val visibleTxns = remember(summaryTxns, sourceFilter) {
+        LiuShuiRules.filterBySource(summaryTxns, sourceFilter.source)
+    }
+    val summaryFiltersActive = timeScope != TimeScope.ALL || categoryFilter != null ||
+        flowFilter != FlowFilter.ALL
+    val filtersActive = summaryFiltersActive || sourceFilter != SourceFilter.ALL
+    val filteredExpenseCents = summaryTxns
+        .filter { it.counted && it.ts > 0 && it.direction < 0 }
+        .sumOf { it.amountCents }
+    val filteredIncomeCents = summaryTxns
+        .filter { it.counted && it.ts > 0 && it.direction > 0 }
+        .sumOf { it.amountCents }
+    val filteredCount = summaryTxns.count { it.counted && it.ts > 0 }
+    val evaluation = remember(summaryTxns, timeScope, categoryFilter, flowFilter, limits) {
+        // 只有「时间维度 + 支出视角」才谈额度评估：收入筛选、单分类筛选下评估没有意义。
+        if (timeScope == TimeScope.ALL || categoryFilter != null || flowFilter == FlowFilter.INCOME) {
+            null
+        } else {
+            timeWindow?.let { (from, to) ->
+                LiuShuiAnalysis.reviewOf(
+                    txns = summaryTxns,
+                    title = timeScope.label,
+                    start = from,
+                    endExclusive = to,
+                    limitCents = when (timeScope) {
+                        TimeScope.TODAY -> limits.dailyCents
+                        TimeScope.LAST_WEEK -> limits.weeklyCents
+                        TimeScope.LAST_MONTH -> limits.monthlyCents
+                        TimeScope.ALL -> 0L
+                    },
+                    zone = zone,
+                )
+            }
+        }
+    }
 
     // 部分文件管理器把 csv/xlsx 报成 text/plain 或 application/octet-stream，
     // 所以 mime 放宽到这几类；选中后再按文件头校验，比"选不中文件"体验好。
@@ -100,6 +164,18 @@ fun LiuShuiScreen(
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("流水") }) },
+        floatingActionButton = {
+            // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度
+            ExtendedFloatingActionButton(
+                onClick = {
+                    addError = null
+                    showAddSheet = true
+                },
+                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                text = { Text("记一笔") },
+                modifier = Modifier.padding(bottom = DOCK_CLEARANCE),
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -110,15 +186,30 @@ fun LiuShuiScreen(
         ) {
             Spacer(Modifier.height(8.dp))
 
-            SummaryCard(summary)
+            if (summaryFiltersActive) {
+                FilterSummaryCard(
+                    // 来源筛选只作用于明细，不参与汇总，所以标题里也不带它。
+                    title = filterTitle(timeScope, categoryFilter, flowFilter, SourceFilter.ALL),
+                    expenseCents = filteredExpenseCents,
+                    incomeCents = filteredIncomeCents,
+                    count = filteredCount,
+                    evaluation = evaluation,
+                )
+            } else {
+                SummaryCard(summary)
+            }
 
             Spacer(Modifier.height(12.dp))
 
             BudgetLimitsCard(limits = limits, statuses = statuses, onEdit = { showLimitDialog = true })
 
-            reviews.forEach { review ->
-                Spacer(Modifier.height(12.dp))
-                PeriodReviewCard(review)
+            // 选了「当日/上周/上月」时，评估已经并进上面的筛选汇总卡，
+            // 这里不再重复画上周/上月的回顾卡。
+            if (timeScope == TimeScope.ALL) {
+                reviews.forEach { review ->
+                    Spacer(Modifier.height(12.dp))
+                    PeriodReviewCard(review)
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -165,39 +256,50 @@ fun LiuShuiScreen(
             Spacer(Modifier.height(16.dp))
 
             Text("明细", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
-            // 来源筛选只作用于下面的明细列表；汇总 / 额度 / 回顾始终是全渠道口径。
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SourceFilter.entries.forEach { filter ->
-                    SourceChip(
-                        label = filter.label,
-                        selected = sourceFilter == filter,
-                        onClick = { sourceFilter = filter },
-                    )
-                }
-            }
+            FilterRow(
+                label = "时间",
+                options = TimeScope.entries.map { it.label },
+                selectedIndex = timeScope.ordinal,
+                onSelect = { timeScope = TimeScope.entries[it] },
+            )
+            FilterRow(
+                label = "分类",
+                options = listOf("全部") + SpendingCategory.entries.map { it.label },
+                selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
+                onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
+            )
+            FilterRow(
+                label = "收支",
+                options = FlowFilter.entries.map { it.label },
+                selectedIndex = flowFilter.ordinal,
+                onSelect = { flowFilter = FlowFilter.entries[it] },
+            )
+            FilterRow(
+                label = "来源",
+                options = SourceFilter.entries.map { it.label },
+                selectedIndex = sourceFilter.ordinal,
+                onSelect = { sourceFilter = SourceFilter.entries[it] },
+            )
 
             Spacer(Modifier.height(4.dp))
 
-            val visibleTxns = LiuShuiRules.filterBySource(txns, sourceFilter.source)
             if (txns.isEmpty()) {
                 Text(
-                    "还没有流水。用上面的「支付宝（CSV）」或「微信（XLSX）」导入一份账单即可。",
+                    "还没有流水。用上面的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (visibleTxns.isEmpty()) {
                 Text(
-                    if (sourceFilter == SourceFilter.CARD) {
-                        "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
-                    } else {
-                        "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
+                    when {
+                        filtersActive ->
+                            "当前筛选条件下没有流水。可以把时间、分类、收支或来源放宽一档再试。"
+                        sourceFilter == SourceFilter.CARD ->
+                            "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
+                        else ->
+                            "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -206,7 +308,7 @@ fun LiuShuiScreen(
                 TransactionList(visibleTxns, limit = 300, onEdit = { editing = it })
             }
 
-            Spacer(Modifier.height(DOCK_CLEARANCE))
+            Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
         }
 
         if (showLimitDialog) {
@@ -226,6 +328,31 @@ fun LiuShuiScreen(
                 onSave = { source, note, category ->
                     vm.updateDetails(txn.id, source, note, category)
                     editing = null
+                },
+                onDelete = {
+                    vm.deleteTxn(txn.id)
+                    editing = null
+                },
+            )
+        }
+        if (showAddSheet) {
+            LiuShuiAddSheet(
+                error = addError,
+                onDismiss = {
+                    showAddSheet = false
+                    addError = null
+                },
+                onSave = { draft ->
+                    vm.addManual(draft) { err ->
+                        if (err == null) {
+                            showAddSheet = false
+                            addError = null
+                            // 新记录可能是手动来源，切回「全部显示」，否则会被当前筛选藏起来
+                            sourceFilter = SourceFilter.ALL
+                        } else {
+                            addError = err
+                        }
+                    }
                 },
             )
         }
@@ -650,6 +777,149 @@ private fun LiuShuiEntryCard(
             )
         }
     }
+}
+
+/** 一行筛选：左侧小标签 + 可横向滚动的胶囊选项。 */
+@Composable
+private fun FilterRow(
+    label: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(30.dp),
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            options.forEachIndexed { index, option ->
+                SourceChip(
+                    label = option,
+                    selected = index == selectedIndex,
+                    onClick = { onSelect(index) },
+                )
+            }
+        }
+    }
+}
+
+/** 筛选生效时的汇总卡：金额与笔数跟着筛选结果走，带周期的还给一句评估。 */
+@Composable
+private fun FilterSummaryCard(
+    title: String,
+    expenseCents: Long,
+    incomeCents: Long,
+    count: Int,
+    evaluation: PeriodReview?,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                FilteredAmount("总支出", expenseCents, negative = true)
+                FilteredAmount("总收入", incomeCents, negative = false)
+                Column {
+                    Text(
+                        "笔数",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        "$count 笔",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+            evaluation?.let { review ->
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        review.verdict.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when (review.verdict) {
+                            com.palmzzu.app.domain.BudgetVerdict.OVERSPENT -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        review.title + "评估",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    review.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilteredAmount(label: String, cents: Long, negative: Boolean) {
+    Column {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            (if (negative) "−" else "+") + formatMoney(cents),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (negative && cents > 0) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+    }
+}
+
+/** 汇总卡的标题：把当前生效的筛选维度拼出来，一眼能看出数字是哪个口径。 */
+private fun filterTitle(
+    timeScope: TimeScope,
+    category: SpendingCategory?,
+    flow: FlowFilter,
+    source: SourceFilter,
+): String {
+    val parts = buildList {
+        if (timeScope != TimeScope.ALL) add(timeScope.label)
+        category?.let { add(it.label) }
+        if (flow != FlowFilter.ALL) add(flow.label)
+        if (source != SourceFilter.ALL) add(source.label)
+    }
+    return if (parts.isEmpty()) "筛选结果" else "筛选 · " + parts.joinToString(" · ")
 }
 
 /** 明细的来源筛选。source = null 表示全部；取值与实体 `source` 字段一致。 */

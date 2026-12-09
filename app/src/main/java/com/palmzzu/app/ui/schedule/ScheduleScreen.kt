@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ListAlt
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.text.KeyboardOptions
@@ -163,6 +164,11 @@ fun ScheduleScreen(
                         // 免得打开一个保存后也看不见的编辑框。
                         IconButton(onClick = { if (state.loggedIn) vm.openPlanEditor() else onOpenLogin() }) {
                             Icon(Icons.Filled.Add, contentDescription = "添加日程")
+                        }
+                    } else {
+                        // 研究生视图的出口：本科生误点「我是研究生」入口后要靠它回到自己的课表。
+                        IconButton(onClick = vm::useUndergradSchedule) {
+                            Icon(Icons.Filled.School, contentDescription = "切回本科生课表")
                         }
                     }
                     IconButton(
@@ -320,6 +326,7 @@ fun ScheduleScreen(
                     onGmsDialogDismiss = vm::closeGmsLogin,
                     onGmsAdopt = vm::adoptGmsSession,
                     onGradFallback = vm::useGradSchedule,
+                    onGradBack = vm::useUndergradSchedule,
                 )
 
                 else -> {
@@ -1396,6 +1403,7 @@ private fun NoSemesterBlock(
     onGmsDialogDismiss: () -> Unit,
     onGmsAdopt: () -> Unit,
     onGradFallback: () -> Unit,
+    onGradBack: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -1446,6 +1454,8 @@ private fun NoSemesterBlock(
                         loginMode = true,
                     )
                 }
+                Spacer(Modifier.height(18.dp))
+                TextButton(onClick = onGradBack) { Text("返回本科生课表") }
             }
 
             // 未登录必须排在 loading 之前：否则「未登录 + 本地无缓存」会一直停在转圈态，

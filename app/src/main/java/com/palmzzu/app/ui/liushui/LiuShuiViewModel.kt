@@ -11,6 +11,8 @@ import com.palmzzu.app.AppGraph
 import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.domain.BudgetLimits
+import com.palmzzu.app.domain.ManualTxnDraft
+import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,6 +72,33 @@ class LiuShuiViewModel(
     /** 保存单笔的「来源 / 用途备注 / 手动分类」；manual 传 null = 恢复自动分类。 */
     fun updateDetails(id: String, source: String, note: String, manualCategory: String?) {
         viewModelScope.launch { repo.updateDetails(id, source, note, manualCategory) }
+    }
+
+    /**
+     * 手动记一笔。
+     *
+     * 校验放在写库之前：金额/时间不合法时直接回错误文案，不产生任何数据库改动。
+     * 异步结果通过 [onResult] 回到界面（null = 已保存），界面据此关闭底部表单或显示错误。
+     */
+    fun addManual(draft: ManualTxnDraft, onResult: (String?) -> Unit) {
+        val problem = ManualTxnRules.validate(draft)
+        if (problem != null) {
+            onResult(problem)
+            return
+        }
+        viewModelScope.launch {
+            val result = runCatching { repo.addManual(draft) }
+            onResult(
+                result.exceptionOrNull()?.let {
+                    "保存失败：${it.message ?: it::class.java.simpleName}"
+                },
+            )
+        }
+    }
+
+    /** 删除单笔流水；列表是 Room Flow，删完会自动刷新，不需要手动重查。 */
+    fun deleteTxn(id: String) {
+        viewModelScope.launch { repo.delete(id) }
     }
 
     /** 从系统文件选择器拿到的 URI 读字节并解析——SAF 只给这一个文件的临时读权限，够用且零权限弹窗。 */

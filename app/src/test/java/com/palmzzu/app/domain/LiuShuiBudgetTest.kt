@@ -276,4 +276,112 @@ class LiuShuiBudgetTest {
         assertEquals(listOf("c"), LiuShuiRules.filterBySource(all, "card").map { it.id })
         assertTrue(LiuShuiRules.filterBySource(listOf(a), "wechat").isEmpty())
     }
+    // ── 时间维度 / 分类 / 收支筛选 ─────────────────────────────────
+
+    private val now = at(LocalDate.of(2026, 12, 9), 12) // 周三
+
+    @Test
+    fun `时间窗口 当日 上周 上月 全部`() {
+        assertEquals(
+            LocalDate.of(2026, 12, 9) to LocalDate.of(2026, 12, 10),
+            LiuShuiAnalysis.windowOf(TimeScope.TODAY, now, zone),
+        )
+        assertEquals(
+            LocalDate.of(2026, 11, 30) to LocalDate.of(2026, 12, 7),
+            LiuShuiAnalysis.windowOf(TimeScope.LAST_WEEK, now, zone),
+        )
+        assertEquals(
+            LocalDate.of(2026, 11, 1) to LocalDate.of(2026, 12, 1),
+            LiuShuiAnalysis.windowOf(TimeScope.LAST_MONTH, now, zone),
+        )
+        assertNull(LiuShuiAnalysis.windowOf(TimeScope.ALL, now, zone))
+    }
+
+    @Test
+    fun `时间窗口过滤按自然日边界`() {
+        val txns = listOf(
+            txn("today", at(LocalDate.of(2026, 12, 9), 23)),
+            txn("yesterday", at(LocalDate.of(2026, 12, 8), 23)),
+            txn("lastWeek", at(LocalDate.of(2026, 12, 3))),
+            txn("lastMonth", at(LocalDate.of(2026, 11, 15))),
+        )
+        val today = LiuShuiAnalysis.windowOf(TimeScope.TODAY, now, zone)
+        assertEquals(listOf("today"), LiuShuiAnalysis.filterByWindow(txns, today, zone).map { it.id })
+
+        val lastWeek = LiuShuiAnalysis.windowOf(TimeScope.LAST_WEEK, now, zone)
+        assertEquals(listOf("lastWeek"), LiuShuiAnalysis.filterByWindow(txns, lastWeek, zone).map { it.id })
+
+        val lastMonth = LiuShuiAnalysis.windowOf(TimeScope.LAST_MONTH, now, zone)
+        assertEquals(listOf("lastMonth"), LiuShuiAnalysis.filterByWindow(txns, lastMonth, zone).map { it.id })
+    }
+
+    @Test
+    fun `收支方向筛选`() {
+        val txns = listOf(
+            txn("out", at(LocalDate.of(2026, 12, 9)), direction = -1),
+            txn("in", at(LocalDate.of(2026, 12, 9)), direction = 1),
+        )
+        assertEquals(
+            listOf("out"),
+            LiuShuiAnalysis.filterByFlow(txns, FlowFilter.EXPENSE).map { it.id },
+        )
+        assertEquals(
+            listOf("in"),
+            LiuShuiAnalysis.filterByFlow(txns, FlowFilter.INCOME).map { it.id },
+        )
+        assertEquals(2, LiuShuiAnalysis.filterByFlow(txns, FlowFilter.ALL).size)
+    }
+
+    @Test
+    fun `分类筛选只保留已计入的支出且手动优先`() {
+        val txns = listOf(
+            txn("autoShop", at(LocalDate.of(2026, 12, 9)), counterpart = "淘宝"),
+            txn("manualShop", at(LocalDate.of(2026, 12, 9)), counterpart = "郑州大学", manual = "SHOPPING"),
+            txn("food", at(LocalDate.of(2026, 12, 9)), counterpart = "郑州大学食堂"),
+            txn("income", at(LocalDate.of(2026, 12, 9)), direction = 1, counterpart = "淘宝"),
+            txn("uncounted", at(LocalDate.of(2026, 12, 9)), counterpart = "淘宝", counted = false),
+        )
+        assertEquals(
+            listOf("autoShop", "manualShop"),
+            LiuShuiAnalysis.filterByCategory(txns, SpendingCategory.SHOPPING).map { it.id },
+        )
+        assertEquals(
+            listOf("food"),
+            LiuShuiAnalysis.filterByCategory(txns, SpendingCategory.FOOD).map { it.id },
+        )
+        assertEquals(5, LiuShuiAnalysis.filterByCategory(txns, null).size)
+    }
+
+    @Test
+    fun `reviewOf 可对任意窗口出评估`() {
+        val txns = listOf(
+            txn("shop", at(LocalDate.of(2026, 12, 9), 9), cents = 5000, counterpart = "淘宝"),
+            txn("food", at(LocalDate.of(2026, 12, 9), 10), cents = 2000, counterpart = "郑州大学食堂"),
+            txn("yesterday", at(LocalDate.of(2026, 12, 8), 12), cents = 9900, counterpart = "淘宝"),
+        )
+        val today = LiuShuiAnalysis.windowOf(TimeScope.TODAY, now, zone)!!
+        val review = LiuShuiAnalysis.reviewOf(
+            txns = txns,
+            title = "当日",
+            start = today.first,
+            endExclusive = today.second,
+            limitCents = 3000, // 7000 / 3000 > 100% → 超支
+            zone = zone,
+        )!!
+        assertEquals(7000, review.totalCents)
+        assertEquals(2, review.count)
+        assertEquals(2, review.breakdown.size)
+        assertEquals(BudgetVerdict.OVERSPENT, review.verdict)
+        assertEquals("当日", review.title)
+    }
+
+    @Test
+    fun `reviewOf 窗口内没有支出返回 null`() {
+        val txns = listOf(txn("yesterday", at(LocalDate.of(2026, 12, 8)), cents = 9900))
+        val today = LiuShuiAnalysis.windowOf(TimeScope.TODAY, now, zone)!!
+        assertNull(
+            LiuShuiAnalysis.reviewOf(txns, "当日", today.first, today.second, 0, zone),
+        )
+    }
+
 }

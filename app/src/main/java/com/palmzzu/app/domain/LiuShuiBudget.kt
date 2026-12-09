@@ -83,6 +83,7 @@ object LiuShuiRules {
         "alipay" -> "支付宝"
         "wechat" -> "微信"
         "card" -> "校园卡"
+        "manual" -> "手动"
         else -> ""
     }
 
@@ -95,6 +96,26 @@ object LiuShuiRules {
     /** 实体的便捷入口（展示与统计都走这里，保证「手动优先」只有一处实现）。 */
     fun effectiveCategory(txn: LiuShuiTxnEntity): SpendingCategory =
         effectiveCategory(txn.manualCategory, txn.counterpart, txn.goods, txn.type, txn.note)
+}
+
+/** 时间维度：全部 / 当日 / 上一个完整周 / 上一个完整月。 */
+enum class TimeScope(val label: String) {
+    ALL("全部"),
+    TODAY("当日"),
+    LAST_WEEK("上周"),
+    LAST_MONTH("上月"),
+}
+
+/**
+ * 收支方向筛选。
+ *
+ * 「总支出」= 收支都显示（默认口径），汇总里同时给总支出与总收入；名字沿用用户
+ * 2026-12-09 定的叫法，界面上不再另外造「全部」这类词。
+ */
+enum class FlowFilter(val label: String) {
+    EXPENSE("仅支出"),
+    INCOME("仅收入"),
+    ALL("总支出"),
 }
 
 /** 额度周期。 */
@@ -167,6 +188,65 @@ object LiuShuiAnalysis {
 
     fun monthStart(date: LocalDate): LocalDate = date.withDayOfMonth(1)
 
+    /**
+     * 时间维度对应的闭开区间 [from, to)；[TimeScope.ALL] 返回 null（不做时间过滤）。
+     * 今日 = 当天；上周/上月与「消费回顾」同一口径（周一为一周起点）。
+     */
+    fun windowOf(
+        scope: TimeScope,
+        nowMillis: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Pair<LocalDate, LocalDate>? {
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        return when (scope) {
+            TimeScope.ALL -> null
+            TimeScope.TODAY -> today to today.plusDays(1)
+            TimeScope.LAST_WEEK -> {
+                val from = weekStart(today).minusWeeks(1)
+                from to from.plusWeeks(1)
+            }
+            TimeScope.LAST_MONTH -> {
+                val from = monthStart(today).minusMonths(1)
+                from to from.plusMonths(1)
+            }
+        }
+    }
+
+    /** 只保留落在 [window] 内的流水（闭开区间），不做其他口径过滤。 */
+    fun filterByWindow(
+        txns: List<LiuShuiTxnEntity>,
+        window: Pair<LocalDate, LocalDate>?,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): List<LiuShuiTxnEntity> {
+        if (window == null) return txns
+        val (from, to) = window
+        return txns.filter { t ->
+            t.ts > 0 && Instant.ofEpochMilli(t.ts).atZone(zone).toLocalDate().let { d ->
+                !d.isBefore(from) && d.isBefore(to)
+            }
+        }
+    }
+
+    /** 收支方向筛选：EXPENSE 只留 direction<0，INCOME 只留 >0，ALL 原样返回。 */
+    fun filterByFlow(
+        txns: List<LiuShuiTxnEntity>,
+        flow: FlowFilter,
+    ): List<LiuShuiTxnEntity> = when (flow) {
+        FlowFilter.EXPENSE -> txns.filter { it.direction < 0 }
+        FlowFilter.INCOME -> txns.filter { it.direction > 0 }
+        FlowFilter.ALL -> txns
+    }
+
+    /** 分类筛选：只看支出（收入没有消费分类）；null = 不过滤。 */
+    fun filterByCategory(
+        txns: List<LiuShuiTxnEntity>,
+        category: SpendingCategory?,
+    ): List<LiuShuiTxnEntity> = if (category == null) {
+        txns
+    } else {
+        txns.filter { it.counted && it.direction < 0 && LiuShuiRules.effectiveCategory(it) == category }
+    }
+
     fun spentBetween(
         txns: List<LiuShuiTxnEntity>,
         from: LocalDate,
@@ -216,7 +296,7 @@ object LiuShuiAnalysis {
         val lastWeekStart = weekStart(today).minusWeeks(1)
         val lastMonthStart = monthStart(today).minusMonths(1)
         return listOfNotNull(
-            review(
+            reviewOf(
                 txns = txns,
                 title = "上周",
                 start = lastWeekStart,
@@ -224,7 +304,7 @@ object LiuShuiAnalysis {
                 limitCents = limits.weeklyCents,
                 zone = zone,
             ),
-            review(
+            reviewOf(
                 txns = txns,
                 title = "上月",
                 start = lastMonthStart,
@@ -235,7 +315,13 @@ object LiuShuiAnalysis {
         )
     }
 
-    private fun review(
+    /**
+     * 单周期回顾。原来只给「上周/上月」用，现在时间维度筛选也要复用
+     * （当日也能出评估：额度按日额度判，未结束的周期就按当前累计算）。
+     *
+     * [title] 直接进摘要文案（当日/上周/上月/筛选口径），[limitCents] = 0 表示不设额度、按结构评估。
+     */
+    fun reviewOf(
         txns: List<LiuShuiTxnEntity>,
         title: String,
         start: LocalDate,

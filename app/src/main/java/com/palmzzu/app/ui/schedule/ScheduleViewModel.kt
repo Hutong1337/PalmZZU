@@ -239,12 +239,23 @@ class ScheduleViewModel(
     private var gradProbed = false
 
     /**
+     * 用户手动切回本科生课表的标记。
+     *
+     * 学籍探测可能是「非本科」结论（研究生账号），但同一个账号下也可能同时有本科课表
+     * （例如本科生误点了「我是研究生」入口）——手动切回后必须稳定停在本科视图，
+     * 不能再被那次探测结论或本地研究生缓存拉回去。只有手动点「我是研究生」才清除。
+     */
+    private var undergradOverride = false
+
+    /**
      * 学籍判定：拿同一枚令牌问一次本科教务的用户信息接口。
      *
      * 200 ⇒ 本科生（走现有链路，行为不变）；401/403 ⇒ 非本科（研究生）⇒ 课表走 gms。
      * **网络失败或意外状态码一律不猜**（保持本科链路），免得把本科生的课表弄没。
      */
     private suspend fun detectGradMode(): Boolean {
+        // 用户已经手动声明「这是我的本科课表」：探测结论不再生效。
+        if (undergradOverride) return false
         if (gradProbed) return _state.value.gradMode
         gradProbed = true
         val track = runCatching {
@@ -285,6 +296,7 @@ class ScheduleViewModel(
      */
     fun useGradSchedule() {
         gradProbed = true
+        undergradOverride = false
         _state.update { it.copy(gradMode = true, error = null, gmsError = null) }
         if (gmsSource.hasSession()) {
             loadGmsWeek(force = true)
@@ -294,6 +306,39 @@ class ScheduleViewModel(
     }
 
     fun closeGmsLogin() = _state.update { it.copy(gmsDialogOpen = false) }
+
+    /**
+     * 切回本科生课表。
+     *
+     * 修的是「从研究生课表进去以后回不来」——以前 gradMode 一旦置位就只有研究生视图，
+     * 本科生账号误点入口后再也看不到自己的课表。这里把研究生视图的数据一起清掉，
+     * 再按登录态重新走本科链路（未登录就只发登录入口，不画任何缓存）。
+     */
+    fun useUndergradSchedule() {
+        undergradOverride = true
+        gradProbed = true
+        gmsJob?.cancel()
+        gmsJob = null
+        _state.update {
+            it.copy(
+                gradMode = false,
+                gmsLessons = emptyList(),
+                gmsSemester = null,
+                gmsSessions = emptyList(),
+                gmsCourses = emptyList(),
+                gmsBusy = false,
+                gmsError = null,
+                gmsDialogOpen = false,
+                error = null,
+                notice = "已切回本科生课表",
+            )
+        }
+        if (auth.isLoggedIn()) {
+            viewModelScope.launch { bootstrap() }
+        } else {
+            publishLoggedOut()
+        }
+    }
 
     /**
      * WebView 登录结束后调用：从 WebView 的 CookieManager 取回会话并采用，然后拉本周课表。

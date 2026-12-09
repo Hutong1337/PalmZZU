@@ -11,5 +11,6 @@ internal fun channelLabel(source: String): String = when (source) {
     "alipay" -> "支付宝"
     "wechat" -> "微信"
     "card" -> "校园卡"
+    "manual" -> "手动记账"
     else -> source.ifBlank { "未知渠道" }
 }

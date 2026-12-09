@@ -5,7 +5,10 @@ import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import com.palmzzu.app.data.liushui.AlipayCsvParser
 import com.palmzzu.app.data.liushui.BillParsing
 import com.palmzzu.app.data.liushui.WeChatXlsxParser
+import com.palmzzu.app.domain.ManualTxnDraft
+import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 /**
  * 流水台账仓库：写路径两条——支付宝 CSV、微信 XLSX；读路径是整表流。
@@ -37,6 +40,43 @@ class LiuShuiRepository(
     fun observeAll(): Flow<List<LiuShuiTxnEntity>> = dao.observeAll()
 
     suspend fun clear(): Unit = dao.clear()
+
+    /**
+     * 手动记一笔：直接落一行，没有解析、没有去重步骤。
+     *
+     * 主键用 `manual-<uuid>`：既避开渠道交易单号（同一张账单重复导入不会和它撞），
+     * 也让「这条是手动的」在主键层面就能看出来。
+     *
+     * @return 新记录的 id
+     */
+    suspend fun addManual(draft: ManualTxnDraft): String {
+        val id = ManualTxnRules.ID_PREFIX + UUID.randomUUID().toString()
+        dao.insertIgnore(
+            listOf(
+                LiuShuiTxnEntity(
+                    id = id,
+                    source = SOURCE_MANUAL,
+                    ts = draft.ts,
+                    direction = draft.direction,
+                    amountCents = draft.amountCents,
+                    counterpart = ManualTxnRules.normalizedCounterpart(draft.counterpart),
+                    goods = "",
+                    type = "手动记账",
+                    status = "交易成功",
+                    refundCents = 0,
+                    counted = true,
+                    importedAt = System.currentTimeMillis(),
+                    userSource = ManualTxnRules.normalizedSource(draft.source),
+                    note = "",
+                    manualCategory = draft.category?.name ?: "",
+                ),
+            ),
+        )
+        return id
+    }
+
+    /** 删除单笔；返回删除行数。列表由 Room 的 Flow 自动刷新，不需要手动重查。 */
+    suspend fun delete(id: String): Int = dao.deleteById(id)
 
     /** 保存用户填的「来源 / 用途备注 / 手动分类」；金额等账单字段不在这里改。 */
     suspend fun updateDetails(
@@ -123,5 +163,8 @@ class LiuShuiRepository(
         const val SOURCE_ALIPAY = "alipay"
         const val SOURCE_WECHAT = "wechat"
         const val SOURCE_CARD = "card"
+
+        /** 手动记账：没有渠道，明细里标「手动」。 */
+        const val SOURCE_MANUAL = "manual"
     }
 }

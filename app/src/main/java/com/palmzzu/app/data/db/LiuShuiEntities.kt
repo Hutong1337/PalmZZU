@@ -71,6 +71,10 @@ interface LiuShuiTxnDao {
     @Query("DELETE FROM liushui_txns")
     suspend fun clear()
 
+    /** 删除单笔（手动记账与导入的流水都允许删）；返回受影响行数，>0 表示确实删掉了。 */
+    @Query("DELETE FROM liushui_txns WHERE id = :id")
+    suspend fun deleteById(id: String): Int
+
     /** 只改用户填的三项，其余字段（金额、单号、状态）永远以账单为准。 */
     @Query(
         "UPDATE liushui_txns SET userSource = :source, note = :note, manualCategory = :category " +
