@@ -138,7 +138,12 @@ class RoomViewModel(
         _state.update { it.copy(loading = true, error = null) }
         Log.i(TAG, "bootstrap：进页")
         try {
-            val periods = scheduleRepo.periods()
+            // 节次表兜底（1.0.9）：研究生账号、或本科课表还没拉过的空账号，
+            // scheduleRepo.periods() 会是空的 —— 空 table 会让 RoomGrid 一行都画不出来，
+            // 看起来就是「研究生模式下空教室不显示」。这里换成全校统一作息。
+            val periods = scheduleRepo.periods().ifEmpty {
+                com.palmzzu.app.data.gms.GmsScheduleMapper.defaultPeriods()
+            }
             val semester = scheduleRepo.currentSemester()
             val range = if (semester?.startDate != null && semester.endDate != null) {
                 semester.startDate to semester.endDate
@@ -336,6 +341,16 @@ class RoomViewModel(
                 it.copy(
                     loading = false,
                     error = e.toUserMessage() +
+                        // 研究生账号在本科教务没有空教室权限：报错原文是教务的 403/无权限，
+                        // 不说清楚会以为是 App 坏了（1.0.9 用户反馈）。
+                        if (runCatching {
+                                com.palmzzu.app.AppGraph.gmsScheduleSource.hasSession()
+                            }.getOrDefault(false)
+                        ) {
+                            "\n研究生账号查的是本科教务的空教室数据 —— 这个功能要用本科生账号登录后才能看。"
+                        } else {
+                            ""
+                        } +
                         if (localDays.isNotBlank()) {
                             "\n本地已有快照：$localDays\n（详情见首页右上角的登录状态页 →「空教室本地快照」）"
                         } else {

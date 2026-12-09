@@ -25,6 +25,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private val Context.uiPrefsStore: DataStore<Preferences> by preferencesDataStore(name = "ui_prefs")
 
@@ -93,6 +95,14 @@ class UiPrefsStore(context: Context) {
             liushuiDailyLimitCents = p[KEY_LIUSHUI_DAILY_LIMIT] ?: 0L,
             liushuiWeeklyLimitCents = p[KEY_LIUSHUI_WEEKLY_LIMIT] ?: 0L,
             liushuiMonthlyLimitCents = p[KEY_LIUSHUI_MONTHLY_LIMIT] ?: 0L,
+            classNavPoints = p[KEY_CLASS_NAV_POINTS]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching {
+                        Json.decodeFromString<Map<String, com.palmzzu.app.domain.NavPoint>>(raw)
+                    }.getOrNull()
+                }
+                ?: emptyMap(),
         )
     }
 
@@ -137,6 +147,29 @@ class UiPrefsStore(context: Context) {
     suspend fun setWallpaperNavBar(v: Boolean) = store.edit { p -> p[KEY_BG_NAVBAR] = v }
 
     suspend fun setThemePreset(v: ThemePreset) = store.edit { p -> p[KEY_THEME_PRESET] = v.name }
+
+    /**
+     * 绑定/清除一节课教室的导航点。
+     *
+     * 整张表以 JSON 存在一个键里（条目很少、都是「课程|教室 → 点」的小对象），
+     * 读写都走这里，避免每加一门课就多一个偏好键。null = 删除该键。
+     */
+    suspend fun setClassNavPoint(key: String, point: com.palmzzu.app.domain.NavPoint?) = store.edit { p ->
+        val current = p[KEY_CLASS_NAV_POINTS]
+            ?.takeIf { it.isNotBlank() }
+            ?.let { raw ->
+                runCatching {
+                    Json.decodeFromString<Map<String, com.palmzzu.app.domain.NavPoint>>(raw)
+                }.getOrNull()
+            }
+            ?: emptyMap()
+        val next = if (point == null) current - key else current + (key to point)
+        if (next.isEmpty()) {
+            p.remove(KEY_CLASS_NAV_POINTS)
+        } else {
+            p[KEY_CLASS_NAV_POINTS] = Json.encodeToString(next)
+        }
+    }
 
     suspend fun setDarkMode(v: DarkMode) = store.edit { p -> p[KEY_DARK_MODE] = v.name }
 
@@ -368,6 +401,7 @@ class UiPrefsStore(context: Context) {
         val KEY_LIUSHUI_DAILY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_daily_limit_cents")
         val KEY_LIUSHUI_WEEKLY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_weekly_limit_cents")
         val KEY_LIUSHUI_MONTHLY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_monthly_limit_cents")
+        val KEY_CLASS_NAV_POINTS = stringPreferencesKey("class_nav_points")
 
         /** 旧版（0.31.6 及以前）研究生周次锚点：只保留键名用于一次性清理 */
         val KEY_GMS_WEEK_ONE = androidx.datastore.preferences.core.longPreferencesKey("gms_week_one_epoch_day")

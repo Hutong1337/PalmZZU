@@ -1395,6 +1395,22 @@ cacheNoticeNeedsLogin = expired,
         )
     }
 
+    /**
+     * 绑定 / 清除一节课教室的导航点（课表长按课程 →「设置教室导航点」）。
+     *
+     * 键是「课程代码|教室」，所以同一个教室的多门课、同一门课换教室都是独立条目；
+     * 只写 DataStore，不碰课表本身，保存后立刻生效（UI 读 prefs.classNavPoints）。
+     */
+    fun setClassNavPoint(
+        courseCode: String,
+        courseName: String,
+        room: String?,
+        point: com.palmzzu.app.domain.NavPoint?,
+    ) {
+        val key = com.palmzzu.app.domain.AmapNav.classKey(courseCode, courseName, room)
+        viewModelScope.launch { uiPrefs.setClassNavPoint(key, point) }
+    }
+
     /** 重置为自动值：清掉本学期设置，下次进入按「教务校历 → 推断」重新填 */
     fun resetWeekSettings() {
         val id = weekSemesterId() ?: return

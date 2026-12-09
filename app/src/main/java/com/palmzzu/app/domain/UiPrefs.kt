@@ -216,6 +216,11 @@ data class UiPrefs(
     val liushuiDailyLimitCents: Long = 0,
     val liushuiWeeklyLimitCents: Long = 0,
     val liushuiMonthlyLimitCents: Long = 0,
+    /**
+     * 课程教室的导航点：键 = [com.palmzzu.app.domain.AmapNav.classKey]（课程代码|教室），
+     * 值 = 高德坐标。课表长按课程 →「设置教室导航点」写入，导航时读它。
+     */
+    val classNavPoints: Map<String, com.palmzzu.app.domain.NavPoint> = emptyMap(),
 ) {
     val dayCount: Int get() = if (showWeekend) 7 else 5
 

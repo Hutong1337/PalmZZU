@@ -1,8 +1,10 @@
 package com.palmzzu.app.ui.schedule
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -138,6 +140,8 @@ fun ScheduleScreen(
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     var showSemesters by remember { mutableStateOf(false) }
     var showWeekPicker by remember { mutableStateOf(false) }
+    // 长按课程块 → 教室导航小窗（1.0.9）。存整块是因为要看 displaySession 的教室/课名。
+    var navTarget by remember { mutableStateOf<ScheduleBlock?>(null) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -304,6 +308,7 @@ fun ScheduleScreen(
                         scopeKey = state.gmsTermValue,
                         onBlockClick = vm::onBlockClick,
                         onNestedBadgeClick = vm::openNestedSheet,
+                        onBlockLongClick = { navTarget = it },
                     )
                 }
 
@@ -375,6 +380,7 @@ fun ScheduleScreen(
                             onBlockClick = vm::onBlockClick,
                             // 点课内安排章 = 看这节课的全部安排（issue #26）
                             onNestedBadgeClick = vm::openNestedSheet,
+                            onBlockLongClick = { navTarget = it },
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -392,6 +398,24 @@ fun ScheduleScreen(
             selectedId = state.selectedSemester?.id,
             onPick = { vm.selectSemester(it); showSemesters = false },
             onDismiss = { showSemesters = false },
+        )
+    }
+
+    navTarget?.let { block ->
+        val s = block.displaySession
+        val key = com.palmzzu.app.domain.AmapNav.classKey(s.courseCode, s.courseName, s.roomText)
+        val point = prefs.classNavPoints[key]
+        ClassNavDialog(
+            session = s,
+            point = point,
+            onDismiss = { navTarget = null },
+            onSave = { p ->
+                vm.setClassNavPoint(s.courseCode, s.courseName, s.roomText, p)
+                navTarget = null
+            },
+            onClear = {
+                vm.setClassNavPoint(s.courseCode, s.courseName, s.roomText, null)
+            },
         )
     }
 
@@ -668,6 +692,8 @@ private fun WeekPager(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 长按课程块 → 打开「教室导航」小窗（1.0.9） */
+    onBlockLongClick: (ScheduleBlock) -> Unit = {},
 ) {
 
     // ① 用户滑动 → 通知 ViewModel。
@@ -706,6 +732,7 @@ private fun WeekPager(
                 scopeKey = scopeKey,
                 onBlockClick = onBlockClick,
                 onNestedBadgeClick = onNestedBadgeClick,
+                onBlockLongClick = onBlockLongClick,
             )
         }
     }
@@ -725,6 +752,8 @@ internal fun ScheduleGrid(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 长按课程块 → 打开「教室导航」小窗（1.0.9） */
+    onBlockLongClick: (ScheduleBlock) -> Unit = {},
 ) {
     val days = 1..prefs.dayCount
     val cellH = prefs.cellHeightDp.dp
@@ -888,6 +917,7 @@ internal fun ScheduleGrid(
                         scopeKey = scopeKey,
                         onBlockClick = onBlockClick,
                         onNestedBadgeClick = onNestedBadgeClick,
+                        onBlockLongClick = onBlockLongClick,
                     )
                 }
             }
@@ -921,6 +951,8 @@ private fun DayColumn(
     onBlockClick: (ScheduleBlock) -> Unit,
     /** 点格子上的课内安排章 → 看这节课的全部安排 */
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
+    /** 长按课程块 → 打开「教室导航」小窗（1.0.9） */
+    onBlockLongClick: (ScheduleBlock) -> Unit = {},
 ) {
     val corner = RoundedCornerShape(6.dp)
     val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
@@ -958,12 +990,14 @@ private fun DayColumn(
                 nestedBlock = block.takeIf { it.hasNested },
                 onClick = { onBlockClick(block) },
                 onNestedBadgeClick = { onNestedBadgeClick(block) },
+                onLongClick = { onBlockLongClick(block) },
             )
             unit += span
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CourseBlock(
     session: Session,
@@ -980,6 +1014,8 @@ private fun CourseBlock(
     onClick: (Session) -> Unit,
     /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
     onNestedBadgeClick: () -> Unit = {},
+    /** 长按整块 → 教室导航小窗（1.0.9；默认空实现，桌面小组件等复用方不受影响） */
+    onLongClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
     val bg = when {
@@ -1022,7 +1058,10 @@ private fun CourseBlock(
             } else if (nestedBlock != null) Modifier.semantics(mergeDescendants = true) {
                 contentDescription = session.courseName + "，另有 " + visibleNested.size + " 条课内安排"
             } else Modifier)
-            .clickable { onClick(session) },
+            .combinedClickable(
+                onClick = { onClick(session) },
+                onLongClick = onLongClick,
+            ),
     ) {
         // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
         // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
