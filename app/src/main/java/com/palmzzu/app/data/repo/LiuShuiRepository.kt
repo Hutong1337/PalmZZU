@@ -2,12 +2,15 @@ package com.palmzzu.app.data.repo
 
 import com.palmzzu.app.data.db.LiuShuiTxnDao
 import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.data.db.toDomain
 import com.palmzzu.app.data.liushui.AlipayCsvParser
 import com.palmzzu.app.data.liushui.BillParsing
 import com.palmzzu.app.data.liushui.WeChatXlsxParser
+import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.ManualTxnDraft
 import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.util.UUID
 
 /**
@@ -37,7 +40,13 @@ class LiuShuiRepository(
         val nothingParsed: Boolean get() = parsed == 0
     }
 
-    fun observeAll(): Flow<List<LiuShuiTxnEntity>> = dao.observeAll()
+    /**
+     * 整表流，对外只暴露领域模型 [LiuShuiTxn]。
+     *
+     * 映射放在这一层（而不是让界面直接拿实体）：`ui` 与 `domain` 都不该知道 Room 实体的存在，
+     * 否则分层会被绕过；Room 的 Flow 本身负责变更推送，映射不额外触发查询。
+     */
+    fun observeAll(): Flow<List<LiuShuiTxn>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     suspend fun clear(): Unit = dao.clear()
 

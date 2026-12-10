@@ -34,8 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import com.palmzzu.app.domain.LiuShuiRules
+import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.SpendingCategory
 import java.time.Instant
 import java.time.ZoneId
@@ -50,7 +50,7 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LiuShuiDetailSheet(
-    txn: LiuShuiTxnEntity,
+    txn: LiuShuiTxn,
     onDismiss: () -> Unit,
     onSave: (source: String, note: String, manualCategory: String?) -> Unit,
     onDelete: () -> Unit,

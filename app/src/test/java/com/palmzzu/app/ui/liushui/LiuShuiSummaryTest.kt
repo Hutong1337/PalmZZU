@@ -1,6 +1,6 @@
 package com.palmzzu.app.ui.liushui
 
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.domain.LiuShuiTxn
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.LocalDate
@@ -22,7 +22,7 @@ class LiuShuiSummaryTest {
         direction: Int,
         cents: Long,
         counted: Boolean = true,
-    ) = LiuShuiTxnEntity(
+    ) = LiuShuiTxn(
         id = id,
         source = "alipay",
         ts = ts,

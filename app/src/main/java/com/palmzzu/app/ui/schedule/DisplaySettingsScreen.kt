@@ -135,6 +135,10 @@ class DisplaySettingsViewModel : ViewModel() {
     }
     fun setLiveOutline(v: Boolean) = viewModelScope.launch { store.setLiveOutline(v) }
     fun setLiveOutlineWidth(v: Int) = viewModelScope.launch { store.setLiveOutlineWidth(v) }
+    fun setNextClassRing(v: Boolean) = viewModelScope.launch { store.setNextClassRingEnabled(v) }
+    fun setNextClassRingLead(v: Int) = viewModelScope.launch { store.setNextClassRingLead(v) }
+    fun setNextClassRingColor(v: com.palmzzu.app.domain.NextClassRingColor) =
+        viewModelScope.launch { store.setNextClassRingColor(v) }
     fun setColorMode(v: CourseColorMode) = viewModelScope.launch { store.setColorMode(v) }
     fun setEnrollmentYear(v: Int?) = viewModelScope.launch { store.setEnrollmentYear(v) }
     fun setBackgroundOpacity(v: Float) = viewModelScope.launch { store.setBackgroundOpacity(v) }
@@ -416,6 +420,35 @@ fun DisplaySettingsScreen(
                         options = listOf(1 to "细", 2 to "标准", 3 to "粗"),
                         selected = prefs.liveOutlineWidth,
                         onSelect = vm::setLiveOutlineWidth,
+                    )
+                }
+            }
+
+            SectionCard("下一节课光圈") {
+                SwitchRow(
+                    title = "开始前给下一节课加圈",
+                    hint = "在下一节课开始前一段时间，给它的格子套一圈彩色描边，提醒你该动身了；" +
+                        "这节课一开始，圈就收掉，改由上面「正在上的课」描边接管",
+                    checked = prefs.nextClassRingEnabled,
+                    onCheckedChange = vm::setNextClassRing,
+                )
+                if (prefs.nextClassRingEnabled) {
+                    ChoiceRow(
+                        title = "提前多久出现",
+                        hint = "只对今天还没开始的课生效；一旦开始就不再显示",
+                        options = com.palmzzu.app.domain.NextClassRingPrefs.LEAD_OPTIONS.map {
+                            it to "$it 分钟"
+                        },
+                        selected = prefs.nextClassRingLeadMinutes,
+                        onSelect = vm::setNextClassRingLead,
+                    )
+                    ChoiceRow(
+                        title = "光圈颜色",
+                        options = com.palmzzu.app.domain.NextClassRingColor.entries.map {
+                            it to it.label
+                        },
+                        selected = prefs.nextClassRingColor,
+                        onSelect = vm::setNextClassRingColor,
                     )
                 }
             }

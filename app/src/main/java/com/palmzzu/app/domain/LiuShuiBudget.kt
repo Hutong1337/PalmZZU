@@ -1,6 +1,5 @@
 package com.palmzzu.app.domain
 
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -15,7 +14,7 @@ import java.time.temporal.TemporalAdjusters
  * - 周期的边界（周一、月初、时区）最容易出错，也必须单测；
  * - 界面只负责把结果画出来，不做任何金额判断。
  *
- * 金额一律是**分**（Long），与实体层一致。
+ * 金额一律是**分**（Long），与 [LiuShuiTxn] 及 Room 实体同口径。
  */
 
 /** 消费分类：规则命中的档位，界面上按这个顺序展示。 */
@@ -113,14 +112,14 @@ object LiuShuiRules {
         else -> ""
     }
 
-    /** 「明细」按来源过滤：null = 全部显示。取值与实体 `source` 字段一致。 */
+    /** 「明细」按来源过滤：null = 全部显示。取值与 [LiuShuiTxn.source] 一致。 */
     fun filterBySource(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         source: String?,
-    ): List<LiuShuiTxnEntity> = if (source == null) txns else txns.filter { it.source == source }
+    ): List<LiuShuiTxn> = if (source == null) txns else txns.filter { it.source == source }
 
-    /** 实体的便捷入口（展示与统计都走这里，保证「手动优先」只有一处实现）。 */
-    fun effectiveCategory(txn: LiuShuiTxnEntity): SpendingCategory =
+    /** 领域模型的便捷入口（展示与统计都走这里，保证「手动优先」只有一处实现）。 */
+    fun effectiveCategory(txn: LiuShuiTxn): SpendingCategory =
         effectiveCategory(txn.manualCategory, txn.counterpart, txn.goods, txn.type, txn.note)
 }
 
@@ -211,7 +210,7 @@ data class CategoryTotal(
 /**
  * 消费统计：额度用量 + 已结束周期的回顾。
  *
- * 统计口径与顶部汇总一致：只算 [LiuShuiTxnEntity.counted] 且 [LiuShuiTxnEntity.ts] > 0 的
+ * 统计口径与顶部汇总一致：只算 [LiuShuiTxn.counted] 且 [LiuShuiTxn.ts] > 0 的
  * 支出（direction < 0）。退款已经在导入时冲减成更小的 amountCents，这里不再重复处理。
  */
 object LiuShuiAnalysis {
@@ -258,10 +257,10 @@ object LiuShuiAnalysis {
 
     /** 只保留落在 [window] 内的流水（闭开区间），不做其他口径过滤。 */
     fun filterByWindow(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         window: Pair<LocalDate, LocalDate>?,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): List<LiuShuiTxnEntity> {
+    ): List<LiuShuiTxn> {
         if (window == null) return txns
         val (from, to) = window
         return txns.filter { t ->
@@ -273,9 +272,9 @@ object LiuShuiAnalysis {
 
     /** 收支方向筛选：EXPENSE 只留 direction<0，INCOME 只留 >0，ALL 原样返回。 */
     fun filterByFlow(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         flow: FlowFilter,
-    ): List<LiuShuiTxnEntity> = when (flow) {
+    ): List<LiuShuiTxn> = when (flow) {
         FlowFilter.EXPENSE -> txns.filter { it.direction < 0 }
         FlowFilter.INCOME -> txns.filter { it.direction > 0 }
         FlowFilter.ALL -> txns
@@ -283,16 +282,16 @@ object LiuShuiAnalysis {
 
     /** 分类筛选：只看支出（收入没有消费分类）；null = 不过滤。 */
     fun filterByCategory(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         category: SpendingCategory?,
-    ): List<LiuShuiTxnEntity> = if (category == null) {
+    ): List<LiuShuiTxn> = if (category == null) {
         txns
     } else {
         txns.filter { it.counted && it.direction < 0 && LiuShuiRules.effectiveCategory(it) == category }
     }
 
     fun spentBetween(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         from: LocalDate,
         toExclusive: LocalDate,
         zone: ZoneId = ZoneId.systemDefault(),
@@ -308,7 +307,7 @@ object LiuShuiAnalysis {
 
     /** 今日/本周/本月三条额度用量，顺序固定，界面直接按顺序画。 */
     fun statuses(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         limits: BudgetLimits,
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
@@ -331,7 +330,7 @@ object LiuShuiAnalysis {
      * 周期内没有支出则不出卡片（避免新用户看到一排「¥0.00 节俭」）。
      */
     fun completedReviews(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         limits: BudgetLimits,
         nowMillis: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
@@ -360,18 +359,12 @@ object LiuShuiAnalysis {
     }
 
     /**
-     * 单周期回顾。原来只给「上周/上月」用，现在时间维度筛选也要复用
-     * （当日也能出评估：额度按日额度判，未结束的周期就按当前累计算）。
-     *
-     * [title] 直接进摘要文案（当日/上周/上月/筛选口径），[limitCents] = 0 表示不设额度、按结构评估。
-     */
-    /**
      * 按分类合计支出与收入（1.1.0「按时间段查看各分类」）。
      *
      * 收入也走同一套关键词归类（例如淘宝退款 → 电商购物），这样每个分类既有总支出
      * 也有总收入；[SpendingCategory] 的顺序就是界面展示顺序，没数据的分类不返回。
      */
-    fun categoryTotals(txns: List<LiuShuiTxnEntity>): List<CategoryTotal> {
+    fun categoryTotals(txns: List<LiuShuiTxn>): List<CategoryTotal> {
         val acc = LinkedHashMap<SpendingCategory, CategoryTotal>()
         for (t in txns) {
             if (!t.counted || t.ts <= 0 || t.direction == 0) continue
@@ -392,8 +385,14 @@ object LiuShuiAnalysis {
         return SpendingCategory.entries.mapNotNull { acc[it] }
     }
 
+    /**
+     * 单周期回顾。原来只给「上周/上月」用，现在时间维度筛选也要复用
+     * （当日也能出评估：额度按日额度判，未结束的周期就按当前累计算）。
+     *
+     * [title] 直接进摘要文案（当日/上周/上月/筛选口径），[limitCents] = 0 表示不设额度、按结构评估。
+     */
     fun reviewOf(
-        txns: List<LiuShuiTxnEntity>,
+        txns: List<LiuShuiTxn>,
         title: String,
         start: LocalDate,
         endExclusive: LocalDate,

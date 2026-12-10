@@ -12,29 +12,14 @@ import java.time.LocalDate
  *
  * 这样研究生课表可以直接复用 `ScheduleGrid / WeekPager`，不再单独维护一套列表 UI；
  * 周次、跨节次合并、课程详情、配色都与本科保持一致。
+ *
+ * 注：全校统一作息的兜底数据不在这里，已下沉到 `domain/DefaultPeriods.kt` ——
+ * 课表页与空教室页都要用它，且「本科课表还没拉取」与研究生系统无关。
  */
 object GmsScheduleMapper {
 
     /** 合成学期 ID：负值，避免与数据库里的本科教务学期冲突（约定本体在 domain） */
     const val GRAD_SEMESTER_ID = com.palmzzu.app.domain.GRAD_SEMESTER_ID
-
-    /**
-     * 研究生系统页面只给「第N节」，不提供时刻；这里用学校官方《作息时间表》兜底
-     * （2026-10-18 用户提供：上午 1-4、下午 5-8、晚间 9-10）。
-     * 只收录 10 节课，起床/晨读/就餐/课间操/晚自习/熄灯等辅助项不进入课表。
-     */
-    fun defaultPeriods(): List<Period> = listOf(
-        Period(1, "第1节", 800, 845, "MORNING", 1),
-        Period(2, "第2节", 855, 940, "MORNING", 1),
-        Period(3, "第3节", 1010, 1055, "MORNING", 2),
-        Period(4, "第4节", 1105, 1150, "MORNING", 2),
-        Period(5, "第5节", 1400, 1445, "AFTERNOON", 3),
-        Period(6, "第6节", 1455, 1540, "AFTERNOON", 3),
-        Period(7, "第7节", 1600, 1645, "AFTERNOON", 4),
-        Period(8, "第8节", 1655, 1740, "AFTERNOON", 4),
-        Period(9, "第9节", 1900, 1945, "EVENING", 5),
-        Period(10, "第10节", 1955, 2040, "EVENING", 5),
-    )
 
     /**
      * 一格一课 → 可进网格的 [Session]。

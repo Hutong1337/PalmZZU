@@ -114,6 +114,7 @@ import com.palmzzu.app.domain.ConflictDisplayChoice
 import com.palmzzu.app.domain.SOURCE_GMS
 import com.palmzzu.app.domain.SOURCE_PLAN
 import com.palmzzu.app.domain.NestedDisplayMode
+import com.palmzzu.app.domain.NextClassRing
 import com.palmzzu.app.domain.ScheduleBlock
 import com.palmzzu.app.domain.scheduleBlocks
 import com.palmzzu.app.domain.FocusRecord
@@ -773,7 +774,16 @@ internal fun ScheduleGrid(
     val dark = rememberEffectiveDark(prefs.darkMode)
     val todayIso = LocalDate.now().toString()
     val today = LocalDate.now()
-    val now = LocalTime.now()
+    // 时刻要"自己走"：live 描边与次节课光圈都按分钟切换，若只在重组时取一次，
+    // 用户盯着课表不动，圈就不会在 T-30 分钟准点出现、下课也不会自动收。
+    // 30 秒推一次足够（误差 < 1 分钟），代价只是一次轻量重组。
+    var now by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalTime.now()
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
     // 有壁纸时，星期表头和节次时间这些直接压在照片上的小字加一层轻投影
     val labelShadow = wallpaperShadow(
         prefs.backgroundPath != null,
@@ -785,11 +795,42 @@ internal fun ScheduleGrid(
     //    这一列底色会变成压在照片上的一块色块；
     // ② 单色模式下课程块本身就是 secondaryContainer，再叠一层 primaryContainer
     //    会把格子糊成一片，反而看不出今天在哪（表头那一格仍保留强调，位置信息不丢）。
+    //
+    // 深色下不能再用 primaryContainer：它与深色底明度只差一档，叠 15% 几乎看不出来
+    // （用户实机反馈「当天那一列看不出是哪一列」）。改用亮色 primary 做低透明度染色，
+    // 相对深底是"提亮"而不是"压暗"，并适当加大表头那格的浓度。
     val todayTint: Color? = when {
         prefs.backgroundPath != null -> null
         prefs.colorMode == CourseColorMode.SINGLE -> null
+        dark -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
+    val todayHeaderAlpha = if (dark) 0.18f else 0.30f
+    val todayBodyAlpha = if (dark) 0.10f else 0.15f
+
+    // 「次节课光圈」：只认今天还没开始、且落在提前窗口内的最早一节。
+    // 它到点后会自己退出（见 NextClassRing.upcoming），再由 live 描边接管。
+    val nextRingSession = remember(
+        sessions,
+        periods,
+        todayIso,
+        now,
+        prefs.nextClassRingEnabled,
+        prefs.nextClassRingLeadMinutes,
+    ) {
+        if (!prefs.nextClassRingEnabled) {
+            null
+        } else {
+            NextClassRing.upcoming(
+                sessions = sessions,
+                periods = periods,
+                todayIso = todayIso,
+                now = now,
+                leadMinutes = prefs.nextClassRingLeadMinutes,
+            )
+        }
+    }
+    val nextRingColor = Color(prefs.nextClassRingColor.argb)
 
     // ⚠️ 表头**不放在可滚动区里**：往下翻课表时"周几 + 日期"要一直看得见
     // （用户要求固定住；它只是一行普通 Row，不吃横向拖动，所以左右翻周的手感不受影响）。
@@ -805,7 +846,7 @@ internal fun ScheduleGrid(
                         // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
                         if (isToday && todayTint != null) {
                             Modifier.background(
-                                todayTint.copy(alpha = 0.30f),
+                                todayTint.copy(alpha = todayHeaderAlpha),
                                 RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
                             )
                         } else {
@@ -908,7 +949,7 @@ internal fun ScheduleGrid(
                             // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
                             // 网格部分比表头更淡，不抢课程块本身的颜色
                             if (isTodayColumn && todayTint != null) {
-                                Modifier.background(todayTint.copy(alpha = 0.15f))
+                                Modifier.background(todayTint.copy(alpha = todayBodyAlpha))
                             } else {
                                 Modifier
                             },
@@ -926,6 +967,8 @@ internal fun ScheduleGrid(
                         conflictChoices = conflictChoices,
                         nestedMode = nestedMode,
                         scopeKey = scopeKey,
+                        nextRingId = nextRingSession?.id,
+                        nextRingColor = nextRingColor,
                         onBlockClick = onBlockClick,
                         onNestedBadgeClick = onNestedBadgeClick,
                         onBlockLongClick = onBlockLongClick,
@@ -966,6 +1009,10 @@ private fun DayColumn(
     onNestedBadgeClick: (ScheduleBlock) -> Unit = {},
     /** 长按课程块 → 打开「教室导航」小窗（1.0.9） */
     onBlockLongClick: (ScheduleBlock) -> Unit = {},
+    /** 「次节课光圈」要落在哪一节（session id）；null = 没有临近的课 */
+    nextRingId: String? = null,
+    /** 次节课光圈颜色（用户挑的显式色，不跟主题/强调色漂移） */
+    nextRingColor: Color = Color.Unspecified,
 ) {
     val corner = RoundedCornerShape(6.dp)
     val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
@@ -1001,6 +1048,10 @@ private fun DayColumn(
                     },
                 conflict = block.takeIf { it.isConflict },
                 nestedBlock = block.takeIf { it.hasNested },
+                // 次节课光圈：冲突占位块里可能同时排着「下一节」，所以按整个块包含的课判断
+                nextUp = nextRingId != null &&
+                    (if (block.showPlaceholder) block.sessions else listOf(session)).any { it.id == nextRingId },
+                nextUpColor = nextRingColor,
                 hasNavPoint = navBoundKeys.contains(
                     com.palmzzu.app.domain.AmapNav.classKey(
                         session.courseCode,
@@ -1033,6 +1084,10 @@ private fun CourseBlock(
     nestedBlock: ScheduleBlock? = null,
     /** 这节课已绑定教室导航点 → 顶部居中画一枚小箭头（1.1.6） */
     hasNavPoint: Boolean = false,
+    /** 这节课是「下一节」且已进入提前窗口 → 套一圈彩色描边（样式与「正在上的课」一致） */
+    nextUp: Boolean = false,
+    /** 次节课光圈颜色；未指定 = 画不出来（视为关闭） */
+    nextUpColor: Color = Color.Unspecified,
     onClick: (Session) -> Unit,
     /** 点课内安排章 → 打开「这节课的 N 条安排」浮层 */
     onNestedBadgeClick: () -> Unit = {},
@@ -1050,7 +1105,9 @@ private fun CourseBlock(
         prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.secondaryContainer
         else -> courseColor(session.courseCode, dark)
     }
-    // 「正在上的课」描边（借鉴 Sked 的 liveCourseOutline）；否则按设置画实线/虚线/不画
+    // 「正在上的课」描边（借鉴 Sked 的 liveCourseOutline）；否则按设置画实线/虚线/不画。
+    // 「次节课光圈」复用同一套描边样式（同圆角、同宽度），只是换成用户挑的颜色；
+    // 优先级排在 live 之后：课一开始，live 就把这一圈接管过去（需求：到点收掉次节光圈）。
     val decoration = when {
         placeholder -> Modifier.border(
             (if (live) maxOf(2, prefs.liveOutlineWidth) else 2).dp,
@@ -1058,6 +1115,8 @@ private fun CourseBlock(
             corner,
         )
         live -> Modifier.border(prefs.liveOutlineWidth.dp, MaterialTheme.colorScheme.primary, corner)
+        nextUp && nextUpColor != Color.Unspecified ->
+            Modifier.border(prefs.liveOutlineWidth.dp, nextUpColor, corner)
         prefs.blockBorder == BlockBorder.SOLID ->
             Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, corner)
         prefs.blockBorder == BlockBorder.DASHED ->

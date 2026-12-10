@@ -87,6 +87,13 @@ data class UiPrefs(
     /** "正在上的课"描边高亮 —— 借鉴 Sked 的 liveCourseOutline */
     val liveOutlineEnabled: Boolean = true,
     val liveOutlineWidth: Int = 2,
+    /**
+     * 「次节课光圈」：下一节课开始前 N 分钟给它套一圈同款描边，到点后收掉、
+     * 改由「正在上的课」描边接管。默认开、提前 30 分钟、浅绿。
+     */
+    val nextClassRingEnabled: Boolean = true,
+    val nextClassRingLeadMinutes: Int = 30,
+    val nextClassRingColor: NextClassRingColor = NextClassRingColor.GREEN,
     val colorMode: CourseColorMode = CourseColorMode.COLORFUL,
     /** 手动指定入学年；为空则不过滤（早期版本会从学号推断，已经改掉了） */
     val enrollmentYearOverride: Int? = null,
@@ -196,6 +203,15 @@ data class UiPrefs(
     val acRoomLabel: String? = null,
     /** 检测更新里被用户「不再提醒」的版本号（如 "0.33.0"）；null = 没屏蔽过任何版本 */
     val updateMutedVersion: String? = null,
+    /**
+     * 上一次**成功**检查更新（拿到远端结果）的时间戳（毫秒，0 = 从未查过）。
+     *
+     * 用途是节流：开屏静默检查每 24 小时最多一次。GitHub 未登录接口只有
+     * 60 次/小时/IP，而用户一天可能开十几次 App；
+     * 不节流会把配额耗在重复请求上，真出问题时反而查不到。
+     * 只记成功：网络失败不写，下次启动会立刻重试。
+     */
+    val updateLastCheckMs: Long = 0L,
     /**
      * 首页模块的**显示顺序**（模块 id CSV，见 [com.palmzzu.app.ui.today.TodayModules]）。
      * 空 = 默认顺序（用户没自定义过）。用户保存过自定义后写入全量顺序；

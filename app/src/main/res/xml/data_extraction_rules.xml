@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12+ 的备份/迁移规则。
-     ⚠️ 令牌（EncryptedSharedPreferences）刻意排除：换机必须重新登录，凭据不进任何备份。 -->
+     ⚠️ 令牌与网关凭据（EncryptedSharedPreferences）刻意排除：换机必须重新登录，凭据不进任何备份。
+     ⚠️ 本机数据库（palmzzu.db：课表、流水、电费采样、资讯快照）**不进云备份**：
+         README 承诺"数据只在本机、不上传"，而 Google 云备份属于上传，故整库排除。
+         设备间直传（device-transfer）保留，换机仍可本地搬走数据。 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="secure_prefs.xml" />
         <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+        <exclude domain="database" path="palmzzu.db" />
+        <exclude domain="database" path="palmzzu.db-wal" />
+        <exclude domain="database" path="palmzzu.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_prefs.xml" />

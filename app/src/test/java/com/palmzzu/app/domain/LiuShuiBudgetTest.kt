@@ -1,6 +1,6 @@
 package com.palmzzu.app.domain
 
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ class LiuShuiBudgetTest {
         counted: Boolean = true,
         manual: String = "",
         note: String = "",
-    ) = LiuShuiTxnEntity(
+    ) = LiuShuiTxn(
         id = id,
         source = "alipay",
         ts = ts,

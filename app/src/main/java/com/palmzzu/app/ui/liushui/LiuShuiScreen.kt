@@ -69,11 +69,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
+import com.palmzzu.app.data.repo.LiuShuiRepository
+import com.palmzzu.app.domain.BudgetVerdict
 import com.palmzzu.app.domain.CategoryTotal
 import com.palmzzu.app.domain.FlowFilter
 import com.palmzzu.app.domain.LiuShuiAnalysis
 import com.palmzzu.app.domain.LiuShuiRules
+import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.PeriodReview
 import com.palmzzu.app.domain.SpendingCategory
 import com.palmzzu.app.domain.TimeScope
@@ -108,11 +110,13 @@ fun LiuShuiScreen(
     val reviews = remember(txns, limits) { LiuShuiAnalysis.completedReviews(txns, limits) }
 
     var showLimitDialog by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<LiuShuiTxnEntity?>(null) }
+    var editing by remember { mutableStateOf<LiuShuiTxn?>(null) }
     var sourceFilter by rememberSaveable { mutableStateOf(SourceFilter.ALL) }
     var timeScope by rememberSaveable { mutableStateOf(TimeScope.ALL) }
     var categoryFilter by rememberSaveable { mutableStateOf<SpendingCategory?>(null) }
     var flowFilter by rememberSaveable { mutableStateOf(FlowFilter.ALL) }
+    // 「超支提醒」收起态：默认展开；用 rememberSaveable 是为了切深色/转屏后不弹回展开
+    var overspendCollapsed by rememberSaveable { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
@@ -263,7 +267,19 @@ fun LiuShuiScreen(
             // 选了「当日/上周/上月」时，评估已经并进上面的筛选汇总卡，
             // 这里不再重复画上周/上月的回顾卡。
             if (timeScope == TimeScope.ALL) {
-                reviews.forEach { review ->
+                // 超支的单独归到「超支提醒」分区里，可以整块收起（默认展开）；
+                // 节俭/正常的仍按单卡平铺，数量少、也不该被藏起来。
+                val overspent = reviews.filter { it.verdict == BudgetVerdict.OVERSPENT }
+                val normal = reviews.filter { it.verdict != BudgetVerdict.OVERSPENT }
+                if (overspent.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    OverspendSection(
+                        reviews = overspent,
+                        collapsed = overspendCollapsed,
+                        onToggle = { overspendCollapsed = !overspendCollapsed },
+                    )
+                }
+                normal.forEach { review ->
                     Spacer(Modifier.height(12.dp))
                     PeriodReviewCard(review)
                 }
@@ -657,7 +673,7 @@ private fun AmountBlock(label: String, cents: Long, negative: Boolean) {
 @Composable
 private fun ImportCard(
     importing: Boolean,
-    outcome: com.palmzzu.app.data.repo.LiuShuiRepository.ImportOutcome?,
+    outcome: LiuShuiRepository.ImportOutcome?,
     error: String?,
     onPickAlipay: () -> Unit,
     onPickWechat: () -> Unit,
@@ -826,7 +842,7 @@ private fun ImportHelpDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ImportResultText(outcome: com.palmzzu.app.data.repo.LiuShuiRepository.ImportOutcome) {
+private fun ImportResultText(outcome: LiuShuiRepository.ImportOutcome) {
     val headline = when {
         outcome.nothingParsed -> "没有读到交易"
         outcome.inserted > 0 -> "导入 ${outcome.inserted} 笔"
@@ -902,12 +918,12 @@ private fun SourceChip(
 
 @Composable
 private fun TransactionList(
-    txns: List<LiuShuiTxnEntity>,
+    txns: List<LiuShuiTxn>,
     limit: Int,
     selecting: Boolean,
     selectedIds: Set<String>,
-    onToggle: (LiuShuiTxnEntity) -> Unit,
-    onEdit: (LiuShuiTxnEntity) -> Unit,
+    onToggle: (LiuShuiTxn) -> Unit,
+    onEdit: (LiuShuiTxn) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     val dayFormat = DateTimeFormatter.ofPattern("M月d日 EEEE")
@@ -947,12 +963,12 @@ private fun TransactionList(
 
 @Composable
 private fun TransactionRow(
-    txn: LiuShuiTxnEntity,
+    txn: LiuShuiTxn,
     zone: ZoneId,
     selecting: Boolean,
     selected: Boolean,
     onToggle: () -> Unit,
-    onEdit: (LiuShuiTxnEntity) -> Unit,
+    onEdit: (LiuShuiTxn) -> Unit,
 ) {
     val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
     val time = Instant.ofEpochMilli(txn.ts).atZone(zone)

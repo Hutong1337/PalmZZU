@@ -1,5 +1,6 @@
 package com.palmzzu.app.data.gms
 
+import com.palmzzu.app.domain.DefaultPeriods
 import com.palmzzu.app.domain.Period
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -129,7 +130,7 @@ class GmsScheduleMapperTest {
 
     @Test
     fun `官方作息表覆盖 10 节课且不含辅助项`() {
-        val periods = GmsScheduleMapper.defaultPeriods()
+        val periods = DefaultPeriods.all()
         assertEquals(10, periods.size)
         assertEquals("08:00", periods[0].startText)
         assertEquals("08:45", periods[0].endText)

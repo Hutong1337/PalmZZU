@@ -221,9 +221,14 @@ private fun NavPointEditorDialog(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "在高德地图里搜到「${room.ifEmpty { "这节课的教室" }}」→ 分享 → 复制链接，" +
-                        "把整段链接或形如「113.531,34.817」的坐标粘贴进来；" +
-                        "surl.amap.com 的短链会自动联网展开。",
+                    // 旧文案把「分享 → 复制链接」和「一串坐标」并列，容易被理解成"复制出来就是坐标"，
+                    // 实际复制到的是 surl.amap.com 短链（人要自己去找坐标就对不上）。这里分开说清：
+                    // ① 复制链接后**整段粘**进来即可，短链会自动展开；
+                    // ② 真要手填坐标，两种顺序都认（解析会按中国经纬度范围判方向）。
+                    text = "在高德地图里搜到「${room.ifEmpty { "这节课的教室" }}」→ 点「分享」→「复制链接」，" +
+                        "把复制到的整段内容直接粘贴进来，短链（surl.amap.com/…）会自动联网展开。\n" +
+                        "也可以粘贴高德坐标，如 34.817,113.531 或 113.531,34.817 —— 两种顺序都能识别；" +
+                        "坐标须来自高德（其他地图的坐标可能偏移）。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -308,18 +313,21 @@ private fun NavModeButton(
 }
 
 /**
- * 先把导航点交给高德 App（显式 package），装不上再退回 implicit scheme，
- * 都没有就打开高德网页版；连浏览器都没有才提示。全部失败路径都有 Toast。
+ * 依次尝试把导航点交给高德 App：
+ * ① `amapuri://route/plan/`（官方入口，能正确区分骑行/步行）→ 指定包名，再退隐式；
+ * ② `androidamap://route/plan/`（老版本高德兼容）→ 同样先指定包名；
+ * ③ 都不行才打开高德网页版（`mode=ride/walk`，也不会落到驾车）。
+ * 全部失败路径都有 Toast。
+ *
+ * 之所以要两套 scheme：官方入口是高德的 `amapuri`，少数老客户端只认 `androidamap`；
+ * 而 `startActivity` 成功与否只能反映"有没有 App 接这个 scheme"，所以按顺序试。
  */
 private fun launchAmapNav(context: android.content.Context, p: NavPoint?, mode: NavMode) {
     if (p == null) return
-    val amapIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapRouteUri(p, mode)))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        .setPackage("com.autonavi.minimap")
-    if (runCatching { context.startActivity(amapIntent) }.isSuccess) return
-    val implicitIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.amapRouteUri(p, mode)))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (runCatching { context.startActivity(implicitIntent) }.isSuccess) return
+    for (uri in AmapNav.amapRouteUris(p, mode)) {
+        if (startView(context, uri, "com.autonavi.minimap")) return
+        if (startView(context, uri, null)) return
+    }
     val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(AmapNav.webNaviUri(p, mode)))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     runCatching { context.startActivity(webIntent) }
@@ -327,4 +335,10 @@ private fun launchAmapNav(context: android.content.Context, p: NavPoint?, mode: 
             val reason = if (it is ActivityNotFoundException) "没有可打开高德的 App 或浏览器" else "打开高德失败：${it.message}"
             Toast.makeText(context, reason, Toast.LENGTH_SHORT).show()
         }
+}
+
+private fun startView(context: android.content.Context, uri: String, pkg: String?): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (pkg != null) intent.setPackage(pkg)
+    return runCatching { context.startActivity(intent) }.isSuccess
 }

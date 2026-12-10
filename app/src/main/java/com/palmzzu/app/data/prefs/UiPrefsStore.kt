@@ -16,6 +16,7 @@ import com.palmzzu.app.domain.CourseTextMode
 import com.palmzzu.app.domain.DarkContrast
 import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.GridDensity
+import com.palmzzu.app.domain.NextClassRingColor
 import com.palmzzu.app.domain.ThemePreset
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.core.WidgetStyleDefaults
@@ -47,6 +48,11 @@ class UiPrefsStore(context: Context) {
                 ?: GridDensity.STANDARD,
             liveOutlineEnabled = p[KEY_LIVE_OUTLINE] ?: true,
             liveOutlineWidth = p[KEY_LIVE_OUTLINE_WIDTH] ?: 2,
+            nextClassRingEnabled = p[KEY_NEXT_RING] ?: true,
+            nextClassRingLeadMinutes = p[KEY_NEXT_RING_LEAD] ?: 30,
+            nextClassRingColor = p[KEY_NEXT_RING_COLOR]
+                ?.let { runCatching { NextClassRingColor.valueOf(it) }.getOrNull() }
+                ?: NextClassRingColor.GREEN,
             colorMode = p[KEY_COLOR_MODE]?.let { runCatching { CourseColorMode.valueOf(it) }.getOrNull() }
                 ?: CourseColorMode.COLORFUL,
             nestedDisplayModeDefault = p[KEY_NESTED_MODE]?.let {
@@ -89,6 +95,7 @@ class UiPrefsStore(context: Context) {
             lightRoomLabel = p[KEY_LIGHT_ROOM_LABEL]?.takeIf { it.isNotBlank() },
             acRoomLabel = p[KEY_AC_ROOM_LABEL]?.takeIf { it.isNotBlank() },
             updateMutedVersion = p[KEY_UPDATE_MUTED]?.takeIf { it.isNotBlank() },
+            updateLastCheckMs = p[KEY_UPDATE_LAST_CHECK] ?: 0L,
             todayModuleOrder = p[KEY_TODAY_MODULE_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             todayModulesHidden = p[KEY_TODAY_MODULES_HIDDEN]?.split(',')?.filter { it.isNotBlank() }?.toSet()
                 ?: emptySet(),
@@ -110,6 +117,9 @@ class UiPrefsStore(context: Context) {
     suspend fun setUpdateMutedVersion(v: String?) =
         store.edit { p -> p[KEY_UPDATE_MUTED] = v.orEmpty() }
 
+    /** 记下「成功检查过更新」的时间；只由 UpdateCenter 在拿到远端结果后调用 */
+    suspend fun setUpdateLastCheckMs(v: Long) = store.edit { it[KEY_UPDATE_LAST_CHECK] = v }
+
     suspend fun setShowWeekend(v: Boolean) = store.edit { it[KEY_SHOW_WEEKEND] = v }
     suspend fun setBlockBorder(v: BlockBorder) = store.edit { it[KEY_BLOCK_BORDER] = v.name }
     suspend fun setCourseTextMode(v: CourseTextMode) = store.edit { it[KEY_TEXT_MODE] = v.name }
@@ -121,6 +131,10 @@ class UiPrefsStore(context: Context) {
     }
     suspend fun setLiveOutline(v: Boolean) = store.edit { it[KEY_LIVE_OUTLINE] = v }
     suspend fun setLiveOutlineWidth(v: Int) = store.edit { it[KEY_LIVE_OUTLINE_WIDTH] = v }
+    suspend fun setNextClassRingEnabled(v: Boolean) = store.edit { it[KEY_NEXT_RING] = v }
+    suspend fun setNextClassRingLead(v: Int) = store.edit { it[KEY_NEXT_RING_LEAD] = v }
+    suspend fun setNextClassRingColor(v: NextClassRingColor) =
+        store.edit { it[KEY_NEXT_RING_COLOR] = v.name }
     suspend fun setColorMode(v: CourseColorMode) = store.edit { it[KEY_COLOR_MODE] = v.name }
     suspend fun setEnrollmentYear(v: Int?) = store.edit {
         if (v == null) it.remove(KEY_ENROLL_YEAR) else it[KEY_ENROLL_YEAR] = v
@@ -352,6 +366,11 @@ class UiPrefsStore(context: Context) {
         val KEY_NESTED_MODE = stringPreferencesKey("nested_display_mode_default")
         val KEY_LIVE_OUTLINE = booleanPreferencesKey("live_outline")
         val KEY_LIVE_OUTLINE_WIDTH = intPreferencesKey("live_outline_width")
+
+        /** 次节课光圈：开关 / 提前分钟 / 颜色档（枚举名） */
+        val KEY_NEXT_RING = booleanPreferencesKey("next_class_ring")
+        val KEY_NEXT_RING_LEAD = intPreferencesKey("next_class_ring_lead")
+        val KEY_NEXT_RING_COLOR = stringPreferencesKey("next_class_ring_color")
         val KEY_COLOR_MODE = stringPreferencesKey("color_mode")
         val KEY_ENROLL_YEAR = intPreferencesKey("enrollment_year")
         val KEY_BG_PATH = stringPreferencesKey("grid_bg_path")
@@ -394,6 +413,8 @@ class UiPrefsStore(context: Context) {
         val KEY_LIGHT_ROOM_LABEL = stringPreferencesKey("light_room_label")
         val KEY_AC_ROOM_LABEL = stringPreferencesKey("ac_room_label")
         val KEY_UPDATE_MUTED = stringPreferencesKey("update_muted_version")
+        /** 最近一次成功检查更新的毫秒时间戳；0 / 缺失 = 从没查过 */
+        val KEY_UPDATE_LAST_CHECK = androidx.datastore.preferences.core.longPreferencesKey("update_last_check_ms")
         val KEY_TODAY_MODULE_ORDER = stringPreferencesKey("today_module_order")
         val KEY_TODAY_MODULES_HIDDEN = stringPreferencesKey("today_modules_hidden")
 

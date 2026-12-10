@@ -1,6 +1,6 @@
 package com.palmzzu.app.ui.today
 
-import com.palmzzu.app.data.gms.GmsScheduleMapper
+import com.palmzzu.app.domain.DefaultPeriods
 import com.palmzzu.app.domain.ConflictDisplayChoice
 import com.palmzzu.app.domain.ScheduleBlock
 import com.palmzzu.app.domain.Session
@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TodayCourseDisplayTest {
-    private val periods = GmsScheduleMapper.defaultPeriods()
+    private val periods = DefaultPeriods.all()
 
     private fun session(code: String, name: String = code, start: Int = 9, end: Int = 10, week: Int = 7) = Session(
         id = "$code-$week-$start", semesterId = 194, source = "eas", courseCode = code, courseName = name,

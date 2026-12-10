@@ -12,6 +12,7 @@ import com.palmzzu.app.data.prefs.UiPrefsStore
 import com.palmzzu.app.data.repo.ScheduleRepository
 import com.palmzzu.app.domain.Course
 import com.palmzzu.app.domain.ConflictDisplayChoice
+import com.palmzzu.app.domain.DefaultPeriods
 import com.palmzzu.app.domain.GRAD_SEMESTER_ID
 import com.palmzzu.app.domain.GradLesson
 import com.palmzzu.app.domain.ScheduleBlock
@@ -408,7 +409,7 @@ class ScheduleViewModel(
             .getOrDefault(emptyList())
         val choices = repo.conflictDisplayChoices(GRAD_SEMESTER_ID)
         val scope = repo.timetableScope(SOURCE_GMS, GRAD_SEMESTER_ID)
-        val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
+        val periods = _state.value.periods.ifEmpty { DefaultPeriods.all() }
         val start = settings.weekOneStart
         val week = start?.let { WeekMath.weekIndexAt(it, today) }
             ?.coerceIn(weeks.firstOrNull() ?: 1, weeks.lastOrNull() ?: Int.MAX_VALUE)
@@ -498,7 +499,7 @@ class ScheduleViewModel(
                 }
                 val today = LocalDate.now()
                 val (guessedWeek, guessedUnique) = gmsMapper.currentWeekGuess(entries, current)
-                val periods = _state.value.periods.ifEmpty { gmsMapper.defaultPeriods() }
+                val periods = _state.value.periods.ifEmpty { DefaultPeriods.all() }
                 val sessions = gmsMapper.toSessions(entries, periods)
                 val courses = gmsMapper.toCourses(sessions)
                 val dataWeeks = entries.map { it.weekIndex }.distinct().sorted()

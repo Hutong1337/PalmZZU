@@ -79,6 +79,31 @@ class AmapNavTest {
         assertFalse(ride.contains("androidamap://navi"))
     }
 
+    /**
+     * 实机事故回归：旧实现用 `androidamap://route`，高德会忽略 t 直接进驾车页。
+     * 官方 Android 入口是 `amapuri://route/plan/`，必须带 plan 路径 + sourceApplication + dev=0。
+     */
+    @Test
+    fun `amap app route uses official plan scheme so t is honored`() {
+        val p = NavPoint(lat = 34.817, lng = 113.531, name = "材料馆 504")
+
+        val ride = AmapNav.amapRouteUri(p, NavMode.RIDE)
+        assertTrue(ride.startsWith("amapuri://route/plan/?"))
+        assertTrue(ride.contains("sourceApplication=PalmZZU"))
+        assertTrue(ride.contains("dev=0"))
+        assertTrue(ride.contains("t=3"))
+        assertFalse(ride.contains("androidamap://route?"))
+
+        val compat = AmapNav.amapRouteUriCompat(p, NavMode.WALK)
+        assertTrue(compat.startsWith("androidamap://route/plan/?"))
+        assertTrue(compat.contains("t=2"))
+
+        val uris = AmapNav.amapRouteUris(p, NavMode.RIDE)
+        assertEquals(2, uris.size)
+        assertEquals(ride, uris.first())
+        assertEquals(AmapNav.amapRouteUriCompat(p, NavMode.RIDE), uris[1])
+    }
+
     @Test
     fun `detects surl short link but leaves coordinates and marker links alone`() {
         assertTrue(AmapNav.looksLikeShortLink("https://surl.amap.com/hl7YLZIY10S"))

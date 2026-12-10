@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 以下使用的备份规则：当前不排除任何内容，凭据另存在 EncryptedSharedPreferences，
-     是否纳入备份由导入导出功能负责（本地数据以 JSON 导出为准）。 -->
+<!-- Android 12 以下使用的备份规则（自动备份到云端）：凭据与业务数据库都不进备份。
+     凭据在 EncryptedSharedPreferences；本地数据以"只在本机"为承诺，见 README「隐私与边界」。 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="secure_prefs.xml" />
     <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+    <exclude domain="database" path="palmzzu.db" />
+    <exclude domain="database" path="palmzzu.db-wal" />
+    <exclude domain="database" path="palmzzu.db-shm" />
 </full-backup-content>

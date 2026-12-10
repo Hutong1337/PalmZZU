@@ -76,7 +76,9 @@ object AmapNav {
                 validLat(a) && validLng(b) -> return NavParseResult.Ok(NavPoint(lat = a, lng = b))
             }
         }
-        return NavParseResult.Failed("没找到经纬度，可复制高德「分享 → 复制链接」或形如 113.531,34.817 的坐标")
+        return NavParseResult.Failed(
+            "没找到经纬度：可粘贴高德「分享 → 复制链接」的整段内容，或形如 34.817,113.531 的坐标",
+        )
     }
 
     /** 短链域名；这些链接需要联网展开后才能拿到坐标。 */
@@ -126,15 +128,34 @@ object AmapNav {
     /**
      * 高德 App 的**路线规划** scheme：只提供骑行与步行两种方式，不提供驾车。
      *
-     * 用 `androidamap://route` 而不是 `navi`：`navi` 是「开始驾车导航」的入口，
-     * 由高德自行决定出行方式；`route` 可以通过 `t` 参数明确指定
-     * t=2 步行、t=3 骑行，两种模式互不影响。
+     * ⚠️ 必须用 `amapuri://route/plan/`（高德官方 Android 入口），不能用 `androidamap://route`：
+     * 后者是 iOS `iosamap://path` 的别名形态，新版高德 App 收到它时会**忽略 `t`**、
+     * 直接落到「驾车」路线页 —— 这正是用户反馈「点骑行/步行，结果都是驾车」的原因。
+     *
+     * 参数要点：
+     * - `dev=0`：坐标已是高德坐标系（GCJ-02），不需要再做偏移；
+     * - `t=2` 步行 / `t=3` 骑行（骑行需高德 V7.88+）；
+     * - 不传 `slat/slon`：由高德把**当前定位**当起点，符合"从我现在的位置过去"的语义。
      */
     fun amapRouteUri(p: NavPoint, mode: NavMode): String {
         val name = URLEncoder.encode(p.name.ifBlank { "教室" }, "UTF-8")
-        return "androidamap://route?sourceApplication=PalmZZU" +
+        return "amapuri://route/plan/?sourceApplication=PalmZZU" +
             "&dlat=${p.lat}&dlon=${p.lng}&dname=$name&dev=0&t=${mode.amapT}"
     }
+
+    /**
+     * 老版本高德的兼容入口：少数机型只认 `androidamap://route/plan/`（同样是 plan 路径，
+     * 不是 `androidamap://route`）。作为第二跳尝试，不改变任何参数语义。
+     */
+    fun amapRouteUriCompat(p: NavPoint, mode: NavMode): String {
+        val name = URLEncoder.encode(p.name.ifBlank { "教室" }, "UTF-8")
+        return "androidamap://route/plan/?sourceApplication=PalmZZU" +
+            "&dlat=${p.lat}&dlon=${p.lng}&dname=$name&dev=0&t=${mode.amapT}"
+    }
+
+    /** 依次尝试的高德 App 链接：官方 amapuri 优先，老版本 androidamap 兜底。 */
+    fun amapRouteUris(p: NavPoint, mode: NavMode): List<String> =
+        listOf(amapRouteUri(p, mode), amapRouteUriCompat(p, mode))
 
     /** 高德 Web 兜底：没装 App 时用浏览器打开（会提示唤起或在线导航） */
     fun webNaviUri(p: NavPoint, mode: NavMode): String {

@@ -9,6 +9,7 @@ import com.palmzzu.app.data.repo.RoomRepository
 import com.palmzzu.app.data.repo.ScheduleRepository
 import com.palmzzu.app.domain.Building
 import com.palmzzu.app.domain.Campus
+import com.palmzzu.app.domain.DefaultPeriods
 import com.palmzzu.app.domain.Period
 import com.palmzzu.app.domain.RoomBuildingOrder
 import com.palmzzu.app.domain.RoomNames
@@ -142,7 +143,7 @@ class RoomViewModel(
             // scheduleRepo.periods() 会是空的 —— 空 table 会让 RoomGrid 一行都画不出来，
             // 看起来就是「研究生模式下空教室不显示」。这里换成全校统一作息。
             val periods = scheduleRepo.periods().ifEmpty {
-                com.palmzzu.app.data.gms.GmsScheduleMapper.defaultPeriods()
+                DefaultPeriods.all()
             }
             val semester = scheduleRepo.currentSemester()
             val range = if (semester?.startDate != null && semester.endDate != null) {

@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.liushui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -27,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
@@ -186,6 +190,64 @@ private fun parseYuan(text: String): Long {
     val v = raw.replace("¥", "").replace(",", "").toDoubleOrNull() ?: return -1
     if (v < 0 || v > 10_000_000) return -1
     return (v * 100).roundToLong()
+}
+
+/**
+ * 「超支提醒」分区：可收起 / 展开。
+ *
+ * 为什么给一个折叠：上周 + 上月两个超支卡各五六行，首屏会把导入、明细全挤下去；
+ * 只想知道"有没有超"的人收起来就够了。收起态仍留一行摘要（各周期金额），
+ * 信息不丢，只是不占版面。
+ *
+ * 三角用 Material 的 ArrowDropUp / ArrowDropDown（实心小三角），点标题整行都能切换。
+ */
+@Composable
+internal fun OverspendSection(
+    reviews: List<PeriodReview>,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "超支提醒",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${reviews.size} 条",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Icon(
+                imageVector = if (collapsed) Icons.Filled.ArrowDropDown else Icons.Filled.ArrowDropUp,
+                contentDescription = if (collapsed) "展开超支提醒" else "收起超支提醒",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (collapsed) {
+            Text(
+                text = "已收起 · " + reviews.joinToString(" · ") {
+                    "${it.title} ¥${formatMoney(it.totalCents)}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            reviews.forEach { review ->
+                Spacer(Modifier.height(12.dp))
+                PeriodReviewCard(review)
+            }
+        }
+    }
 }
 
 /**

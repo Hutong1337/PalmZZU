@@ -7,6 +7,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.palmzzu.app.domain.LiuShuiTxn
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -86,3 +87,48 @@ interface LiuShuiTxnDao {
     )
     suspend fun updateDetails(id: String, source: String, note: String, category: String)
 }
+
+/**
+ * 实体 ↔ 领域模型的映射。
+ *
+ * 只有数据层知道 Room 实体长什么样；`domain` 的统计规则与 `ui` 的展示一律用 [LiuShuiTxn]。
+ * 放在这里而不是 domain：映射方向是 data → domain，符合分层单向依赖
+ * （domain 反过来 import data.db 会被 `tools/check-architecture.sh` 拦下）。
+ *
+ * 字段一一对应，**不要在这里做任何业务判断**（分类、计数、方向归一化都归 domain）。
+ */
+fun LiuShuiTxnEntity.toDomain(): LiuShuiTxn = LiuShuiTxn(
+    id = id,
+    source = source,
+    ts = ts,
+    direction = direction,
+    amountCents = amountCents,
+    counterpart = counterpart,
+    goods = goods,
+    type = type,
+    status = status,
+    refundCents = refundCents,
+    counted = counted,
+    importedAt = importedAt,
+    userSource = userSource,
+    note = note,
+    manualCategory = manualCategory,
+)
+
+fun LiuShuiTxn.toEntity(): LiuShuiTxnEntity = LiuShuiTxnEntity(
+    id = id,
+    source = source,
+    ts = ts,
+    direction = direction,
+    amountCents = amountCents,
+    counterpart = counterpart,
+    goods = goods,
+    type = type,
+    status = status,
+    refundCents = refundCents,
+    counted = counted,
+    importedAt = importedAt,
+    userSource = userSource,
+    note = note,
+    manualCategory = manualCategory,
+)

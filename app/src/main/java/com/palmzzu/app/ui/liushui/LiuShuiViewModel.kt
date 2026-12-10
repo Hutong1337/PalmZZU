@@ -8,10 +8,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palmzzu.app.AppGraph
-import com.palmzzu.app.data.db.LiuShuiTxnEntity
 import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.domain.BudgetLimits
 import com.palmzzu.app.domain.LiuShuiAnalysis
+import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.ManualTxnDraft
 import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +38,7 @@ class LiuShuiViewModel(
     /** 导入渠道：决定用哪个解析器和文件类型校验。 */
     enum class Channel { ALIPAY, WECHAT }
 
-    val txns: StateFlow<List<LiuShuiTxnEntity>> = repo.observeAll()
+    val txns: StateFlow<List<LiuShuiTxn>> = repo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     var importing by mutableStateOf(false)
@@ -166,7 +166,7 @@ class LiuShuiViewModel(
     companion object {
         /** 纯函数，方便单测；分区/月份都用设备本地时区。 */
         fun summarize(
-            txns: List<LiuShuiTxnEntity>,
+            txns: List<LiuShuiTxn>,
             nowMillis: Long = System.currentTimeMillis(),
             zone: ZoneId = ZoneId.systemDefault(),
         ): Summary {
