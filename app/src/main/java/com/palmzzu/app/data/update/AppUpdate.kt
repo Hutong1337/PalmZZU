@@ -2,34 +2,29 @@ package com.palmzzu.app.data.update
 
 import android.content.Context
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.domain.AppRelease
+import com.palmzzu.app.domain.UpdateDownloadPhase
+import com.palmzzu.app.domain.UpdateDownloadState
+import com.palmzzu.app.domain.UpdatePhase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
-
-/** 展示模型本体在 `domain/AppRelease.kt`（ui 直接渲染它） */
-typealias AppRelease = com.palmzzu.app.domain.AppRelease
 
 /**
  * 检测更新的纯逻辑（有单测，见 AppUpdateTest）。
  *
- * 版本比较刻意用 **versionName 语义比较**而不是 versionCode：
- * versionCode 是构建期间的数字，远端 release 只有 tag/versionName，
+ * 版本比较刻意用 **versionName 语义比较**：远端 release 只有 tag/versionName，
  * 用同一口径即可；激进用户从 0.32.4 direct 跳 0.33.0 也天然正确。
+ * `versionCode` 只在**安装校验**里用（防降级），两套口径各司其职。
  */
 object AppUpdate {
 
@@ -48,75 +43,40 @@ object AppUpdate {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: ""
-}
-/** GitHub Releases 的只读拉取。公开仓不需要 token；访问 `api.github.com` 即可，`github.com` 被校园网拦也不影响检测。 */
-object AppReleaseClient {
 
-    /**
-     * 发布源：本仓库（Hutong1337/PalmZZU）的 GitHub Releases。
-     *
-     * 仓库必须是 **public**：未登录调用 api.github.com 限 60 次/小时/IP，私有仓直接 404
-     * （[latest] 静默返回 null，不打扰用户）。Release 需挂 `.apk` 资产，
-     * 否则拿不到直链，界面退化为打开 Release 页（CampusScreen 已处理 downloadUrl=null）。
-     */
-    private const val RELEASES_URL =
-        "https://api.github.com/repos/Hutong1337/PalmZZU/releases/latest"
-
-    /** 检测只求「问一下」：起连/整次都用短超时，开屏静默场景与手动场景都不该卡很久 */
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
-        .callTimeout(10, TimeUnit.SECONDS)
-        .build()
-
-    private val json = Json { ignoreUnknownKeys = true }
-
-    suspend fun latest(): AppRelease? = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url(RELEASES_URL)
-                .header("Accept", "application/vnd.github+json")
-                .build()
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val root = json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
-                val version = root["tag_name"]?.jsonPrimitive?.content?.trim().orEmpty()
-                if (version.isBlank()) return@withContext null
-                val assets = root["assets"]?.jsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
-                val apk = assets.map { it.jsonObject }
-                    .firstOrNull { (it["name"]?.jsonPrimitive?.content ?: "").endsWith(".apk", ignoreCase = true) }
-                AppRelease(
-                    version = version.removePrefix("v").removePrefix("V"),
-                    notes = root["body"]?.jsonPrimitive?.content.orEmpty(),
-                    pageUrl = root["html_url"]?.jsonPrimitive?.content
-                        ?: "https://github.com/Hutong1337/PalmZZU/releases/latest",
-                    downloadUrl = apk?.get("browser_download_url")?.jsonPrimitive?.content,
-                )
-            }
-        }.getOrNull()
-    }.takeIf { it?.version?.isNotBlank() == true }
 }
 
 /**
  * 检测更新的进程内状态中心：更多页入口、弹窗、dock 角标共享同一份。
  *
- *  · 开屏静默查一次（[checkSilently]，失败无声，红点不误报也不打扰）；
+ *  · 开屏静默查一次（[checkSilently]，**24 小时节流**，失败无声、红点不误报）；
  *  · 手动查（[checkExplicit]）给弹窗完整的 Checking→结论 状态；
+ *  · 下载（[startDownload]）→ 校验 → [install]，状态在 [download] 里，可取消；
  *  · 「不再提醒」落在 UiPrefsStore（[setUpdateMutedVersion]），重启后依然生效。
+ *
+ * 为什么用 object：它是「一次运行内唯一」的东西，且需要在没有 ViewModel 的地方
+ * （MainActivity 开屏、更多页）都能取到；状态用 StateFlow 暴露，ui 只经
+ * `AppGraph.updateCenter` 访问，不 import 本包（架构护栏的要求）。
  */
 object UpdateCenter {
+
+    /** 开屏静默检查的最小间隔：GitHub 未登录 API 只有 60 次/小时/IP */
+    private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _release = MutableStateFlow<AppRelease?>(null)
+
     /** 最近一次成功拉到的远端 release；null = 还没查到过（不等于没有新版） */
     val release: StateFlow<AppRelease?> = _release
 
+    private val _phase = MutableStateFlow<UpdatePhase>(UpdatePhase.Idle)
+    val phase: StateFlow<UpdatePhase> = _phase
 
-    private val _phase = MutableStateFlow<com.palmzzu.app.domain.UpdatePhase>(
-        com.palmzzu.app.domain.UpdatePhase.Idle,
-    )
-    val phase: StateFlow<com.palmzzu.app.domain.UpdatePhase> = _phase
+    private val _download = MutableStateFlow(UpdateDownloadState())
+
+    /** 应用内下载 / 校验 / 待安装的状态，弹窗直接渲染 */
+    val download: StateFlow<UpdateDownloadState> = _download
 
     /** 被「不再提醒」的版本号；持久化在 UiPrefsStore，重启后依然生效 */
     val mutedVersion: StateFlow<String?> =
@@ -124,20 +84,151 @@ object UpdateCenter {
             .map { it.updateMutedVersion }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** 静默检查：只改 [release]，失败保持 null（红点自然不亮） */
+    private var downloadJob: Job? = null
+
+    /**
+     * 每次开始/取消下载自增。迟到的进度回调拿旧 token 写入会被丢弃 ——
+     * 否则「取消后进度条又跳回来」这种竞态会让用户以为没取消成功。
+     */
+    @Volatile
+    private var downloadToken = 0
+
+    @Volatile
+    private var downloaderRef: UpdateDownloader? = null
+
+    private fun downloader(): UpdateDownloader? {
+        downloaderRef?.let { return it }
+        val context = AppGraph.appContextOrNull() ?: return null
+        return UpdateDownloader(context).also { downloaderRef = it }
+    }
+
+    /** 静默检查：只改 [release]，失败保持 null（红点自然不亮）；24 小时内不重复请求 */
     fun checkSilently() {
-        scope.launch { _release.value = AppReleaseClient.latest() }
+        scope.launch {
+            val lastCheck = runCatching {
+                AppGraph.uiPrefsStore.flow.first().updateLastCheckMs
+            }.getOrDefault(0L)
+            val now = System.currentTimeMillis()
+            if (now - lastCheck < CHECK_INTERVAL_MS) return@launch
+
+            val result = UpdateClient.fetch() ?: return@launch
+            _release.value = result
+            // 只记成功：失败不写时间戳，下次启动会立刻重试（网络恢复后不用等一天）
+            runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(now) }
+        }
     }
 
     /** 手动检查：完整走一遍 Checking → Done，结论状态由 phase + release 表达 */
     fun checkExplicit() {
         scope.launch {
-            _phase.value = com.palmzzu.app.domain.UpdatePhase.Checking
-            val result = AppReleaseClient.latest()
-            _release.value = result
-            _phase.value = com.palmzzu.app.domain.UpdatePhase.Done
+            _phase.value = UpdatePhase.Checking
+            val result = UpdateClient.fetch()
+            if (result != null) {
+                _release.value = result
+                runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
+            }
+            _phase.value = UpdatePhase.Done
         }
     }
+
+    /**
+     * 开始下载当前 [release]；重复点击无副作用（已在下载就直接返回）。
+     * 进度通过 [download] 暴露，界面不需要自己起协程。
+     */
+    fun startDownload() {
+        val release = _release.value ?: return
+        if (downloadJob?.isActive == true) return
+
+        val token = ++downloadToken
+        _download.value = UpdateDownloadState(
+            phase = UpdateDownloadPhase.DOWNLOADING,
+            totalBytes = release.sizeBytes ?: 0L,
+            version = release.version,
+        )
+
+        downloadJob = scope.launch {
+            val worker = downloader()
+            if (worker == null) {
+                _download.value = UpdateDownloadState(
+                    phase = UpdateDownloadPhase.FAILED,
+                    error = "应用上下文未就绪，请重启 App 后再试",
+                    version = release.version,
+                )
+                return@launch
+            }
+
+            val outcome = try {
+                worker.download(
+                    release = release,
+                    onSource = { label ->
+                        if (token == downloadToken) {
+                            // 换源时把状态切回下载中：否则上一源留下的「校验中」会一直挂着
+                            _download.value = _download.value.copy(
+                                phase = UpdateDownloadPhase.DOWNLOADING,
+                                sourceLabel = label,
+                                bytesRead = 0L,
+                            )
+                        }
+                    },
+                    onProgress = { read, total ->
+                        if (token == downloadToken) {
+                            val current = _download.value
+                            if (current.phase == UpdateDownloadPhase.DOWNLOADING) {
+                                _download.value = current.copy(
+                                    bytesRead = read,
+                                    totalBytes = if (total > 0) total else current.totalBytes,
+                                )
+                            }
+                        }
+                    },
+                    onVerifying = {
+                        if (token == downloadToken) {
+                            _download.value = _download.value.copy(phase = UpdateDownloadPhase.VERIFYING)
+                        }
+                    },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                UpdateDownloader.Outcome.Failed(e.message ?: "下载失败，请检查网络后重试")
+            }
+
+            if (token != downloadToken) return@launch
+            when (outcome) {
+                is UpdateDownloader.Outcome.Ready -> _download.value = UpdateDownloadState(
+                    phase = UpdateDownloadPhase.READY,
+                    bytesRead = outcome.file.length(),
+                    totalBytes = outcome.file.length(),
+                    sourceLabel = outcome.sourceLabel,
+                    version = release.version,
+                )
+                is UpdateDownloader.Outcome.Failed -> _download.value = UpdateDownloadState(
+                    phase = UpdateDownloadPhase.FAILED,
+                    error = outcome.message,
+                    version = release.version,
+                )
+                UpdateDownloader.Outcome.Cancelled -> _download.value = UpdateDownloadState()
+            }
+        }
+    }
+
+    /** 取消下载；断点文件保留，下次重试能续传 */
+    fun cancelDownload() {
+        downloadToken++
+        downloadJob?.cancel()
+        downloadJob = null
+        downloader()?.cancel()
+        _download.value = UpdateDownloadState()
+    }
+
+    /** 拉起系统安装器；返回 false 表示没有就绪文件或系统没有处理程序 */
+    fun install(): Boolean = downloader()?.install() ?: false
+
+    /** 是否已被允许安装未知应用 */
+    fun canInstallPackages(): Boolean = downloader()?.canInstallPackages() ?: true
+
+    /** 跳到系统「安装未知应用」授权页 */
+    fun openInstallSettings(): Boolean = downloader()?.openInstallSettings() ?: false
 
     suspend fun setUpdateMutedVersion(v: String?) {
         AppGraph.uiPrefsStore.setUpdateMutedVersion(v)

@@ -26,8 +26,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.palmzzu.app.BuildConfig
 
-/** 本仓库地址（改仓库时与 AppUpdate.RELEASES_URL、release.sh 同步） */
-private const val REPO_URL = "https://github.com/Hutong1337/PalmZZU"
+/** 本仓库地址：与客户端三源地址共用一处定义（core/UpdateEndpoints.kt） */
+private val REPO_URL = com.palmzzu.app.core.UpdateEndpoints.REPO_URL
 
 /** 作者主页 */
 private const val AUTHOR_URL = "https://github.com/Hutong1337"

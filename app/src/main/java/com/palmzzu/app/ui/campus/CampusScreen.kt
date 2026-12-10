@@ -1,8 +1,5 @@
 package com.palmzzu.app.ui.campus
 
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,10 +33,9 @@ import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import com.palmzzu.app.ui.components.GlassCard
-import androidx.compose.material3.CircularProgressIndicator
+import com.palmzzu.app.ui.update.AppUpdateDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -72,7 +68,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.core.AppVersion
 import com.palmzzu.app.domain.DockThirdSlot
-import com.palmzzu.app.domain.UpdatePhase
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.DescriptionText
 import com.palmzzu.app.ui.components.LocalShowDescriptions
@@ -296,7 +291,7 @@ fun CampusScreen(
     }
 
     if (showUpdateDialog) {
-        UpdateCheckDialog(
+        AppUpdateDialog(
             current = currentVersion,
             onDismiss = { showUpdateDialog = false },
             onMute = { version ->
@@ -388,142 +383,5 @@ private fun Entry(
             )
         },
         modifier = if (enabled) Modifier.clickable(onClick = onClick!!) else Modifier,
-    )
-}
-
-/**
- * 「检测更新」弹窗：结果三个分支 —— 有新版 / 已是最新 / 网络不通。
- *
- * 权衡过不做的事：
- *  · 不在 App 内下 APK 再装包 —— 那要 REQUEST_INSTALL_PACKAGES 权限和安装确认流，先做到"跳浏览器"；
- *  · 下载直链优先用 release assets 的 .apk（GitHub CDN），没有或打不开就退 release 页。
- */
-@Composable
-private fun UpdateCheckDialog(
-    current: String,
-    onDismiss: () -> Unit,
-    onMute: (String) -> Unit,
-) {
-    val context = LocalContext.current
-    val release by AppGraph.updateCenter.release.collectAsState(initial = null)
-    val phase by AppGraph.updateCenter.phase.collectAsState(initial = UpdatePhase.Idle)
-
-    // 弹窗判断不受「不再提醒」影响：进来了就把当前最新版说完，红点是否还亮由入口条自己管。
-    val hasNew = AppVersion.shouldShowDot(current, release?.version, muted = null)
-
-    fun open(url: String) {
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-        }.onFailure {
-            Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                when {
-                    hasNew -> "发现新版本"
-                    phase == UpdatePhase.Checking -> "正在检查更新"
-                    else -> "检测更新"
-                },
-            )
-        },
-        text = {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                when {
-                    hasNew && release != null -> {
-                        val r = release!!
-                        Text(
-                            text = "当前 v$current → 最新 v${r.version}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = r.notes.takeIf { it.isNotBlank() }
-                                ?: "（这次 release 没写更新说明）",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        DescriptionText("下载需能访问 GitHub")
-                        Spacer(Modifier.height(120.dp))
-                    }
-
-                    phase == UpdatePhase.Checking -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp))
-                            Text("正在连接 GitHub……", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Spacer(Modifier.height(24.dp))
-                    }
-
-                    release != null -> {
-                        // 查到了但不是更新（比当前版本旧/等）
-                        Text(
-                            "当前已是最新版本 v$current",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Spacer(Modifier.height(24.dp))
-                    }
-
-                    else -> {
-                        Text(
-                            text = if (phase == UpdatePhase.Done) {
-                                "连不上 GitHub"
-                            } else {
-                                "点「检查更新」检查一次"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (phase == UpdatePhase.Done) {
-                            DescriptionText("校园网可能拦截，可换移动数据再试")
-                        }
-                        Spacer(Modifier.height(24.dp))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (hasNew && release != null) {
-                TextButton(onClick = { open(release!!.downloadUrl ?: release!!.pageUrl) }) {
-                    Text("去下载")
-                }
-            } else {
-                TextButton(
-                    onClick = { AppGraph.updateCenter.checkExplicit() },
-                    enabled = phase != UpdatePhase.Checking,
-                ) {
-                    Text(if (phase == UpdatePhase.Checking) "检查中…" else "检查更新")
-                }
-            }
-        },
-        dismissButton = {
-            if (hasNew && release != null) {
-                Row {
-                    TextButton(onClick = {
-                        onMute(release!!.version)
-                        onDismiss()
-                    }) {
-                        Text("不再提醒此版本")
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("关闭")
-                    }
-                }
-            } else {
-                TextButton(onClick = onDismiss) {
-                    Text("关闭")
-                }
-            }
-        },
     )
 }

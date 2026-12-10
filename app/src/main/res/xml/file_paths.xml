@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 应用内更新：把下载好的 APK 交给系统安装器时要一个 content:// URI。
+     只暴露 files/updates/ 一个目录（相对 filesDir），别的私有文件一律不共享。 -->
+<paths>
+    <files-path name="updates" path="updates/" />
+</paths>
