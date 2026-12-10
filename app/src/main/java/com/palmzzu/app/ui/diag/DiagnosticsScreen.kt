@@ -528,8 +528,8 @@ fun DiagnosticsScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    "本 App 只保存登录令牌（加密存储），不保存你的密码。\n" +
-                        "代价是令牌过期（约 1 个月）后需要重新登录一次。",
+                    "登录令牌与网关认证所需的账号密码都只加密存在本机（不进备份、不上传）。\n" +
+                        "令牌过期（约 1 个月）后需要重新登录一次。",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(12.dp),
                 )
