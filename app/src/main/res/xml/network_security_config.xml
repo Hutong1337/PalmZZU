@@ -13,10 +13,16 @@
   第二个域名是研究生系统：它的入口 `/stu` 自己会在 HTTP 与 HTTPS 之间来回跳
   （实测 `https://…/stu` → 302 → `http://…/stu/`），不放行明文的话
   WebView 在跳转途中会直接失败。
+
+  另外学习通登录成功后由页面脚本跳 `http://i.mooc.chaoxing.com/space/index`
+  （明文，写死在它的 login.js 里）。不放行的话表现是「账号密码都对，点登录没任何反应」——
+  实测确认过这条跳转，所以只给 mooc 这一支开例外。
 -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">order.lib.zzu.edu.cn</domain>
         <domain includeSubdomains="true">gmsstu.zzu.edu.cn</domain>
+        <domain includeSubdomains="true">mooc.chaoxing.com</domain>
+        <domain includeSubdomains="true">mooc1.chaoxing.com</domain>
     </domain-config>
 </network-security-config>

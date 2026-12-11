@@ -112,4 +112,20 @@ object HttpClients {
     val lib: OkHttpClient by lazy {
         builder(minIntervalMs = 300).followRedirects(false).build()
     }
+
+    /**
+     * 静态资源（页面图片、二维码）：要跟重定向、要带 Referer 才不被图床拒绝。
+     * 不挂 cookie —— 这里只下载登录页上的二维码原图，不碰任何账号凭据。
+     */
+    val asset: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .retryOnConnectionFailure(true)
+            .addInterceptor(HeaderInterceptor())
+            .apply { if (BuildConfig.DEBUG) addInterceptor(SafeLogInterceptor()) }
+            .build()
+    }
 }

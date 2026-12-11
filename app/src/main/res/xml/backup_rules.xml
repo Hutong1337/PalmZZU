@@ -7,4 +7,5 @@
     <exclude domain="database" path="palmzzu.db" />
     <exclude domain="database" path="palmzzu.db-wal" />
     <exclude domain="database" path="palmzzu.db-shm" />
+    <exclude domain="file" path="homework/" />
 </full-backup-content>

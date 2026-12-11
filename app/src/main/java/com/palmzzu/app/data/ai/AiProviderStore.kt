@@ -74,9 +74,26 @@ class AiProviderStore(context: Context) {
             ?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() }
             ?: AiProvider.DEEPSEEK,
         baseUrl = prefs.getString(KEY_BASE_URL, null).orEmpty(),
-        model = prefs.getString(KEY_MODEL, null).orEmpty(),
+        model = normalizeModel(prefs.getString(KEY_MODEL, null)),
         apiKey = prefs.getString(KEY_API_KEY, null).orEmpty(),
     )
+
+    /**
+     * 统一用 `deepseek-chat`。
+     *
+     * `deepseek-flash` 便宜快，但实测两件事：判题会顺着学生的答案往下走、
+     * 说错了还给 95% 置信度；识别题面时把 token 花在思考上、JSON 被截断。
+     * 老配置里存着 flash 的一律升到 chat，用户自己填别的模型不受影响。
+     */
+    private fun normalizeModel(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return AiProviderConfig.DEFAULT_MODEL
+        return if (value.equals("deepseek-flash", ignoreCase = true)) {
+            AiProviderConfig.DEFAULT_MODEL
+        } else {
+            value
+        }
+    }
 
     private companion object {
         const val FILE_NAME = "ai_provider_prefs"

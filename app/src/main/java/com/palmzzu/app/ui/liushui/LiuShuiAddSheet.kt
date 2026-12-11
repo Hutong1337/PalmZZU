@@ -8,11 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -24,15 +24,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,13 +74,22 @@ internal fun LiuShuiAddSheet(
     var counterpart by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<SpendingCategory?>(null) }
-    var timestamp by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // 时间三件套：默认取「打开表单这一刻」，用户改过任何一项才按改动后的值保存
+    val nowMs = remember { System.currentTimeMillis() }
+    val nowLocal = remember(nowMs) { Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDateTime() }
+    var selectedDate by remember { mutableStateOf(nowLocal.toLocalDate()) }
+    var hourText by remember { mutableStateOf("%02d".format(nowLocal.hour)) }
+    var minuteText by remember { mutableStateOf("%02d".format(nowLocal.minute)) }
+    var timeEdited by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var showTimePicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
     val amountCents = ManualTxnRules.parseAmountCents(amountText)
     val autoCategory = LiuShuiRules.autoCategory(counterpart, "", "手动记账")
+    val clock = ManualTxnRules.parseClock(hourText, minuteText)
+    val previewText = clock?.let {
+        "%d 月 %d 日 %02d:%02d".format(selectedDate.monthValue, selectedDate.dayOfMonth, it.hour, it.minute)
+    } ?: "—"
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -176,13 +183,93 @@ internal fun LiuShuiAddSheet(
             }
 
             Spacer(Modifier.height(16.dp))
-            Row(
+            Text("交易时间", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                onClick = { showDatePicker = true; localError = null },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("交易时间", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { showDatePicker = true }) {
-                    Text(instantText(timestamp, zone))
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        selectedDate.format(DateTimeFormatter.ofPattern("yyyy 年 M 月 d 日 EEEE")),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "选日期",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = hourText,
+                    onValueChange = { raw ->
+                        hourText = raw.filter { it.isDigit() }.take(2)
+                        timeEdited = true
+                        localError = null
+                    },
+                    label = { Text("时") },
+                    placeholder = { Text("00") },
+                    singleLine = true,
+                    isError = clock == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(96.dp),
+                )
+                Text(":", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 6.dp))
+                OutlinedTextField(
+                    value = minuteText,
+                    onValueChange = { raw ->
+                        minuteText = raw.filter { it.isDigit() }.take(2)
+                        timeEdited = true
+                        localError = null
+                    },
+                    label = { Text("分") },
+                    placeholder = { Text("00") },
+                    singleLine = true,
+                    isError = clock == null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(96.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    // 只给一句当前组合后的结果，用户能立刻看出自己改成了几点
+                    text = previewText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    when {
+                        clock == null -> "时填 0-23、分填 0-59，例如 09:05。"
+                        timeEdited -> "这笔流水会记在你选的时间上，汇总与额度按它归入当天。"
+                        else -> "默认是现在；可以改日期，也可以直接填时分。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (clock == null) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (timeEdited) {
+                    TextButton(
+                        onClick = {
+                            val back = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+                            selectedDate = back.toLocalDate()
+                            hourText = "%02d".format(back.hour)
+                            minuteText = "%02d".format(back.minute)
+                            timeEdited = false
+                            localError = null
+                        },
+                    ) { Text("改回现在") }
                 }
             }
 
@@ -199,8 +286,11 @@ internal fun LiuShuiAddSheet(
             Button(
                 onClick = {
                     val cents = amountCents
+                    val pickedClock = clock
                     if (cents == null) {
                         localError = "金额填 12 或 12.34 这样，必须大于 0"
+                    } else if (pickedClock == null) {
+                        localError = "时填 0-23、分填 0-59，例如 09:05"
                     } else {
                         val draft = ManualTxnDraft(
                             direction = direction,
@@ -208,7 +298,13 @@ internal fun LiuShuiAddSheet(
                             source = source,
                             counterpart = counterpart,
                             category = if (direction < 0) category else null,
-                            ts = timestamp,
+                            // 没动过时间就取「点保存这一刻」，保持原来的默认行为
+                            ts = if (timeEdited) {
+                                LocalDateTime.of(selectedDate, pickedClock)
+                                    .atZone(zone).toInstant().toEpochMilli()
+                            } else {
+                                System.currentTimeMillis()
+                            },
                         )
                         val problem = ManualTxnRules.validate(draft)
                         if (problem != null) {
@@ -219,7 +315,7 @@ internal fun LiuShuiAddSheet(
                         }
                     }
                 },
-                enabled = amountCents != null,
+                enabled = amountCents != null && clock != null,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
             ) { Text("保存") }
@@ -227,23 +323,24 @@ internal fun LiuShuiAddSheet(
     }
 
     if (showDatePicker) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = timestamp)
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDate.atStartOfDay(zone).toInstant().toEpochMilli(),
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
                         dateState.selectedDateMillis?.let { pickedMillis ->
-                            val pickedDate = Instant.ofEpochMilli(pickedMillis)
+                            // 选择器给的是 UTC 零点，按 UTC 取日期才不会被时区推前一天
+                            selectedDate = Instant.ofEpochMilli(pickedMillis)
                                 .atZone(ZoneOffset.UTC).toLocalDate()
-                            val oldTime = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalTime()
-                            timestamp = LocalDateTime.of(pickedDate, oldTime)
-                                .atZone(zone).toInstant().toEpochMilli()
+                            timeEdited = true
                         }
+                        localError = null
                         showDatePicker = false
-                        showTimePicker = true
                     },
-                ) { Text("下一步") }
+                ) { Text("确定") }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) { Text("取消") }
@@ -251,33 +348,6 @@ internal fun LiuShuiAddSheet(
         ) {
             DatePicker(state = dateState)
         }
-    }
-
-    if (showTimePicker) {
-        val zoned = Instant.ofEpochMilli(timestamp).atZone(zone)
-        val timeState = rememberTimePickerState(
-            initialHour = zoned.hour,
-            initialMinute = zoned.minute,
-            is24Hour = true,
-        )
-        AlertDialog(
-            onDismissRequest = { showTimePicker = false },
-            title = { Text("选择交易时间") },
-            text = { TimePicker(state = timeState) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val date = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
-                        timestamp = LocalDateTime.of(date, LocalTime.of(timeState.hour, timeState.minute))
-                            .atZone(zone).toInstant().toEpochMilli()
-                        showTimePicker = false
-                    },
-                ) { Text("确定") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePicker = false }) { Text("取消") }
-            },
-        )
     }
 }
 
@@ -323,6 +393,3 @@ private fun AddCategoryChip(
         modifier = modifier,
     )
 }
-
-private fun instantText(ts: Long, zone: ZoneId): String =
-    Instant.ofEpochMilli(ts).atZone(zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))

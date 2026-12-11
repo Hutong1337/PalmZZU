@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CreditCard
@@ -67,7 +68,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.core.AppVersion
-import com.palmzzu.app.domain.DockThirdSlot
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.DescriptionText
 import com.palmzzu.app.ui.components.LocalShowDescriptions
@@ -90,7 +90,7 @@ fun CampusScreen(
     onOpenCard: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
-    /** 「更多」里的固定入口：资讯雷达 / 学习记录。底栏第三格怎么选都不影响它们。 */
+    /** 「更多」里的固定入口：资讯雷达 / 学习记录。 */
     onOpenNews: () -> Unit = {},
     onOpenFocus: () -> Unit = {},
     onOpenClassReminder: () -> Unit = {},
@@ -169,8 +169,7 @@ fun CampusScreen(
                     },
                     onOpenClassReminder,
                 )
-                // 这两个入口不随底栏设置消失：底栏第三格选「隐藏」时，它们就是唯二的
-                // 固定门。从「更多」进入是普通压栈，返回回到这里，不改变底栏选中态。
+                // 从「更多」进入是普通压栈，返回回到这里，不改变底栏选中态。
                 Entry(
                     Icons.Filled.Radar,
                     "资讯雷达",
@@ -215,46 +214,6 @@ fun CampusScreen(
                         )
                     },
                 )
-                ListItem(
-                    headlineContent = { Text("底栏第三格") },
-                    supportingContent = if (prefs.showDescriptions) {
-                        {
-                            DescriptionText(
-                                "记录 / 资讯雷达 / 不显示；两者的入口在「更多」里始终保留",
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                )
-                SingleChoiceSegmentedButtonRow(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                ) {
-                    DockThirdSlot.entries.forEachIndexed { index, slot ->
-                        SegmentedButton(
-                            selected = prefs.dockThirdSlot == slot,
-                            onClick = {
-                                scope.launch { AppGraph.uiPrefsStore.setDockThirdSlot(slot) }
-                            },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = DockThirdSlot.entries.size,
-                            ),
-                            label = {
-                                Text(
-                                    text = dockThirdSlotLabel(slot),
-                                    // 411dp 宽下卡片与行内边距之后每格约 116dp：
-                                    // 比 labelLarge 小 1sp，给「资讯雷达」和选中勾留出余量。
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
-                            },
-                        )
-                    }
-                }
             }
 
             GroupTitle("小组件")
@@ -302,11 +261,6 @@ fun CampusScreen(
 }
 
 /** 分段按钮的短标签：与底栏 tab 文案对齐（记录 / 资讯雷达），第三项是隐藏 */
-private fun dockThirdSlotLabel(slot: DockThirdSlot): String = when (slot) {
-    DockThirdSlot.FOCUS -> "记录"
-    DockThirdSlot.NEWS -> "资讯雷达"
-    DockThirdSlot.NONE -> "隐藏"
-}
 
 @Composable
 private fun GroupTitle(text: String) {

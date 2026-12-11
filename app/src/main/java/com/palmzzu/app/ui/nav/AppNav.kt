@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Radar
@@ -98,6 +99,8 @@ import com.palmzzu.app.ui.campus.CampusScreen
 import com.palmzzu.app.ui.campus.CardScreen
 import com.palmzzu.app.ui.campus.ElectricityScreen
 import com.palmzzu.app.ui.campus.RoomScreen
+import com.palmzzu.app.ui.homework.HomeworkCheckScreen
+import com.palmzzu.app.ui.homework.HomeworkScreen
 import com.palmzzu.app.ui.library.LibRecordsScreen
 import com.palmzzu.app.ui.library.LibraryScreen
 import com.palmzzu.app.ui.diag.DiagnosticsScreen
@@ -138,6 +141,11 @@ enum class Destination(
         Icons.AutoMirrored.Filled.ReceiptLong,
         Icons.AutoMirrored.Outlined.ReceiptLong,
     ),
+    /**
+     * 「作业系统」：底栏正中一格，替代原先藏在「更多 → 学习空间」里的「作业上传」。
+     * 它是内嵌的雨课堂/学习通网页，用 tab 承载是为了"随时能回去提交"。
+     */
+    HOMEWORK("homework_upload", "作业系统", Icons.Filled.Assignment, Icons.Filled.Assignment),
     CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
 }
 
@@ -159,6 +167,8 @@ private const val ROUTE_ELECTRICITY = AppRoutes.ELECTRICITY
 private const val ROUTE_CARD = AppRoutes.CARD
 private const val ROUTE_LIBRARY = "library_web"
 private const val ROUTE_LIB_RECORDS = "library_records"
+private const val ROUTE_HOMEWORK = "homework_upload"
+private const val ROUTE_HOMEWORK_CHECK = "homework_check"
 private const val ROUTE_ABOUT = "about"
 private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
@@ -189,30 +199,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     // 底栏第三格三态：记录（默认，和 0.36.x 一致）/ 资讯雷达 / 隐藏。
     // 隐藏时收成四格（首页 / 课表 / 流水 / 更多），四格均匀排布；选中哪一格由下面的 currentRoute 判定。
     // 「流水」固定占第 4 格，不参与这套设置，这样「第三格」的说法和设置页文案都不用改。
-    val dockDestinations = when (prefs.dockThirdSlot) {
-        DockThirdSlot.FOCUS -> listOf(
-            Destination.TODAY,
-            Destination.SCHEDULE,
-            Destination.FOCUS,
-            Destination.LIUSHUI,
-            Destination.CAMPUS,
-        )
-
-        DockThirdSlot.NEWS -> listOf(
-            Destination.TODAY,
-            Destination.SCHEDULE,
-            Destination.NEWS,
-            Destination.LIUSHUI,
-            Destination.CAMPUS,
-        )
-
-        DockThirdSlot.NONE -> listOf(
-            Destination.TODAY,
-            Destination.SCHEDULE,
-            Destination.LIUSHUI,
-            Destination.CAMPUS,
-        )
-    }
+    // 底栏固定五格：首页 / 课表 / 作业系统 / 流水 / 更多。
+    // 「学习记录」不再占格，改从首页右上角进入（FOCUS_FROM_MORE 那条压栈路由）；
+    // 「作业系统」占正中一格 —— 提交作业是高频动作，埋在「更多」里要多点两层。
+    val dockDestinations = listOf(
+        Destination.TODAY,
+        Destination.SCHEDULE,
+        Destination.HOMEWORK,
+        Destination.LIUSHUI,
+        Destination.CAMPUS,
+    )
     // 资讯雷达是 tab，但文章详情是全屏页：详情打开时隐藏 dock，否则会压在正文上。
     // 状态放在 NavHost 外面，才能参与 showBottomBar 的计算。
     var newsDetailArticle by remember { mutableStateOf<NewsArticle?>(null) }
@@ -334,6 +330,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenElectricity = { navController.navigate(ROUTE_ELECTRICITY) },
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
+                        onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -469,6 +466,15 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                             navController.navigate(ROUTE_LIBRARY) { launchSingleTop = true }
                         },
                     )
+                }
+                composable(ROUTE_HOMEWORK) {
+                    HomeworkScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenCheck = { navController.navigate(ROUTE_HOMEWORK_CHECK) },
+                    )
+                }
+                composable(ROUTE_HOMEWORK_CHECK) {
+                    HomeworkCheckScreen(onBack = { navController.popBackStack() })
                 }
                 // 底栏 tab（第三格选「资讯雷达」时）
                 composable(Destination.NEWS.route) {

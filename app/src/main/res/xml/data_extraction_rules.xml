@@ -11,6 +11,8 @@
         <exclude domain="database" path="palmzzu.db" />
         <exclude domain="database" path="palmzzu.db-wal" />
         <exclude domain="database" path="palmzzu.db-shm" />
+        <!-- 作业照片属学业内容，只在本机、不进云备份（「作业上传」页会写清这一点） -->
+        <exclude domain="file" path="homework/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_prefs.xml" />

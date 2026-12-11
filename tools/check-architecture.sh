@@ -6,7 +6,8 @@
 #   domain ← 只依赖 core（纯领域模型，禁止依赖 data/ui）
 #   data   ← 只依赖 core/domain（禁止依赖 ui）
 #   ui     ← 可依赖 core/domain/data（最上层），但**禁止 data.db / data.eas /
-#            data.ecard / data.gms / data.lib / data.auth / data.repo / data.update**
+#            data.ecard / data.gms / data.lib / data.auth / data.repo / data.update /
+#            data.homework**
 #            这些内部实现细节之外的包，一律经 AppGraph 或 domain 模型收口。
 #
 # 本脚本被 CI 调用（见 .github/workflows/ci.yml），也可本地手动运行：
@@ -55,7 +56,7 @@ core_bad=$(code_of "$SRC/core" | grep -E "com\.palmzzu\.app\.(domain|data|ui)\."
 #       真实现，ui 的 ViewModel 需要它来读写偏好）。
 #    但 Entity / DTO / Client / UpdateCenter 等实现细节仍一律禁止。
 ui_bad=$(code_of "$SRC/ui" \
-  | grep -E "com\.palmzzu\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs)\." \
+  | grep -E "com\.palmzzu\.app\.data\.(db|eas|ecard|gms|lib|auth|repo|update|room|charge|work|prefs|homework)\." \
   | grep -vE "import com\.palmzzu\.app\.data\.repo\.\w+Repository$" \
   | grep -vE "private val \w+: \w+Repository" \
   | grep -vE "import com\.palmzzu\.app\.data\.prefs\.\w+PrefsStore$" \

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Tune
@@ -90,6 +91,7 @@ fun TodayScreen(
     onOpenElectricity: () -> Unit,
     onOpenLibrary: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
+    onOpenFocus: () -> Unit = {},
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
 ) {
@@ -117,6 +119,11 @@ fun TodayScreen(
             TopAppBar(
                 title = { Text("首页") },
                 actions = {
+                    // 学习记录从底栏挪到这里：底栏正中那一格让给了「作业系统」，
+                    // 记录本身还是高频入口，放首页右上角一步可达。
+                    IconButton(onClick = onOpenFocus) {
+                        Icon(Icons.Filled.Timer, contentDescription = "学习记录")
+                    }
                     IconButton(onClick = { showModuleEditor = true }) {
                         Icon(Icons.Filled.Tune, contentDescription = "自定义首页模块")
                     }

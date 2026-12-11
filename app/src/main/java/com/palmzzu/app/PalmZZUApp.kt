@@ -2,6 +2,7 @@ package com.palmzzu.app
 
 import android.app.Application
 import com.palmzzu.app.data.work.EnergySamplingWorker
+import com.palmzzu.app.data.work.ScheduleSyncWorker
 import com.palmzzu.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,10 @@ class PalmZZUApp : Application() {
         AppGraph.init(this)
         AppGraph.pomodoroNotifications.ensureChannels()
         AppGraph.classReminderNotifications.ensureChannel()
+
+        // 课表：每天早 7 点自动同步一次，防止教务临时调课后 App 还显示旧课表。
+        ScheduleSyncWorker.scheduleOnStart(this)
+        ScheduleSyncWorker.scheduleCatchUpIfNeeded(this)
 
         // 课程提醒：启动时重排一次（闹钟可能被 ROM 清掉、课表可能在别处更新过）。
         // 开关默认关；关着的时候 reschedule 只会撤销旧闹钟，不留任何后台唤醒。

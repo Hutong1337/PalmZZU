@@ -10,8 +10,11 @@ import com.palmzzu.app.data.eas.EasClient
 import com.palmzzu.app.data.eas.RoomProbe
 import com.palmzzu.app.data.ecard.EcardClient
 import com.palmzzu.app.data.ecard.EcardProbe
+import com.palmzzu.app.data.homework.CaptureStore
+import com.palmzzu.app.data.homework.HomeworkAiRepository
 import com.palmzzu.app.data.prefs.CardBalanceStore
 import com.palmzzu.app.data.prefs.FocusPrefsStore
+import com.palmzzu.app.data.prefs.HomeworkTargetStore
 import com.palmzzu.app.data.prefs.LoginPrefsStore
 import com.palmzzu.app.data.prefs.UiPrefsStore
 import com.palmzzu.app.data.room.RoomCatalog
@@ -104,6 +107,9 @@ object AppGraph {
 
     val uiPrefsStore: UiPrefsStore by lazy { UiPrefsStore(appContext) }
 
+    /** 作业系统「学习通」入口的默认落点（某个课程的作业页）。 */
+    val homeworkTargetStore: HomeworkTargetStore by lazy { HomeworkTargetStore(appContext) }
+
     /** 登录流程的跨页面状态（目前只有"上一次发验证码的时刻"，用于冷却倒计时接着算） */
     val loginPrefsStore: LoginPrefsStore by lazy { LoginPrefsStore(appContext) }
 
@@ -190,6 +196,26 @@ object AppGraph {
     }
 
     val focusPrefsStore: FocusPrefsStore by lazy { FocusPrefsStore(appContext, json) }
+
+    /**
+     * 作业素材库（应用内拍照的落盘位置）。
+     *
+     * 暴露在组装根上，ui 只调它的方法、不 import `data.homework` ——
+     * 作业图和资讯摘要一样属于「本机私有数据」，不该让页面直接碰存储实现。
+     */
+    val captureStore: CaptureStore by lazy { CaptureStore(appContext) }
+
+    /**
+     * 作业辅助的 AI 入口（识别题面 / 判题）。
+     *
+     * 这里注入的是 `aiProviderStore` 的**当前值**，用户刚在设置页换 Key 也能立刻生效。
+     */
+    val homeworkAiRepository: HomeworkAiRepository by lazy {
+        HomeworkAiRepository(
+            captures = captureStore,
+            configProvider = { aiProviderStore.config.value },
+        )
+    }
 
     val pomodoroNotifications: PomodoroNotifications by lazy { PomodoroNotifications(appContext) }
 

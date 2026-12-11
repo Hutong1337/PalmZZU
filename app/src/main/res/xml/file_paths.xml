@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 应用内更新：把下载好的 APK 交给系统安装器时要一个 content:// URI。
-     只暴露 files/updates/ 一个目录（相对 filesDir），别的私有文件一律不共享。 -->
+<!-- FileProvider 暴露给外部组件的三个目录，全部以 content:// 按次授权：
+     1) updates  —— 应用内更新把 APK 交给系统安装器；
+     2) homework —— 作业素材交给网页的上传入口（input[type=file]）；
+     3) homework_tmp —— 系统相机把刚拍的原图写进缓存目录，再压缩转存。
+     别的私有文件（数据库、令牌、日志）一律不映射。 -->
 <paths>
     <files-path name="updates" path="updates/" />
+    <files-path name="homework" path="homework/" />
+    <cache-path name="homework_tmp" path="homework/" />
 </paths>
