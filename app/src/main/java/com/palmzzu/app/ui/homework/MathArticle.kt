@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,12 +67,23 @@ fun MathArticle(
     // 量到的真实高度（px）；0 = 还没量到
     var measuredPx by remember(text) { mutableIntStateOf(0) }
     // JS 桥回报的高度只增不减：偶尔量到偏小值，不能把已显示的内容又裁回去
-    val onMeasured: (Int) -> Unit = { px -> if (px > measuredPx) measuredPx = px }
+    // 页面里量到的是 CSS px，乘 density 才是 Compose 的 px
+    val scale = density.density
+    val onMeasured: (Int) -> Unit = { cssPx ->
+        val devicePx = (cssPx * scale).toInt()
+        if (devicePx > measuredPx) measuredPx = devicePx
+    }
     // 桥没回来（或页面里报错）时兜底：2 秒后按估值收，别让页面一直留一大块空白
     LaunchedEffect(text) {
         delay(2000)
-        if (measuredPx == 0) measuredPx = (fallback * density.density).toInt()
+        if (measuredPx == 0) measuredPx = (fallback * scale).toInt()
     }
+    // 高度 = 页面里量到的 CSS 高度 × density。
+    //
+    // 之前直接把 CSS px 当成设备 px 用，差了整整一个 density（模拟器上 419 CSS px
+    // 实际约 1150 设备 px），卡片永远比内容矮一截 —— 表现就是"最后几行看不到、
+    // 也滑不动"。WebView 内部滚动在 Compose 的 verticalScroll 里会被父级手势抢走，
+    // 所以这里不搞内滚，**整段展开**，滚动交给页面。
     val heightDp = if (measuredPx > 0) {
         with(density) { measuredPx.toDp() }
     } else {
@@ -105,7 +117,7 @@ fun MathArticle(
                         return true
                     }
                 }
-                // 让外层 Column 滚动：WebView 自己不滚，高度随内容走
+                // 不参与内滚：整段展开，滚动交给外层页面
                 isNestedScrollingEnabled = false
                 // JS 桥在后台线程回调，必须回到主线程改 Compose 状态
                 addJavascriptInterface(HeightMeter { px -> post { onMeasured(px) } }, "PalmMeasure")
@@ -123,7 +135,7 @@ fun MathArticle(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp)
-            // 首帧那 1600dp 只是为了量准高度，别让用户看到一大块空白
+            // 量到真实高度前先隐藏，避免闪一大块空白
             .alpha(if (measuredPx > 0) 1f else 0f),
     )
 }
@@ -140,8 +152,9 @@ fun MathArticle(
  */
 private const val MEASURE_JS = "(function(){try{" +
     "function m(){try{var r=document.getElementById('root');" +
-    "var h=Math.ceil(Math.max(document.documentElement.scrollHeight," +
-    "document.body.scrollHeight,r?r.getBoundingClientRect().height:0));" +
+    // 只量 #root 的内容盒：scrollHeight 会把视口高度算进来，
+    // 首帧给了 1600dp 就会量回 1600，永远收不回去。
+    "var h=r?Math.ceil(r.getBoundingClientRect().height):0;" +
     "if(h>0)window.PalmMeasure.onHeight(h);}catch(e){}}" +
     "m();setTimeout(m,60);setTimeout(m,400);setTimeout(m,1200);" +
     "if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){m();setTimeout(m,200);});}" +
@@ -162,7 +175,11 @@ private fun pushRender(webView: WebView?, text: String, color: Color, fontSizeSp
         put("fontSize", fontSizeSp)
         put("color", hexColor(color))
     }.toString()
-    webView.evaluateJavascript("render(${JSONObject.quote(payload)})", null)
+    // 页面脚本可能还没就绪：render 未定义时稍后重试，别静默失败
+    val call = "(function(){try{if(typeof render==='function'){render(${JSONObject.quote(payload)});}" +
+        "else{setTimeout(function(){try{render(${JSONObject.quote(payload)});}catch(e){}},150);}}" +
+        "catch(e){}})()"
+    webView.evaluateJavascript(call, null)
     // 渲染完成后主动回报高度；字体加载完再报一次（KaTeX 字体换了行高会变）
     webView.evaluateJavascript(MEASURE_JS, null)
 }

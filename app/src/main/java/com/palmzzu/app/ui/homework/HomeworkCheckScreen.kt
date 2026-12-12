@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -179,14 +180,17 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
     // 页面透明后下面那层网页（蓝底课程页）会整片透出来。
     val background = LocalAppBackground.current
     Box(Modifier.fillMaxSize()) {
-    background?.let {
-        PhotoBackgroundLayers(
-            image = it.image,
-            opacity = it.opacity,
-            blurDp = it.blurDp,
-            scrim = it.scrim,
-        )
-    }
+        // 先铺一层**不透明**底色：背景图本身是可调透明度的，
+        // 只叠图的话下面 WebView 的课程页会透上来（截图里的"背景残留"）。
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
+        background?.let {
+            PhotoBackgroundLayers(
+                image = it.image,
+                opacity = it.opacity,
+                blurDp = it.blurDp,
+                scrim = it.scrim,
+            )
+        }
     Scaffold(
         containerColor = if (background == null) {
             MaterialTheme.colorScheme.background
