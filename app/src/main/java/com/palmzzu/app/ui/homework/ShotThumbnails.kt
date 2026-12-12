@@ -4,7 +4,9 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.util.LruCache
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
@@ -26,15 +28,16 @@ private val thumbnails = LruCache<String, ImageBitmap>(24)
 fun rememberShotThumbnail(file: File?, sizePx: Int): ImageBitmap? {
     if (file == null || sizePx <= 0) return null
     val key = "${file.absolutePath}@$sizePx"
-    val state = produceState(
-        initialValue = thumbnails.get(key),
-        key1 = file.absolutePath,
-        key2 = sizePx,
-    ) {
-        if (value == null) {
+    // 用 remember(key) 而不是 produceState(initialValue = ...)：
+    // produceState 内部的 remember 没有键，换文件时状态对象不变，
+    // 里面的 `if (value == null)` 会看到上一张图的位图 → 直接跳过解码，
+    // 表现就是"换图后预览还是旧图"（第一次上传因为初始为 null 才正常）。
+    val state = remember(key) { mutableStateOf(thumbnails.get(key)) }
+    LaunchedEffect(key) {
+        if (state.value == null) {
             val decoded = withContext(Dispatchers.IO) { decode(file, sizePx) }
             if (decoded != null) thumbnails.put(key, decoded)
-            value = decoded
+            state.value = decoded
         }
     }
     return state.value
