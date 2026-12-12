@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -20,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -47,13 +49,21 @@ fun MathArticle(
     if (text.isBlank()) return
 
     val color = LocalContentColor.current
-    // 高度按内容长度估算：WebView 的高度测量在这个场景下不可靠
-    // （受视口限制时 contentHeight/scrollHeight 都会偏小，最后一段公式被裁）。
-    // 估算宁大勿小，多出的几十 dp 看不出来，少一行公式却很明显。
+    // 兜底高度：渲染完成、量到真实高度之前先用它占位。
+    // 真实高度由 [measureHeight] 从页面里读 —— 公式多的答案用估值一定偏小，
+    // 偏小就会把最后几行裁掉（用户截图里的现象）。
     val estimated = remember(text) {
         val lines = (text.length / 18f).coerceAtLeast(1f)
         val formulas = text.split("$$").size / 2
         (lines * 24f + formulas * 30f + 28f)
+    }
+    // 量到的真实高度（px）；0 = 还没量到
+    var measuredPx by remember(text) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val heightDp = if (measuredPx > 0) {
+        with(density) { measuredPx.toDp() }
+    } else {
+        estimated.dp
     }
 
     AndroidView(
@@ -83,19 +93,47 @@ fun MathArticle(
                         return true
                     }
                 }
+                // 让外层 Column 滚动：WebView 自己不滚，高度随内容走
+                isNestedScrollingEnabled = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         pushRender(view, text, color, fontSizeSp)
+                        measureHeight(view) { measuredPx = it }
                     }
                 }
                 loadUrl("file:///android_asset/math/render.html")
             }
         },
-        update = { webView -> pushRender(webView, text, color, fontSizeSp) },
+        update = { webView ->
+            pushRender(webView, text, color, fontSizeSp)
+            measureHeight(webView) { measuredPx = it }
+        },
         modifier = modifier
             .fillMaxWidth()
-            .height(estimated.dp),
+            .height(heightDp),
     )
+}
+
+/**
+ * 读页面的真实高度并回填。
+ *
+ * 量两次：KaTeX 首帧排版完成后一次，字体加载完再一次（字体换了行高会变）。
+ * 高度只增不减 —— 偶尔量到偏小的值把已显示的内容又裁回去，比多留几十 dp 更糟。
+ */
+private fun measureHeight(webView: WebView?, onMeasured: (Int) -> Unit) {
+    if (webView == null) return
+    val probe = "(function(){try{" +
+        "var r=document.getElementById('root');" +
+        "var h=Math.max(document.documentElement.scrollHeight, Math.ceil(r.getBoundingClientRect().height));" +
+        "return Math.ceil(h);}catch(e){return 0;}})()"
+    fun run() {
+        webView.evaluateJavascript(probe) { raw ->
+            val px = raw?.trim('"')?.toFloatOrNull()?.toInt() ?: 0
+            if (px > 0) onMeasured(px)
+        }
+    }
+    webView.postDelayed({ run() }, 120L)
+    webView.postDelayed({ run() }, 600L)
 }
 
 private fun pushRender(webView: WebView?, text: String, color: Color, fontSizeSp: Float) {

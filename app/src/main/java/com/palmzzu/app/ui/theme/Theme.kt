@@ -3,6 +3,7 @@ package com.palmzzu.app.ui.theme
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -44,6 +45,15 @@ fun PalmZZUTheme(
     preset: ThemePreset = ThemePreset.DYNAMIC,
     darkContrast: DarkContrast = DarkContrast.STANDARD,
     darkTinted: Boolean = false,
+    /**
+     * 页面底色是否透明。
+     *
+     * 开启"统一背景"时必须为 true：Scaffold 的默认 containerColor 取的就是
+     * `colorScheme.background`，只要它不是透明的，所有二级页面（学习记录、关于、
+     * 外观设置……）都会盖一层实色，背景图只在那四个 tab 上看得见。
+     * 一级页面早就各自把 containerColor 设成透明，这里只是把规则统一到主题层。
+     */
+    transparentBackground: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val dark = rememberEffectiveDark(darkMode)
@@ -54,7 +64,11 @@ fun PalmZZUTheme(
         darkTinted = darkTinted,
     )
     MaterialTheme(
-        colorScheme = colorScheme,
+        colorScheme = if (transparentBackground) {
+            colorScheme.copy(background = Color.Transparent)
+        } else {
+            colorScheme
+        },
         content = content,
     )
 }

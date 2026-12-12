@@ -292,7 +292,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     )
     // 四个主页面共用一张背景（首页 / 流水 / 作业系统 / 更多）；
     // 课表仍走上面的 wallpaperActive，两套互不影响。
-    val appBgActive = currentRoute in APP_BACKGROUND_ROUTES && prefs.appBackgroundEnabled
+    // 背景对所有页面生效（课表有自己的壁纸，会盖在上面）
+    val appBgActive = prefs.appBackgroundEnabled
     val appBackground = if (appBgActive) {
         rememberAppBackground(
             path = prefs.appBackgroundPath,

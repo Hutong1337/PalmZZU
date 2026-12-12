@@ -73,6 +73,8 @@ class MainActivity : ComponentActivity() {
                 preset = prefs.themePreset,
                 darkContrast = prefs.darkContrast,
                 darkTinted = prefs.darkTinted,
+                // 开了统一背景就让页面底色透明，否则二级页面会把背景盖住
+                transparentBackground = prefs.appBackgroundEnabled,
             ) {
                 AppNav(initialRoute = widgetRoute, routeToken = routeToken)
             }
