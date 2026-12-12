@@ -176,7 +176,7 @@
 关掉后手动入口照常能查、能下。
 
 手动安装：到 [Releases](https://github.com/Hutong1337/PalmZZU/releases) 下载
-`PalmZZU-<版本号>.apk`（当前为 `1.1.15`）安装即可（Android 12 / API 31 及以上）。
+`PalmZZU-<版本号>.apk`（当前为 `1.1.17`）安装即可（Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
   「设置 → 应用 → 权限」里给文件管理器或浏览器放行"安装未知应用"。
