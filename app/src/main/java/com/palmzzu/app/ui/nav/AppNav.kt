@@ -96,6 +96,8 @@ import com.palmzzu.app.ui.settings.ClassReminderSettingsScreen
 import com.palmzzu.app.ui.settings.WidgetSettingsScreen
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
+import com.palmzzu.app.ui.components.AppBackgroundSpec
+import com.palmzzu.app.ui.components.LocalAppBackground
 import com.palmzzu.app.ui.components.LocalCardAlpha
 import com.palmzzu.app.ui.components.PhotoBackgroundLayers
 import com.palmzzu.app.ui.liushui.LiuShuiDetailStyle
@@ -371,6 +373,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     CompositionLocalProvider(
         LocalShowDescriptions provides prefs.showDescriptions,
         LocalCardAlpha provides prefs.cardAlpha,
+        LocalAppBackground provides if (appBgActive && appBackground != null) {
+            AppBackgroundSpec(
+                image = appBackground!!,
+                opacity = prefs.appBgOpacity,
+                blurDp = prefs.appBgBlur,
+                scrim = prefs.appBgScrim,
+            )
+        } else {
+            null
+        },
         LocalLiuShuiDetail provides LiuShuiDetailStyle(
             fontScale = prefs.liushuiFontScale,
             lightTone = prefs.liushuiLightTone,

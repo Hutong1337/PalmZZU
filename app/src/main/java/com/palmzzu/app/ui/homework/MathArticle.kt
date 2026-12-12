@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,11 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 
@@ -49,21 +52,30 @@ fun MathArticle(
     if (text.isBlank()) return
 
     val color = LocalContentColor.current
-    // 兜底高度：渲染完成、量到真实高度之前先用它占位。
-    // 真实高度由 [measureHeight] 从页面里读 —— 公式多的答案用估值一定偏小，
-    // 偏小就会把最后几行裁掉（用户截图里的现象）。
-    val estimated = remember(text) {
+    // 实测高度到手之前，先给一个**足够大**的高度。
+    //
+    // 这是这个组件最关键的一点：WebView 的视口一旦小于内容，浏览器会把内容压着排版，
+    // 量到的 scrollHeight 也跟着偏小 —— 越量越小，最后几行必被裁。
+    // 所以首帧给 1600dp（远超任何答案），排完再收回到实测值。
+    val fallback = remember(text) {
         val lines = (text.length / 18f).coerceAtLeast(1f)
         val formulas = text.split("$$").size / 2
-        (lines * 24f + formulas * 30f + 28f)
+        (lines * 26f + formulas * 56f + 32f)
     }
+    val density = LocalDensity.current
     // 量到的真实高度（px）；0 = 还没量到
     var measuredPx by remember(text) { mutableIntStateOf(0) }
-    val density = LocalDensity.current
+    // JS 桥回报的高度只增不减：偶尔量到偏小值，不能把已显示的内容又裁回去
+    val onMeasured: (Int) -> Unit = { px -> if (px > measuredPx) measuredPx = px }
+    // 桥没回来（或页面里报错）时兜底：2 秒后按估值收，别让页面一直留一大块空白
+    LaunchedEffect(text) {
+        delay(2000)
+        if (measuredPx == 0) measuredPx = (fallback * density.density).toInt()
+    }
     val heightDp = if (measuredPx > 0) {
         with(density) { measuredPx.toDp() }
     } else {
-        estimated.dp
+        1600.dp
     }
 
     AndroidView(
@@ -95,10 +107,11 @@ fun MathArticle(
                 }
                 // 让外层 Column 滚动：WebView 自己不滚，高度随内容走
                 isNestedScrollingEnabled = false
+                // JS 桥在后台线程回调，必须回到主线程改 Compose 状态
+                addJavascriptInterface(HeightMeter { px -> post { onMeasured(px) } }, "PalmMeasure")
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         pushRender(view, text, color, fontSizeSp)
-                        measureHeight(view) { measuredPx = it }
                     }
                 }
                 loadUrl("file:///android_asset/math/render.html")
@@ -106,34 +119,40 @@ fun MathArticle(
         },
         update = { webView ->
             pushRender(webView, text, color, fontSizeSp)
-            measureHeight(webView) { measuredPx = it }
         },
         modifier = modifier
             .fillMaxWidth()
-            .height(heightDp),
+            .height(heightDp)
+            // 首帧那 1600dp 只是为了量准高度，别让用户看到一大块空白
+            .alpha(if (measuredPx > 0) 1f else 0f),
     )
 }
 
 /**
- * 读页面的真实高度并回填。
+ * 量高度的脚本。
  *
- * 量两次：KaTeX 首帧排版完成后一次，字体加载完再一次（字体换了行高会变）。
- * 高度只增不减 —— 偶尔量到偏小的值把已显示的内容又裁回去，比多留几十 dp 更糟。
+ * 之前用 `evaluateJavascript` 轮询，公式多的答案会量早（KaTeX 还没排完），
+ * 拿到偏小的值就把内容裁掉了。改成从页面里主动回报：
+ *  ① render() 之后立刻报一次；
+ *  ② 字体加载完（document.fonts.ready）再报一次；
+ *  ③ 60/400/1200ms 各补一次，覆盖排版抖动。
+ * 桥见 [HeightMeter]。
  */
-private fun measureHeight(webView: WebView?, onMeasured: (Int) -> Unit) {
-    if (webView == null) return
-    val probe = "(function(){try{" +
-        "var r=document.getElementById('root');" +
-        "var h=Math.max(document.documentElement.scrollHeight, Math.ceil(r.getBoundingClientRect().height));" +
-        "return Math.ceil(h);}catch(e){return 0;}})()"
-    fun run() {
-        webView.evaluateJavascript(probe) { raw ->
-            val px = raw?.trim('"')?.toFloatOrNull()?.toInt() ?: 0
-            if (px > 0) onMeasured(px)
-        }
+private const val MEASURE_JS = "(function(){try{" +
+    "function m(){try{var r=document.getElementById('root');" +
+    "var h=Math.ceil(Math.max(document.documentElement.scrollHeight," +
+    "document.body.scrollHeight,r?r.getBoundingClientRect().height:0));" +
+    "if(h>0)window.PalmMeasure.onHeight(h);}catch(e){}}" +
+    "m();setTimeout(m,60);setTimeout(m,400);setTimeout(m,1200);" +
+    "if(document.fonts&&document.fonts.ready){document.fonts.ready.then(function(){m();setTimeout(m,200);});}" +
+    "}catch(e){}})()"
+
+/** WebView → Compose 回填高度 */
+private class HeightMeter(private val report: (Int) -> Unit) {
+    @android.webkit.JavascriptInterface
+    fun onHeight(px: Int) {
+        report(px)
     }
-    webView.postDelayed({ run() }, 120L)
-    webView.postDelayed({ run() }, 600L)
 }
 
 private fun pushRender(webView: WebView?, text: String, color: Color, fontSizeSp: Float) {
@@ -144,6 +163,8 @@ private fun pushRender(webView: WebView?, text: String, color: Color, fontSizeSp
         put("color", hexColor(color))
     }.toString()
     webView.evaluateJavascript("render(${JSONObject.quote(payload)})", null)
+    // 渲染完成后主动回报高度；字体加载完再报一次（KaTeX 字体换了行高会变）
+    webView.evaluateJavascript(MEASURE_JS, null)
 }
 
 private fun hexColor(color: Color): String {

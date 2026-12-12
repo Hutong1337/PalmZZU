@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -53,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.palmzzu.app.ui.components.LocalAppBackground
+import com.palmzzu.app.ui.components.PhotoBackgroundLayers
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import com.palmzzu.app.ui.nav.BackGuard
@@ -172,7 +175,24 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
         }
     }
 
+    // 这是盖在 WebView 上的覆盖层：不自己画背景的话，
+    // 页面透明后下面那层网页（蓝底课程页）会整片透出来。
+    val background = LocalAppBackground.current
+    Box(Modifier.fillMaxSize()) {
+    background?.let {
+        PhotoBackgroundLayers(
+            image = it.image,
+            opacity = it.opacity,
+            blurDp = it.blurDp,
+            scrim = it.scrim,
+        )
+    }
     Scaffold(
+        containerColor = if (background == null) {
+            MaterialTheme.colorScheme.background
+        } else {
+            Color.Transparent
+        },
         topBar = {
             TopAppBar(
                 title = { Text("检查一下") },
@@ -262,6 +282,7 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
                     .padding(top = 8.dp, bottom = DOCK_CLEARANCE + 16.dp),
             )
         }
+    }
     }
 }
 
