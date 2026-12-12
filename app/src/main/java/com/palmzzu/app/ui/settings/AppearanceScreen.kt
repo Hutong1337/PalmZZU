@@ -5,7 +5,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,11 +19,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -53,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -65,10 +71,14 @@ import com.palmzzu.app.domain.DarkContrast
 import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.ThemePreset
 import com.palmzzu.app.domain.UiPrefs
+import com.palmzzu.app.ui.components.RoundSlider
+import com.palmzzu.app.ui.schedule.ScheduleBackground
+import com.palmzzu.app.ui.schedule.rememberScheduleBackground
 import com.palmzzu.app.ui.theme.AppBackground
 import com.palmzzu.app.ui.theme.MaterialYouScheme
 import com.palmzzu.app.ui.theme.rememberAppColorScheme
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -146,6 +156,32 @@ class AppearanceViewModel : ViewModel() {
     fun setAppBackgroundTone(tone: String) {
         viewModelScope.launch { store.setAppBackgroundTone(tone) }
     }
+
+    fun setAppBgOpacity(v: Float) = viewModelScope.launch { store.setAppBgOpacity(v) }.let {}
+
+    fun setAppBgBlur(v: Float) = viewModelScope.launch { store.setAppBgBlur(v) }.let {}
+
+    fun setAppBgScrim(v: Float) = viewModelScope.launch { store.setAppBgScrim(v) }.let {}
+
+    fun setCardAlpha(v: Float) = viewModelScope.launch { store.setCardAlpha(v) }.let {}
+
+    fun setScheduleBgOpacity(v: Float) = viewModelScope.launch { store.setBackgroundOpacity(v) }.let {}
+
+    fun setScheduleBgBlur(v: Float) = viewModelScope.launch { store.setBackgroundBlur(v) }.let {}
+
+    fun setScheduleBgScrim(v: Float) = viewModelScope.launch { store.setBackgroundScrim(v) }.let {}
+
+    fun setWallpaperNavBar(v: Boolean) = viewModelScope.launch { store.setWallpaperNavBar(v) }.let {}
+
+    fun setLiushuiFontScale(v: Float) = viewModelScope.launch { store.setLiushuiFontScale(v) }.let {}
+
+    fun setLiushuiTone(light: Boolean, tone: String) =
+        viewModelScope.launch { store.setLiushuiTone(light, tone) }.let {}
+
+    fun clearScheduleBackground(context: android.content.Context) {
+        ScheduleBackground.clear(context)
+        viewModelScope.launch { store.clearBackground() }
+    }
 }
 
 /**
@@ -160,11 +196,23 @@ fun AppearanceScreen(
     onBack: () -> Unit,
     onOpenWidgetSettings: () -> Unit = {},
     onOpenScheduleSettings: () -> Unit = {},
+    /** 选完课表背景图 → 进裁剪页（和原「课程表设置」同一条链路） */
+    onOpenCrop: (Uri) -> Unit = {},
+    /** 用留存的原始图重新裁剪 */
+    onRecrop: () -> Unit = {},
     vm: AppearanceViewModel = viewModel(),
 ) {
     val prefs by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val scheduleBg = rememberScheduleBackground(
+        context = context,
+        path = prefs.backgroundPath,
+        version = prefs.backgroundVersion,
+    )
+    val cropPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) onOpenCrop(uri) }
 
     // 选一张图 → 复制进私有目录（不记相册 URI，否则原图删了背景就变白板）
     val pickImage = rememberLauncherForActivityResult(
@@ -333,7 +381,6 @@ fun AppearanceScreen(
                                 }) { Text("恢复默认") }
                             }
                         }
-                        // 内置壁纸有浅色/深色两版：不强制跟主题，深色模式下也能用浅色那张
                         if (prefs.appBackgroundPath == null) {
                             val themeDark = rememberEffectiveDark(prefs.darkMode)
                             val toneDark = when (prefs.appBackgroundTone) {
@@ -357,6 +404,30 @@ fun AppearanceScreen(
                                 )
                             }
                         }
+
+                        // 浓淡 / 模糊 / 底色浓度：和课表壁纸同一套手感
+                        RoundSlider(
+                            label = "壁纸浓淡",
+                            valueText = "${(prefs.appBgOpacity * 100).roundToInt()}%",
+                            value = prefs.appBgOpacity,
+                            range = 0.15f..0.95f,
+                            onValueChange = { v -> vm.setAppBgOpacity(v) },
+                            onValueChangeFinished = {},
+                        )
+                        RoundSlider(
+                            label = "模糊",
+                            valueText = if (prefs.appBgBlur < 0.5f) "清晰" else "${prefs.appBgBlur.roundToInt()}",
+                            value = prefs.appBgBlur,
+                            range = 0f..20f,
+                            onValueChange = { v -> vm.setAppBgBlur(v) },
+                        )
+                        RoundSlider(
+                            label = "底色浓度",
+                            valueText = "${(prefs.appBgScrim * 100).roundToInt()}%",
+                            value = prefs.appBgScrim,
+                            range = 0f..0.9f,
+                            onValueChange = { v -> vm.setAppBgScrim(v) },
+                        )
                         Text(
                             text = if (prefs.appBackgroundPath != null) {
                                 "当前：自定义图片"
@@ -365,7 +436,7 @@ fun AppearanceScreen(
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                     }
 
@@ -373,34 +444,130 @@ fun AppearanceScreen(
                         modifier = Modifier.padding(vertical = 12.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     )
-                    // 课表背景是独立的一套（自己的图、透明度、模糊），入口并在这里
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenScheduleSettings)
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.Wallpaper,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text("课表背景", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                if (prefs.backgroundPath != null) "独立设置 · 已启用" else "独立设置 · 未启用",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Icon(
-                            Icons.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+
+                    // 卡片底色：背景图被卡片挡住时往左调，透出纹理
+                    Text("卡片", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "调低后卡片能透出背景纹理，文字对比度会一起下降",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    RoundSlider(
+                        label = "卡片浓度",
+                        valueText = "${(prefs.cardAlpha * 100).roundToInt()}%",
+                        value = prefs.cardAlpha,
+                        range = 0.35f..1f,
+                        onValueChange = { vm.setCardAlpha(it) },
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    // 课表背景：独立的一套（自己的图与参数），设置也搬到这里
+                    Text("课表背景", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "只影响课表，与上面的页面背景互不干扰",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (scheduleBg != null) {
+                        Image(
+                            bitmap = scheduleBg,
+                            contentDescription = "当前的课表背景",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(96.dp)
+                                .padding(top = 8.dp)
+                                .clip(RoundedCornerShape(10.dp)),
                         )
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        OutlinedButton(onClick = {
+                            cropPicker.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                ),
+                            )
+                        }) { Text(if (scheduleBg == null) "选择图片" else "换一张") }
+                        if (scheduleBg != null) {
+                            TextButton(onClick = onRecrop) { Text("重新裁剪") }
+                        }
+                    }
+                    if (scheduleBg != null) {
+                        RoundSlider(
+                            label = "壁纸浓淡",
+                            valueText = "${(prefs.backgroundOpacity * 100).roundToInt()}%",
+                            value = prefs.backgroundOpacity,
+                            range = 0.15f..0.95f,
+                            onValueChange = { v -> vm.setScheduleBgOpacity(v) },
+                        )
+                        RoundSlider(
+                            label = "模糊",
+                            valueText = if (prefs.backgroundBlur < 0.5f) "清晰" else "${prefs.backgroundBlur.roundToInt()}",
+                            value = prefs.backgroundBlur,
+                            range = 0f..20f,
+                            onValueChange = { v -> vm.setScheduleBgBlur(v) },
+                        )
+                        RoundSlider(
+                            label = "底色浓度",
+                            valueText = "${(prefs.backgroundScrim * 100).roundToInt()}%",
+                            value = prefs.backgroundScrim,
+                            range = 0f..0.9f,
+                            onValueChange = { v -> vm.setScheduleBgScrim(v) },
+                        )
+                        TextButton(onClick = { vm.clearScheduleBackground(context) }) {
+                            Text("恢复默认壁纸")
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+
+                    Switch(
+                        checked = prefs.wallpaperNavBar,
+                        onCheckedChange = { vm.setWallpaperNavBar(it) },
+                    )
+                    Text(
+                        "底部导航栏一起透明（有背景的页面都生效）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text("流水明细", style = MaterialTheme.typography.titleSmall)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        "加了背景之后，明细行的灰字容易糊在花纹上，这里可以调大字号、换字色",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    RoundSlider(
+                        label = "字号",
+                        valueText = "${(prefs.liushuiFontScale * 100).roundToInt()}%",
+                        value = prefs.liushuiFontScale,
+                        range = 0.85f..1.35f,
+                        onValueChange = { vm.setLiushuiFontScale(it) },
+                    )
+                    ToneRow(
+                        title = "浅色模式字色",
+                        selected = prefs.liushuiLightTone,
+                        onSelect = { vm.setLiushuiTone(light = true, it) },
+                    )
+                    ToneRow(
+                        title = "深色模式字色",
+                        selected = prefs.liushuiDarkTone,
+                        onSelect = { vm.setLiushuiTone(light = false, it) },
+                    )
                 }
             }
 
@@ -543,3 +710,21 @@ private fun decodePickedImage(context: android.content.Context, uri: Uri): Bitma
         BitmapFactory.decodeStream(it, null, options)
     }
 }.getOrNull()
+
+/** 三档字色：跟随主题 / 更清晰 / 更柔和 */
+@Composable
+private fun ToneRow(title: String, selected: String, onSelect: (String) -> Unit) {
+    val options = listOf("AUTO" to "跟随主题", "STRONG" to "更清晰", "SOFT" to "更柔和")
+    Column(Modifier.padding(top = 6.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (value, label) ->
+                FilterChip(
+                    selected = selected == value,
+                    onClick = { onSelect(value) },
+                    label = { Text(label) },
+                )
+            }
+        }
+    }
+}

@@ -97,6 +97,13 @@ class UiPrefsStore(context: Context) {
             homeworkPlatform = p[KEY_HOMEWORK_PLATFORM]?.takeIf { it.isNotBlank() } ?: "CHAOXING",
             appBackgroundEnabled = p[KEY_APP_BG_ENABLED] ?: true,
             appBackgroundTone = p[KEY_APP_BG_TONE]?.takeIf { it.isNotBlank() } ?: "LIGHT",
+            cardAlpha = p[KEY_CARD_ALPHA] ?: 0.88f,
+            appBgOpacity = p[KEY_APP_BG_OPACITY] ?: 0.7f,
+            appBgBlur = p[KEY_APP_BG_BLUR] ?: 0f,
+            appBgScrim = p[KEY_APP_BG_SCRIM] ?: 0.35f,
+            liushuiFontScale = p[KEY_LIUSHUI_FONT] ?: 1f,
+            liushuiLightTone = p[KEY_LIUSHUI_LIGHT]?.takeIf { it.isNotBlank() } ?: "AUTO",
+            liushuiDarkTone = p[KEY_LIUSHUI_DARK]?.takeIf { it.isNotBlank() } ?: "AUTO",
             appBackgroundPath = p[KEY_APP_BG_PATH]?.takeIf { it.isNotBlank() },
             appBackgroundVersion = p[KEY_APP_BG_VERSION] ?: 0,
             updateMutedVersion = p[KEY_UPDATE_MUTED]?.takeIf { it.isNotBlank() },
@@ -124,6 +131,20 @@ class UiPrefsStore(context: Context) {
         store.edit { p -> p[KEY_UPDATE_MUTED] = v.orEmpty() }
 
     suspend fun setAppBackgroundEnabled(v: Boolean) = store.edit { it[KEY_APP_BG_ENABLED] = v }
+
+    suspend fun setCardAlpha(v: Float) = store.edit { it[KEY_CARD_ALPHA] = v }
+
+    suspend fun setAppBgOpacity(v: Float) = store.edit { it[KEY_APP_BG_OPACITY] = v }
+
+    suspend fun setAppBgBlur(v: Float) = store.edit { it[KEY_APP_BG_BLUR] = v }
+
+    suspend fun setAppBgScrim(v: Float) = store.edit { it[KEY_APP_BG_SCRIM] = v }
+
+    suspend fun setLiushuiFontScale(v: Float) = store.edit { it[KEY_LIUSHUI_FONT] = v }
+
+    suspend fun setLiushuiTone(light: Boolean, tone: String) = store.edit {
+        if (light) it[KEY_LIUSHUI_LIGHT] = tone else it[KEY_LIUSHUI_DARK] = tone
+    }
 
     /** 内置背景明暗：AUTO / LIGHT / DARK */
     suspend fun setAppBackgroundTone(tone: String) =
@@ -441,6 +462,18 @@ class UiPrefsStore(context: Context) {
             androidx.datastore.preferences.core.booleanPreferencesKey("app_bg_enabled")
         val KEY_APP_BG_PATH = stringPreferencesKey("app_bg_path")
         val KEY_APP_BG_TONE = stringPreferencesKey("app_bg_tone")
+        val KEY_CARD_ALPHA =
+            androidx.datastore.preferences.core.floatPreferencesKey("card_alpha")
+        val KEY_APP_BG_OPACITY =
+            androidx.datastore.preferences.core.floatPreferencesKey("app_bg_opacity")
+        val KEY_APP_BG_BLUR =
+            androidx.datastore.preferences.core.floatPreferencesKey("app_bg_blur")
+        val KEY_APP_BG_SCRIM =
+            androidx.datastore.preferences.core.floatPreferencesKey("app_bg_scrim")
+        val KEY_LIUSHUI_FONT =
+            androidx.datastore.preferences.core.floatPreferencesKey("liushui_font_scale")
+        val KEY_LIUSHUI_LIGHT = stringPreferencesKey("liushui_tone_light")
+        val KEY_LIUSHUI_DARK = stringPreferencesKey("liushui_tone_dark")
         val KEY_APP_BG_VERSION =
             androidx.datastore.preferences.core.intPreferencesKey("app_bg_version")
         val KEY_UPDATE_MUTED = stringPreferencesKey("update_muted_version")

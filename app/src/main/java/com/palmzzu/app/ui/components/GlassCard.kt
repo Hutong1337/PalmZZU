@@ -1,12 +1,13 @@
 package com.palmzzu.app.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -25,40 +26,47 @@ import androidx.compose.foundation.shape.RoundedCornerShape
  *  · 0.5dp outlineVariant 细描边 —— 轻浮片的边界，替代实底色块的对撞；
  *  · 2dp 自绘窄软影 —— 比 dock 的 6dp 更轻（卡片多而密，影子重了会成片灰晕）。
  */
+/**
+ * 全局卡片底色不透明度（外观设置里可调）。
+ *
+ * 用 CompositionLocal 而不是给每个调用点加参数：卡片散落在十几个页面里，
+ * 只在 AppNav 顶层下发一次，所有卡片同时跟随，不会漏。
+ */
+val LocalCardAlpha = compositionLocalOf { 1f }
+
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    // 0.34.1-rc3 对齐 M3 规约（参考 Tivi 的做法）：深色不再手调容器色，直接
-    // 给真 tonalElevation —— 组合层会在深色下按 elevation 自动把表面往 surfaceTint
-    // 方向提亮，这正是 Material 里"卡片浮在纸上"的原生机制。浅色保持原配方。
+    // 底色用 Box 手绘，不再走 Surface：Surface 带透明度时会叠一层 elevation 染色，
+    // 卡片内部会出现一块比边缘更亮的矩形（用户反馈的"白块"）。
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = if (isDark) {
-            MaterialTheme.colorScheme.surface
-        } else {
-            MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-        },
-        tonalElevation = if (isDark) 2.dp else 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(
-            0.5.dp,
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.10f else 0.16f),
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    val alpha = LocalCardAlpha.current.coerceIn(0.35f, 1f)
+    val shape = RoundedCornerShape(16.dp)
+    val fill = if (isDark) {
+        MaterialTheme.colorScheme.surface.copy(alpha = alpha)
+    } else {
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f * alpha)
+    }
+    // 用 Box 手绘底色，不用 Surface：Surface 在深色/带透明度时会叠一层
+    // elevation 染色，卡片内部会出现一块比边缘更亮的矩形（用户反馈的"白块"）。
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(fill, shape)
+            .border(
+                width = 0.5.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.10f else 0.16f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
                 ),
+                shape = shape,
             ),
-        ),
-        modifier = modifier.shadow(
-            elevation = 2.dp,
-            shape = RoundedCornerShape(16.dp),
-            clip = false,
-        ),
     ) {
-        Box(content = { content() })
+        content()
     }
 }

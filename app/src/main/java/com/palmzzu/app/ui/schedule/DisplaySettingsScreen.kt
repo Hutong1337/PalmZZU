@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.RoundSlider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -453,100 +454,6 @@ fun DisplaySettingsScreen(
                 }
             }
 
-            SectionCard("课表背景") {
-                Column(
-                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (background != null) {
-                        Image(
-                            bitmap = background,
-                            contentDescription = "当前的课表背景",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp)
-                                .clip(RoundedCornerShape(10.dp)),
-                        )
-                    } else {
-                        Text(
-                            text = "当前用的是默认背景。选一张图，导入时会按课表比例让你裁剪。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                pickImage.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    ),
-                                )
-                            },
-                        ) { Text(if (background == null) "选择图片" else "换一张") }
-
-                        if (background != null) {
-                            OutlinedButton(onClick = onRecrop) { Text("重新裁剪") }
-                        }
-                    }
-
-                    if (background != null) {
-                        // 原图还在就能重新裁；被系统清理过就退回"换一张"
-                        val hasSource = remember(prefs.backgroundVersion) {
-                            ScheduleBackground.hasSource(context)
-                        }
-                        if (!hasSource) {
-                            Text(
-                                text = "原图副本已经不在了，想换构图请点「换一张」重新选。",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        WallpaperSlider(
-                            label = "壁纸浓淡",
-                            value = prefs.backgroundOpacity,
-                            range = 0.15f..0.95f,
-                            display = "${(prefs.backgroundOpacity * 100).roundToInt()}%",
-                            hint = "图片自身的不透明度。",
-                            onChange = vm::setBackgroundOpacity,
-                        )
-                        WallpaperSlider(
-                            label = "模糊",
-                            value = prefs.backgroundBlur,
-                            range = 0f..20f,
-                            display = if (prefs.backgroundBlur < 0.5f) {
-                                "清晰"
-                            } else {
-                                "${prefs.backgroundBlur.roundToInt()}"
-                            },
-                            hint = "模糊一点，照片和文字更容易共存。",
-                            onChange = vm::setBackgroundBlur,
-                        )
-                        WallpaperSlider(
-                            label = "底色浓度",
-                            value = prefs.backgroundScrim,
-                            range = 0f..0.9f,
-                            display = "${(prefs.backgroundScrim * 100).roundToInt()}%",
-                            hint = "图片上那层主题底色。课名看不清就往右调。",
-                            onChange = vm::setBackgroundScrim,
-                        )
-                        SwitchRow(
-                            title = "底部导航栏一起透明",
-                            hint = "只在课表这一页生效，其他页照旧",
-                            checked = prefs.wallpaperNavBar,
-                            onCheckedChange = vm::setWallpaperNavBar,
-                        )
-                        OutlinedButton(
-                            onClick = vm::clearBackground,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text("恢复默认壁纸") }
-                    }
-                }
-            }
-
             SectionCard("学期范围") {
                 val detected = vm.detectedEnrollmentYear
                 val overrideYear = prefs.enrollmentYearOverride
@@ -625,10 +532,10 @@ private fun WallpaperSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(
+        RoundSlider(
             value = value.coerceIn(range.start, range.endInclusive),
+            range = range,
             onValueChange = onChange,
-            valueRange = range,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(

@@ -96,6 +96,7 @@ import com.palmzzu.app.domain.homework.CaptureSelection
 import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.FileChooserRequest
 import com.palmzzu.app.domain.homework.HomeworkFab
+import com.palmzzu.app.ui.components.RoundSlider
 import com.palmzzu.app.domain.homework.HomeworkPlatform
 import com.palmzzu.app.domain.homework.HomeworkTarget
 import com.palmzzu.app.domain.homework.HomeworkTargets
@@ -352,7 +353,14 @@ fun HomeworkScreen(
                                 onClick = {
                                     menuOpen = false
                                     if (platform == HomeworkPlatform.YUKETANG) {
-                                        showSaveTarget = true
+                                        // 雨课堂课程页标题是班级名，课程名只在列表卡片上：
+                                        // 打开弹窗前把点卡片时记下的名字读出来
+                                        webView.evaluateJavascript(JS_READ_COURSE_CLICK) { raw ->
+                                            raw?.trim('"')?.trim()
+                                                ?.takeIf { it.isNotBlank() }
+                                                ?.let { courseHint = it }
+                                            showSaveTarget = true
+                                        }
                                     } else {
                                         showTargetDialog = true
                                     }
@@ -559,10 +567,16 @@ fun HomeworkScreen(
             currentUrl = targetForPlatform?.url,
             onDismiss = { showTargetDialog = false },
             onSave = { name, url ->
-                scope.launch {
-                    AppGraph.homeworkTargetStore.save(platform, HomeworkTarget(name, url))
-                    showTargetDialog = false
-                    toast("已设为默认：$name")
+                val candidate = HomeworkTarget(name, url)
+                if (candidate.isPlatformHome) {
+                    // 首页不是"某门课的作业页"：存下来只会表现成"没跳"
+                    toast("这是平台首页，请先进入课程页再保存")
+                } else {
+                    scope.launch {
+                        AppGraph.homeworkTargetStore.save(platform, candidate)
+                        showTargetDialog = false
+                        toast("已设为默认：$name")
+                    }
                 }
             },
             onClear = {
@@ -577,12 +591,13 @@ fun HomeworkScreen(
 
     if (showSaveTarget) {
         SaveCurrentTargetDialog(
-            currentUrl = targetForPlatform?.url ?: pageUrl,
+            // 存的是首页地址时按"没有落点"处理：否则会拿首页覆盖、名字也沿用旧的
+            currentUrl = targetForPlatform?.takeUnless { it.isPlatformHome }?.url ?: pageUrl,
             // 已有落点（重命名）：只用用户真正设过的名字，别把页面标题又填回来；
             // 新建设置：用当前页面标题，但通用标题同样不要。
             defaultName = when {
-                // 已有落点（重命名）：只认用户设过的名字
-                targetForPlatform != null ->
+                // 已有落点（重命名）：只认用户设过的名字（首页地址不算）
+                targetForPlatform != null && !targetForPlatform.isPlatformHome ->
                     targetForPlatform.courseName.takeUnless(HomeworkTarget::looksGeneric).orEmpty()
                 // 新建：点卡片时记下的课程名最准（雨课堂课程页只有班级名）
                 !HomeworkTarget.looksGeneric(courseHint) -> courseHint.orEmpty()
@@ -590,10 +605,17 @@ fun HomeworkScreen(
             },
             onDismiss = { showSaveTarget = false },
             onSave = { name, url ->
-                scope.launch {
-                    AppGraph.homeworkTargetStore.save(platform, HomeworkTarget(name, url))
-                    showSaveTarget = false
-                    toast("已设为默认：$name")
+                val candidate = HomeworkTarget(name, url)
+                // 雨课堂是单页应用，地址永远是列表页；它的"默认页"靠课程名点开，
+                // 所以这里只拦学习通的首页地址。
+                if (platform == HomeworkPlatform.CHAOXING && candidate.isPlatformHome) {
+                    toast("这是平台首页，请先进入课程页再保存")
+                } else {
+                    scope.launch {
+                        AppGraph.homeworkTargetStore.save(platform, candidate)
+                        showSaveTarget = false
+                        toast("已设为默认：$name")
+                    }
                 }
             },
             onClear = {
@@ -664,98 +686,6 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
             )
             Button(onClick = onRetry, modifier = Modifier.padding(top = 14.dp)) { Text("重试") }
         }
-    }
-}
-
-/**
- * 自绘滑杆：圆点滑块 + 已选段**直接顶到圆心**。
- *
- * 不用 Material3 的 Slider：它的轨道会在滑块两侧各留一个固定间距（按默认 4dp 滑块算），
- * 换成 18dp 的圆点后，圆点和轨道之间就露出一道白缝，看着像断开的。
- * 这里轨道从圆心画起，间隙为 0；拖动/点击都自己算，末值夹在区间内。
- */
-@Composable
-private fun RoundSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-) {
-    val density = LocalDensity.current
-    val thumbDiameter = 18.dp
-    val thumbPx = with(density) { thumbDiameter.toPx() }
-    val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
-    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
-    // 颜色必须在组合作用域取好：Canvas 的绘制 lambda 不是 @Composable。
-    val trackColor = MaterialTheme.colorScheme.primary
-
-    fun valueAt(x: Float, width: Int): Float {
-        val usable = (width - thumbPx).coerceAtLeast(1f)
-        val f = ((x - thumbPx / 2f) / usable).coerceIn(0f, 1f)
-        return range.start + f * span
-    }
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelSmall)
-        Canvas(
-            modifier = Modifier
-                .weight(1f)
-                .height(40.dp)
-                .padding(horizontal = 8.dp)
-                .pointerInput(range, thumbPx) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            onValueChange(valueAt(offset.x, size.width))
-                        },
-                        onDragEnd = onValueChangeFinished,
-                        onDragCancel = onValueChangeFinished,
-                    ) { change, _ ->
-                        change.consume()
-                        onValueChange(valueAt(change.position.x, size.width))
-                    }
-                }
-                .pointerInput(range, thumbPx) {
-                    detectTapGestures { offset ->
-                        onValueChange(valueAt(offset.x, size.width))
-                        onValueChangeFinished()
-                    }
-                },
-        ) {
-            val trackHeight = 10.dp.toPx()
-            val centerY = size.height / 2f
-            val startX = thumbPx / 2f
-            val thumbX = startX + fraction * (size.width - thumbPx)
-
-            // 未选段：铺满整个可移动范围
-            drawRoundRect(
-                color = trackColor.copy(alpha = 0.22f),
-                topLeft = Offset(startX, centerY - trackHeight / 2f),
-                size = Size((size.width - thumbPx).coerceAtLeast(0f), trackHeight),
-                cornerRadius = CornerRadius(trackHeight / 2f),
-            )
-            // 已选段：终点就是圆心，圆点盖在上面，天然没有缝
-            if (thumbX > startX) {
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(startX, centerY - trackHeight / 2f),
-                    size = Size(thumbX - startX, trackHeight),
-                    cornerRadius = CornerRadius(trackHeight / 2f),
-                )
-            }
-            drawCircle(
-                color = trackColor,
-                radius = thumbPx / 2f,
-                center = Offset(thumbX, centerY),
-            )
-        }
-        Text(
-            valueText,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(40.dp),
-        )
     }
 }
 

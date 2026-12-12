@@ -54,9 +54,9 @@ data class HomeworkTargets(
     fun matchCourseName(pageUrl: String?): String? {
         val current = pageUrl?.substringBefore('#')?.trimEnd('/')
         if (current.isNullOrBlank()) return null
-        return listOfNotNull(chaoxing, yuketang).firstOrNull { target ->
-            samePage(target.url, current)
-        }?.courseName?.takeIf { it.isNotBlank() }
+        return listOfNotNull(chaoxing, yuketang)
+            .firstOrNull { !it.isPlatformHome && samePage(it.url, current) }
+            ?.courseName?.takeIf { it.isNotBlank() }
     }
 
     /**

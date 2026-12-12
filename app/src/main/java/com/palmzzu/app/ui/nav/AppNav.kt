@@ -96,6 +96,10 @@ import com.palmzzu.app.ui.settings.ClassReminderSettingsScreen
 import com.palmzzu.app.ui.settings.WidgetSettingsScreen
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
+import com.palmzzu.app.ui.components.LocalCardAlpha
+import com.palmzzu.app.ui.components.PhotoBackgroundLayers
+import com.palmzzu.app.ui.liushui.LiuShuiDetailStyle
+import com.palmzzu.app.ui.liushui.LocalLiuShuiDetail
 import com.palmzzu.app.ui.theme.rememberAppBackground
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
 import com.palmzzu.app.ui.components.LocalShowDescriptions
@@ -303,7 +307,10 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         null
     }
 
-    val transparentBar = wallpaperActive && wallpaper != null && prefs.wallpaperNavBar
+    // 「底部导航栏一起透明」不再只限课表：只要有背景（课表壁纸或统一背景）就生效
+    val anyBackground = (wallpaperActive && wallpaper != null) ||
+        (appBgActive && appBackground != null)
+    val transparentBar = anyBackground && prefs.wallpaperNavBar
     // dock 胶囊的透明度：壁纸模式尊重"透明导航栏"偏好（更透），其余页面 0.5 ——
     // 半透明 + 细描边 + 无阴影，是所有页面同一套配方：胶囊融进页面底色，
     // 不再出现"一圈不是背景色的色带"（surfaceContainerHighest 实底 + 渐变衬底的教训）。
@@ -360,7 +367,15 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
 
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。
-    CompositionLocalProvider(LocalShowDescriptions provides prefs.showDescriptions) {
+    CompositionLocalProvider(
+        LocalShowDescriptions provides prefs.showDescriptions,
+        LocalCardAlpha provides prefs.cardAlpha,
+        LocalLiuShuiDetail provides LiuShuiDetailStyle(
+            fontScale = prefs.liushuiFontScale,
+            lightTone = prefs.liushuiLightTone,
+            darkTone = prefs.liushuiDarkTone,
+        ),
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -374,19 +389,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
             WallpaperLayers(image = wallpaper, prefs = prefs)
         }
         if (appBgActive && appBackground != null) {
-            // 等比铺满并裁切：不同分辨率的内置图/用户图都不会被拉伸
-            Image(
-                bitmap = appBackground,
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-            // 薄蒙版：卡片本身不透明，这层只影响"直接压在背景上的文字"——
-            // 分组标题、页面标题、页脚。不铺这一层，浅色花纹上的字会读不清。
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f)),
+            // 与课表壁纸同一套图层：浓淡 / 模糊 / 底色浓度都可调
+            PhotoBackgroundLayers(
+                image = appBackground,
+                opacity = prefs.appBgOpacity,
+                blurDp = prefs.appBgBlur,
+                scrim = prefs.appBgScrim,
             )
         }
 
@@ -475,6 +483,13 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onBack = { navController.popBackStack() },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
                         onOpenScheduleSettings = { navController.navigate(ROUTE_DISPLAY) },
+                        // 课表背景的设置已经搬进外观页，选图/裁剪仍走原来那条链路
+                        onOpenCrop = { uri ->
+                            navController.navigate("$ROUTE_BG_CROP/${Uri.encode(uri.toString())}")
+                        },
+                        onRecrop = {
+                            navController.navigate("$ROUTE_BG_CROP/$CROP_SOURCE_SAVED")
+                        },
                     )
                 }
                 composable(ROUTE_WIDGET_SETTINGS) {

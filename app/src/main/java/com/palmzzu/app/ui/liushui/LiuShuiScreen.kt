@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -974,6 +975,26 @@ private fun TransactionRow(
     onToggle: () -> Unit,
     onEdit: (LiuShuiTxn) -> Unit,
 ) {
+    // 明细行字号/字色：外观设置里可调，改善加背景后看不清的问题
+    val detail = LocalLiuShuiDetail.current
+    val scale = detail.fontScale.coerceIn(0.85f, 1.35f)
+    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val tone = if (darkTheme) detail.darkTone else detail.lightTone
+    val bodyColor = when (tone) {
+        "STRONG" -> MaterialTheme.colorScheme.onSurface
+        "SOFT" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val subColor = when (tone) {
+        "STRONG" -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
+        "SOFT" -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    fun scaled(style: androidx.compose.ui.text.TextStyle) = style.copy(
+        fontSize = style.fontSize * scale,
+        lineHeight = style.lineHeight * scale,
+    )
+
     val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
     val time = Instant.ofEpochMilli(txn.ts).atZone(zone)
         .format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -1007,7 +1028,8 @@ private fun TransactionRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = scaled(MaterialTheme.typography.bodyMedium),
+                    color = bodyColor,
                     maxLines = 1,
                     // 标签先量、标题后分剩余宽度：名字再长也不会把来源标识挤掉
                     modifier = Modifier.weight(1f, fill = false),
@@ -1031,22 +1053,22 @@ private fun TransactionRow(
                 listOfNotNull(time, txn.status.ifBlank { txn.type }, category?.label)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = scaled(MaterialTheme.typography.bodySmall),
+                color = subColor,
                 maxLines = 1,
             )
             if (noteText.isNotBlank()) {
                 Text(
                     noteText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    style = scaled(MaterialTheme.typography.bodySmall),
+                    color = subColor.copy(alpha = 0.75f),
                     maxLines = 1,
                 )
             }
         }
         Text(
             sign + formatMoney(txn.amountCents),
-            style = MaterialTheme.typography.bodyMedium,
+            style = scaled(MaterialTheme.typography.bodyMedium),
             fontWeight = FontWeight.Medium,
             color = amountColor,
         )

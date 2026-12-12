@@ -136,6 +136,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         "https://github.com/rimrose/ZZU-Dorm-Electricity-Balance-Base",
                         uriHandler,
                     )
+                    LinkRow("第三方归属声明（NOTICE）", "$REPO_URL/blob/main/NOTICE", uriHandler)
                     LinkRow("作者主页（GitHub）", AUTHOR_URL, uriHandler)
                     LinkRow("项目仓库", REPO_URL, uriHandler)
                 }

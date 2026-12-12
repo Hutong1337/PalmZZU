@@ -215,6 +215,25 @@ data class UiPrefs(
      * 不强制跟主题。**默认浅色版**：两套主题都用同一张，视觉上更统一。
      */
     val appBackgroundTone: String = "LIGHT",
+    /**
+     * 全局卡片底色不透明度（0.35–1）。
+     *
+     * 背景图铺上去之后，卡片太实会把图挡得只剩边角；调低能透出纹理，
+     * 代价是卡片里文字的对比度会跟着降，所以下限留 0.35。
+     */
+    val cardAlpha: Float = 0.88f,
+    /** 统一背景的壁纸浓淡（图片自身不透明度） */
+    val appBgOpacity: Float = 0.7f,
+    /** 统一背景的模糊半径（dp，0 = 清晰） */
+    val appBgBlur: Float = 0f,
+    /** 统一背景上那层主题底色的浓度 */
+    val appBgScrim: Float = 0.35f,
+    /** 流水明细的字号缩放（1 = 默认） */
+    val liushuiFontScale: Float = 1f,
+    /** 流水明细在**浅色模式**下的字色：AUTO / STRONG / SOFT */
+    val liushuiLightTone: String = "AUTO",
+    /** 流水明细在**深色模式**下的字色：AUTO / STRONG / SOFT */
+    val liushuiDarkTone: String = "AUTO",
     /** 自定义背景图路径；null = 用内置织纹壁纸（按深浅色与横竖屏自动选） */
     val appBackgroundPath: String? = null,
     /** 换图后自增，让内存里的解码缓存失效 */

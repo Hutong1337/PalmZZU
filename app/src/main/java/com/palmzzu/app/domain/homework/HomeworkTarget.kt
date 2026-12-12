@@ -13,6 +13,27 @@ data class HomeworkTarget(
     val isValid: Boolean
         get() = url.startsWith("http") && courseName.isNotBlank()
 
+    /**
+     * 这条落点是不是「平台首页」。
+     *
+     * 首页地址当然不是"某门课的作业页"：当成默认页的话，进来就等于没跳
+     * （雨课堂的课程列表就是 `/m/v2`，之前误存过一条，表现正是"跳到主页"）。
+     */
+    val isPlatformHome: Boolean
+        get() {
+            val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':')
+            val path = "/" + url.substringAfter("://", "").substringAfter('/', "").substringBefore('?')
+                .trim('/')
+            if (host.contains("yuketang.cn")) {
+                return path == "/" || path == "/web" || path == "/m/v2" || path == "/v2/web"
+            }
+            if (host.contains("chaoxing.com")) {
+                // 学习通首页：i.chaoxing.com 与课程列表 /visit/interaction
+                return path == "/" || path == "/base" || path == "/visit/interaction"
+            }
+            return false
+        }
+
     companion object {
         /**
          * 这些是页面标题，不是课程名：早期版本保存时抓的是 `document.title`，

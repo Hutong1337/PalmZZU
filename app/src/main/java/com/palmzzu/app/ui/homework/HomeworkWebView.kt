@@ -63,6 +63,10 @@ private const val YUKETANG_JUMP_ATTEMPTS = 2
  * 注意 `/web` 会被 SPA 重定向到移动版 `/m/v2`（真机实测），
  * 只认 `/web` 的话自动跳转永远不触发。
  */
+/** 占位课程名不能用来在列表里找课 */
+private fun String.isGenericName(): Boolean =
+    isBlank() || this in setOf("雨课堂课程", "学习通作业", "作业列表", "作业", "默认作业页")
+
 private fun isYuketangHome(url: String?): Boolean {
     val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull() ?: return false
     if (!WebLinkPolicy.isYuketangHost(host)) return false
@@ -99,18 +103,31 @@ internal const val JS_TRACK_COURSE_CLICK =
         "document.addEventListener('click',function(e){" +
         "try{var n=e.target;" +
         "for(var i=0;i<8&&n;i++,n=n.parentElement){" +
-        "var cls=(n.className&&n.className.toString?n.className.toString():'');" +
-        "var t=(n.innerText||'').split('\\n')[0].trim();" +
-        "if(t.length<2||t.length>24)continue;" +
-        "if(/^(课程|全部课程|我听的课|我教的课|搜索课程|消息|我|作业|考试|资料)$/.test(t))continue;" +
-        "if(/title|name|course/i.test(cls)||i>=1){window.__pzCourse=t;return;}" +
-        "}}" +
-        "catch(_){}} ,true);return 'ok';" +
+        "var txt=(n.innerText||'');var lines=txt.split('\\n');" +
+        // 卡片是多行（课程名 / 教师 / 学期），取第一行当课程名；
+        // 只取"点中的那点文字"会抓到教师名，跳转就点到别处去了
+        "if(lines.length>=2){var first=lines[0].trim();" +
+        "if(first.length>=2&&first.length<=24){window.__pzCourse=first;return;}}" +
+        "}}catch(_){}} ,true);return 'ok';" +
         "}catch(e){return '';}})()"
 
 /** 读取上面记下的课程名；没记到返回空串 */
 internal const val JS_READ_COURSE_CLICK =
     "(function(){try{return (window.__pzCourse||'').toString();}catch(e){return '';}})()"
+
+/**
+ * 在课程列表里点开指定课程（雨课堂专用）。
+ *
+ * 它是单页应用：进了课程页地址仍然是 `/m/v2`，所以"存 URL 再跳"对它无效，
+ * 唯一稳的做法是回到列表、按课程名点开那张卡。
+ */
+internal fun jsOpenCourse(name: String): String {
+    val escaped = name.replace("\\", "\\\\").replace("'", "\\'")
+    return "(function(){try{var want='$escaped';" +
+        "var els=document.querySelectorAll('div,span,h1,h2,h3');" +
+        "for(var i=0;i<els.length;i++){var t=(els[i].innerText||'').trim();" +
+        "if(t===want){els[i].click();return 'ok';}}return 'miss';}catch(e){return 'err';}})()"
+}
 
 internal const val JS_COURSE_NAME =
     "(function(){try{" +
@@ -472,7 +489,22 @@ internal fun rememberHomeworkWebView(
                     val targets = targetsState.value
 
                     if (platform == HomeworkPlatform.YUKETANG) {
-                        val configured = targets.yuketang
+                        // 单页应用：地址永远停在 /m/v2，跳转 = 回列表按课程名点开
+                        val byName = targets.yuketang
+                        if (byName != null && byName.isPlatformHome &&
+                            !byName.courseName.isGenericName() &&
+                            isYuketangHome(url) && !targetApplied.value &&
+                            targetAttempts.intValue < YUKETANG_JUMP_ATTEMPTS
+                        ) {
+                            targetApplied.value = true
+                            targetAttempts.intValue += 1
+                            target.postDelayed({
+                                target.evaluateJavascript(jsOpenCourse(byName.courseName)) { raw ->
+                                    Log.i(TAG, "open course [${byName.courseName}] -> $raw")
+                                }
+                            }, 800L)
+                        }
+                        val configured = targets.yuketang?.takeUnless { it.isPlatformHome }
                         if (configured != null) {
                             val currentBase = url.orEmpty().substringBefore('?').trimEnd('/')
                             val targetBase = configured.url.substringBefore('?').trimEnd('/')
@@ -489,7 +521,7 @@ internal fun rememberHomeworkWebView(
                         }
                     }
 
-                    targets.chaoxing?.let { configured ->
+                    targets.chaoxing?.takeUnless { it.isPlatformHome }?.let { configured ->
                         val pageHost = runCatching { Uri.parse(url).host }.getOrNull()
                         if (WebLinkPolicy.isChaoxingHost(pageHost)) {
                             val onLoginPage = url.orEmpty().contains("passport", ignoreCase = true)
