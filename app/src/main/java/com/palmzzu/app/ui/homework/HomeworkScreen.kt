@@ -5,27 +5,44 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -34,9 +51,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -50,21 +69,42 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.viewinterop.AndroidView
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.R
 import com.palmzzu.app.domain.homework.CaptureSelection
 import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.FileChooserRequest
+import com.palmzzu.app.domain.homework.HomeworkFab
+import com.palmzzu.app.domain.homework.HomeworkPlatform
 import com.palmzzu.app.domain.homework.HomeworkTarget
+import com.palmzzu.app.domain.homework.HomeworkTargets
+import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.domain.homework.WebLinkPolicy
 import com.palmzzu.app.ui.nav.BackGuard
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
-import java.net.URI
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** 两个常用入口；具体课程/作业页通常还要再点进去，所以地址允许手动替换。 */
@@ -85,24 +125,104 @@ private const val TAG = "HomeworkWeb"
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
+fun HomeworkScreen(
+    onBack: () -> Unit,
+    /**
+     * 每次「从其它 tab 进入作业系统」自增。
+     *
+     * 进入就必须先选平台：不能因为上次选过就直接加载网页，
+     * 但也不能从检查页返回时又弹一次（那种情况计数不变）。
+     */
+    entryToken: Int = 0,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val bridge = remember { WebFileChooserBridge() }
     val request by bridge.request.collectAsState()
 
-    var url by rememberSaveable { mutableStateOf(CHAOXING_HOME) }
+    // 平台要记住，而默认作业页是按平台存的 —— 重启后回到学习通的话，
+    // 雨课堂那条默认页永远不会触发。
+    //
+    // 这里**同步**读一次偏好再决定首次加载哪个平台：先按默认平台加载、再由
+    // LaunchedEffect 切一次的话，WebView 会连着做两次不同缩放配置的加载，
+    // 实测会把雨课堂整页缩成一小块。读一个小文件，代价可以接受。
+    val initialPlatform = remember {
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                AppGraph.uiPrefsStore.flow.first().homeworkPlatform
+            }
+        }.getOrDefault(HomeworkPlatform.CHAOXING.name)
+    }
+    var url by rememberSaveable {
+        mutableStateOf(
+            if (initialPlatform == HomeworkPlatform.YUKETANG.name) YUKETANG_HOME else CHAOXING_HOME,
+        )
+    }
     var shots by remember { mutableStateOf<List<CaptureShot>>(emptyList()) }
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var loadProgress by remember { mutableIntStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
-    var showUrlDialog by remember { mutableStateOf(false) }
     var showTargetDialog by remember { mutableStateOf(false) }
-    val homeworkTarget by AppGraph.homeworkTargetStore.flow.collectAsStateWithLifecycle(
-        initialValue = null,
+    // 雨课堂不走内嵌 WebView 设置页（它的移动版在 Dialog 里是白屏），
+    // 改成"在主页面走到课程页 → 把当前页设为默认"。
+    var showSaveTarget by remember { mutableStateOf(false) }
+    // 进页面先弹「选择平台」：不立即加载默认网页，背景（或纯色）留在弹窗后面。
+    var platformChosen by rememberSaveable { mutableStateOf(false) }
+    var showPlatformDialog by remember { mutableStateOf(!platformChosen) }
+
+    // 记住"这一轮进入已经处理过"，否则从检查页返回、页面重建时 effect 会再跑一次，
+    // 又弹出选择平台（用户实测的回归）。token 存 saveable，跨页面重建也在。
+    var handledEntryToken by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(entryToken) {
+        if (entryToken > handledEntryToken) {
+            handledEntryToken = entryToken
+            platformChosen = false
+            showPlatformDialog = true
+        }
+    }
+    // 顶栏那个「更多」菜单：默认收起，点一下展开，再点/点外面收起。
+    var menuOpen by remember { mutableStateOf(false) }
+    val targets by AppGraph.homeworkTargetStore.flow.collectAsStateWithLifecycle(
+        initialValue = HomeworkTargets(),
     )
-    var pcHintShown by rememberSaveable { mutableStateOf(false) }
+
+
+    // 当前平台按**入口地址**判断（切换平台时立刻变），页面内跳转不影响它。
+    val platform = HomeworkPlatform.ofHost(
+        runCatching { Uri.parse(url).host }.getOrNull(),
+    ) ?: HomeworkPlatform.CHAOXING
+    val targetForPlatform = targets.of(platform)
+
+    // 顶部「当前课程」灰字：只有页面确实落在默认落点上才出现，
+    // 换到别的课 / 回首页就自动消失。
+    var pageUrl by remember { mutableStateOf<String?>(null) }
+    // 进检查页前记下当前地址：检查页是独立路由，返回时本页会被重建、
+    // WebView 重新加载入口地址（雨课堂就会"退回课程列表"）。
+    // 有这条地址，回来时直接恢复到刚才那一页。
+    // 检查页做成覆盖层而不是导航路由：路由会把本页销毁，
+    // 返回时 WebView 重新加载入口地址，雨课堂就"退回课程列表"。
+    var showCheck by rememberSaveable { mutableStateOf(false) }
+    var pageTitle by remember { mutableStateOf<String?>(null) }
+    // 用户在课程列表里点过的那门课（雨课堂的课程页只有班级名，拿不到课程名）
+    var courseHint by remember { mutableStateOf<String?>(null) }
+    // 页面确实落在默认落点上时，matchCourseName 才有值
+    val matchedCourseName = targets.matchCourseName(pageUrl)
+    // 早期保存的名字是页面标题（"作业列表"），不能当课程名显示
+    val activeCourseName = matchedCourseName?.takeUnless(HomeworkTarget::looksGeneric)
+    // 匹配上了但没有可用课程名：给一条可点击的提示，而不是显示错误的名字
+    val courseNameMissing = matchedCourseName != null && activeCourseName == null
+
+    // 悬浮球的落点/大小：先用默认值，磁盘里的偏好到了再覆盖；
+    // 正在调整时不覆盖，否则拖到一半会被刚读到的旧值拽回去。
+    val fabPrefs by AppGraph.homeworkFabStore.flow.collectAsStateWithLifecycle(
+        initialValue = HomeworkFab(),
+    )
+    var fabState by remember { mutableStateOf(fabPrefs) }
+    var fabEditing by remember { mutableStateOf(false) }
+    LaunchedEffect(fabPrefs) {
+        if (!fabEditing) fabState = fabPrefs
+    }
 
     fun toast(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
@@ -124,7 +244,10 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
         onPageError = { pageError = it },
         onFileChooser = { chooser, callback -> bridge.open(chooser, callback) },
         onMessage = ::toast,
-        defaultTarget = homeworkTarget,
+        onPageUrl = { pageUrl = it },
+        onPageTitle = { pageTitle = it },
+        onCourseHint = { courseHint = it },
+        defaultTargets = targets,
     )
 
     DisposableEffect(webView) {
@@ -139,9 +262,12 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
         }
     }
 
-    LaunchedEffect(url) {
-        if (webView.url != url) {
-            val host = runCatching { Uri.parse(url).host }.getOrNull()
+    LaunchedEffect(url, platformChosen) {
+        // 还没选平台就不加载：否则弹窗后面会先闪一下默认网页
+        if (!platformChosen) return@LaunchedEffect
+        val targetUrl = url
+        if (webView.url != targetUrl) {
+            val host = runCatching { Uri.parse(targetUrl).host }.getOrNull()
             val isYuketang = WebLinkPolicy.isYuketangHost(host)
 
             // 雨课堂自己声明了 `width=device-width, user-scalable=no`，内部却按 683px 的
@@ -149,16 +275,12 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
             // 这里对它**忽略 viewport**，让 WebView 按 980 宽布局，再由 overview 缩到屏幕宽，
             // 整页就能看全。学习通是真正的移动版，保持 useWideViewPort = true。
             webView.settings.useWideViewPort = !isYuketang
-            webView.settings.loadWithOverviewMode = true
+            // 整页缩放只给雨课堂（PC 版式）：学习通本来就是移动版，
+            // 开 overview 会被叠加成"整页缩成一小块"。
+            webView.settings.loadWithOverviewMode = isYuketang
             // 从雨课堂切回学习通时，WebView 会继承上一个页面的缩放，按类型重置。
-            webView.setInitialScale(if (WebLinkPolicy.isChaoxingHost(host)) 100 else 0)
-            webView.loadUrl(url)
-        }
-        // 雨课堂只有电脑版网页，手机上必须靠双指缩小才看得全；扫码又没法自己扫自己。
-        // 这两句提示只在本次进入后说一次，不打扰后续操作。
-        if (!pcHintShown && url.contains("yuketang")) {
-            pcHintShown = true
-            snackbarHostState.showSnackbar("长江雨课堂是电脑版：双指缩小可看全页；需要留证时点右上角截图按钮")
+            webView.setInitialScale(0)
+            webView.loadUrl(targetUrl)
         }
     }
 
@@ -186,8 +308,10 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text("作业系统") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -195,23 +319,63 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = onOpenCheck) {
-                        Icon(Icons.Filled.FactCheck, contentDescription = "检查一下")
+                    // 平台切换：以前是网页上方一整条 chip，占掉约 40dp 的作答高度；
+                    // 收成顶栏按钮后点开弹窗选，网页能从更靠上的位置开始。
+                    IconButton(onClick = { showPlatformDialog = true }) {
+                        Icon(Icons.Filled.SwapHoriz, contentDescription = "切换平台")
                     }
-                    IconButton(onClick = { showTargetDialog = true }) {
-                        Icon(Icons.Filled.Bookmark, contentDescription = "默认作业页")
-                    }
-                    IconButton(onClick = {
-                        // 一键截图：把当前页面原样存进相册，用来留存/发给同学/自己再看。
-                        scope.launch {
-                            val ok = captureWebViewToGallery(context, webView)
-                            toast(if (ok) "已截图，保存到相册「PalmZZU」" else "截图失败，稍后再试")
+                    // 原右上角四个图标只留一个入口（位置就是原来「刷新」那一格）：
+                    // 「检查一下」改成了悬浮球，其余三个收进这里。
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "更多功能")
                         }
-                    }) {
-                        Icon(Icons.Filled.Screenshot, contentDescription = "一键截图")
-                    }
-                    IconButton(onClick = { webView.reload() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("刷新页面") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    webView.reload()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("默认作业页") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Bookmark, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    if (platform == HomeworkPlatform.YUKETANG) {
+                                        showSaveTarget = true
+                                    } else {
+                                        showTargetDialog = true
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("一键截图") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Screenshot, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    // 把当前页面原样存进相册，用来留存/发给同学/自己再看。
+                                    scope.launch {
+                                        val ok = captureWebViewToGallery(context, webView)
+                                        toast(
+                                            if (ok) "已截图，保存到相册「PalmZZU」"
+                                            else "截图失败，稍后再试",
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 },
             )
@@ -229,29 +393,40 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = url == YUKETANG_HOME,
-                    onClick = { url = YUKETANG_HOME },
-                    label = { Text("长江雨课堂") },
+            // 「当前课程」：只在跳到默认作业页之后出现一行灰字，
+            // 让人确认"我现在在哪个课的作业里"，不占网页内容、也不拦点击。
+            if (activeCourseName != null) {
+                Text(
+                    text = "当前课程：$activeCourseName",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
                 )
-                FilterChip(
-                    selected = url == CHAOXING_HOME,
-                    onClick = { url = CHAOXING_HOME },
-                    label = { Text("学习通") },
+            } else if (courseNameMissing) {
+                Text(
+                    text = "当前课程：未命名 · 点这里命名",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showSaveTarget = true }
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
                 )
-                TextButton(onClick = { showUrlDialog = true }) { Text("打开作业链接…") }
             }
 
-            Box(Modifier.fillMaxSize()) {
-                AndroidView(
+            // 平台切换与三个工具都收进了顶栏，网页直接从这里开始 ——
+            // 原来那一行 chip 占掉的约 40dp 全部还给作答区。
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val areaWidth = maxWidth
+                val areaHeight = maxHeight
+                // 选平台之前不挂网页：WebView 的白色底会盖住背景，
+                // 弹窗就不是"浮在背景上"了。
+                if (platformChosen) AndroidView(
                     factory = { webView },
                     // 作业系统是底栏 tab，悬浮 dock 会压住网页最下面一截
                     // （学习通的「新用户注册 / 验证码登录」正好在那里），底部留出 dock 的高度。
@@ -277,6 +452,70 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
                             webView.reload()
                         },
                     )
+                }
+
+                CheckEntryFab(
+                    fab = fabState,
+                    editing = fabEditing,
+                    areaWidth = areaWidth,
+                    areaHeight = areaHeight,
+                    onTap = { showCheck = true },
+                    onEnterEdit = { fabEditing = true },
+                    onMove = { dx, dy -> fabState = fabState.movedBy(dx, dy) },
+                    onDragEnd = { scope.launch { AppGraph.homeworkFabStore.save(fabState) } },
+                )
+
+                if (fabEditing) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        tonalElevation = 3.dp,
+                        shadowElevation = 8.dp,
+                    ) {
+                        Column(
+                            Modifier.padding(
+                                start = 14.dp,
+                                end = 8.dp,
+                                top = 10.dp,
+                                bottom = 6.dp,
+                            ),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "拖动移动 · 滑杆调大小与浓度",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    fabEditing = false
+                                    scope.launch { AppGraph.homeworkFabStore.save(fabState) }
+                                }) { Text("完成") }
+                            }
+                            RoundSlider(
+                                label = "大小",
+                                valueText = "${fabState.sizeDp.roundToInt()}dp",
+                                value = fabState.sizeDp,
+                                range = HomeworkFab.MIN_SIZE_DP..HomeworkFab.MAX_SIZE_DP,
+                                onValueChange = { fabState = fabState.resized(it) },
+                                onValueChangeFinished = {
+                                    scope.launch { AppGraph.homeworkFabStore.save(fabState) }
+                                },
+                            )
+                            RoundSlider(
+                                label = "浓度",
+                                valueText = "${(fabState.alpha * 100).roundToInt()}%",
+                                value = fabState.alpha,
+                                range = HomeworkFab.MIN_ALPHA..HomeworkFab.MAX_ALPHA,
+                                onValueChange = { fabState = fabState.faded(it) },
+                                onValueChangeFinished = {
+                                    scope.launch { AppGraph.homeworkFabStore.save(fabState) }
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -310,20 +549,25 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
         )
     }
 
+    if (showCheck) {
+        HomeworkCheckScreen(onBack = { showCheck = false })
+    }
+
     if (showTargetDialog) {
         HomeworkTargetDialog(
-            currentUrl = homeworkTarget?.url,
+            platform = platform,
+            currentUrl = targetForPlatform?.url,
             onDismiss = { showTargetDialog = false },
             onSave = { name, url ->
                 scope.launch {
-                    AppGraph.homeworkTargetStore.save(HomeworkTarget(name, url))
+                    AppGraph.homeworkTargetStore.save(platform, HomeworkTarget(name, url))
                     showTargetDialog = false
                     toast("已设为默认：$name")
                 }
             },
             onClear = {
                 scope.launch {
-                    AppGraph.homeworkTargetStore.clear()
+                    AppGraph.homeworkTargetStore.clear(platform)
                     showTargetDialog = false
                     toast("已清除默认作业页")
                 }
@@ -331,13 +575,63 @@ fun HomeworkScreen(onBack: () -> Unit, onOpenCheck: () -> Unit) {
         )
     }
 
-    if (showUrlDialog) {
-        UrlDialog(
-            initial = url,
-            onDismiss = { showUrlDialog = false },
-            onOpen = { newUrl ->
-                url = newUrl
-                showUrlDialog = false
+    if (showSaveTarget) {
+        SaveCurrentTargetDialog(
+            currentUrl = targetForPlatform?.url ?: pageUrl,
+            // 已有落点（重命名）：只用用户真正设过的名字，别把页面标题又填回来；
+            // 新建设置：用当前页面标题，但通用标题同样不要。
+            defaultName = when {
+                // 已有落点（重命名）：只认用户设过的名字
+                targetForPlatform != null ->
+                    targetForPlatform.courseName.takeUnless(HomeworkTarget::looksGeneric).orEmpty()
+                // 新建：点卡片时记下的课程名最准（雨课堂课程页只有班级名）
+                !HomeworkTarget.looksGeneric(courseHint) -> courseHint.orEmpty()
+                else -> pageTitle?.takeUnless(HomeworkTarget::looksGeneric).orEmpty()
+            },
+            onDismiss = { showSaveTarget = false },
+            onSave = { name, url ->
+                scope.launch {
+                    AppGraph.homeworkTargetStore.save(platform, HomeworkTarget(name, url))
+                    showSaveTarget = false
+                    toast("已设为默认：$name")
+                }
+            },
+            onClear = {
+                scope.launch {
+                    AppGraph.homeworkTargetStore.clear(platform)
+                    showSaveTarget = false
+                    toast("已清除默认作业页")
+                }
+            },
+        )
+    }
+
+    if (showPlatformDialog) {
+        PlatformPickerDialog(
+            currentUrl = url,
+            // 首次进入：点外部不关（必须选一个），但**返回手势要能退出**；
+            // 之后从顶栏切换时，返回只是关掉弹窗。
+            dismissible = platformChosen,
+            onDismiss = { showPlatformDialog = false },
+            onExit = {
+                showPlatformDialog = false
+                onBack()
+            },
+            onPick = { next ->
+                showPlatformDialog = false
+                platformChosen = true
+                val nextPlatform = if (next == YUKETANG_HOME) {
+                    HomeworkPlatform.YUKETANG
+                } else {
+                    HomeworkPlatform.CHAOXING
+                }
+                scope.launch { AppGraph.uiPrefsStore.setHomeworkPlatform(nextPlatform.name) }
+                if (next != url) {
+                    // 换平台等于换一套版式与会话：把「PC 版」提示重置，
+                    // 否则换到雨课堂后那句「双指缩小」不会再出现。
+                    pageError = null
+                    url = next
+                }
             },
         )
     }
@@ -373,76 +667,370 @@ private fun ErrorCard(message: String, onRetry: () -> Unit) {
     }
 }
 
+/**
+ * 自绘滑杆：圆点滑块 + 已选段**直接顶到圆心**。
+ *
+ * 不用 Material3 的 Slider：它的轨道会在滑块两侧各留一个固定间距（按默认 4dp 滑块算），
+ * 换成 18dp 的圆点后，圆点和轨道之间就露出一道白缝，看着像断开的。
+ * 这里轨道从圆心画起，间隙为 0；拖动/点击都自己算，末值夹在区间内。
+ */
 @Composable
-private fun UrlDialog(initial: String, onDismiss: () -> Unit, onOpen: (String) -> Unit) {
-    var draft by remember { mutableStateOf(initial) }
-    var error by remember { mutableStateOf<String?>(null) }
+private fun RoundSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val thumbDiameter = 18.dp
+    val thumbPx = with(density) { thumbDiameter.toPx() }
+    val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
+    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
+    // 颜色必须在组合作用域取好：Canvas 的绘制 lambda 不是 @Composable。
+    val trackColor = MaterialTheme.colorScheme.primary
+
+    fun valueAt(x: Float, width: Int): Float {
+        val usable = (width - thumbPx).coerceAtLeast(1f)
+        val f = ((x - thumbPx / 2f) / usable).coerceIn(0f, 1f)
+        return range.start + f * span
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(40.dp)
+                .padding(horizontal = 8.dp)
+                .pointerInput(range, thumbPx) {
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            onValueChange(valueAt(offset.x, size.width))
+                        },
+                        onDragEnd = onValueChangeFinished,
+                        onDragCancel = onValueChangeFinished,
+                    ) { change, _ ->
+                        change.consume()
+                        onValueChange(valueAt(change.position.x, size.width))
+                    }
+                }
+                .pointerInput(range, thumbPx) {
+                    detectTapGestures { offset ->
+                        onValueChange(valueAt(offset.x, size.width))
+                        onValueChangeFinished()
+                    }
+                },
+        ) {
+            val trackHeight = 10.dp.toPx()
+            val centerY = size.height / 2f
+            val startX = thumbPx / 2f
+            val thumbX = startX + fraction * (size.width - thumbPx)
+
+            // 未选段：铺满整个可移动范围
+            drawRoundRect(
+                color = trackColor.copy(alpha = 0.22f),
+                topLeft = Offset(startX, centerY - trackHeight / 2f),
+                size = Size((size.width - thumbPx).coerceAtLeast(0f), trackHeight),
+                cornerRadius = CornerRadius(trackHeight / 2f),
+            )
+            // 已选段：终点就是圆心，圆点盖在上面，天然没有缝
+            if (thumbX > startX) {
+                drawRoundRect(
+                    color = trackColor,
+                    topLeft = Offset(startX, centerY - trackHeight / 2f),
+                    size = Size(thumbX - startX, trackHeight),
+                    cornerRadius = CornerRadius(trackHeight / 2f),
+                )
+            }
+            drawCircle(
+                color = trackColor,
+                radius = thumbPx / 2f,
+                center = Offset(thumbX, centerY),
+            )
+        }
+        Text(
+            valueText,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(40.dp),
+        )
+    }
+}
+
+/**
+ * 雨课堂的「默认作业页」设置。
+ *
+ * 和学习通不同：雨课堂的移动版页面在内嵌 Dialog 里是白屏（SPA 按视口高度渲染），
+ * 所以这里不嵌网页 —— 用户在主页面上自己走到课程页，再回来把当前页存下来。
+ */
+@Composable
+private fun SaveCurrentTargetDialog(
+    currentUrl: String?,
+    defaultName: String?,
+    onDismiss: () -> Unit,
+    onSave: (name: String, url: String) -> Unit,
+    onClear: () -> Unit,
+) {
+    var name by remember(defaultName) {
+        mutableStateOf(defaultName?.trim().orEmpty().ifBlank { "雨课堂课程" })
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("打开作业页面") },
+        title = { Text("设为默认作业页") },
         text = {
             Column {
                 Text(
-                    "粘贴老师发的作业链接，或直接用上面两个常用入口。链接只在本机打开。",
+                    "把当前打开的页面设为默认落点，下次进作业系统会直接到这里。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedTextField(
-                    value = draft,
-                    onValueChange = {
-                        draft = it
-                        error = null
-                    },
+                    value = name,
+                    onValueChange = { name = it },
                     singleLine = true,
-                    placeholder = { Text("https://…") },
-                    isError = error != null,
-                    trailingIcon = {
-                        // 从雨课堂切到学习通、或换一门课的地址时，逐个删字符非常难用。
-                        if (draft.isNotEmpty()) {
-                            IconButton(onClick = { draft = ""; error = null }) {
-                                Icon(Icons.Filled.Clear, contentDescription = "清空")
-                            }
-                        }
-                    },
+                    label = { Text("课程名称（显示在页面顶部）") },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 10.dp),
+                        .padding(top = 12.dp),
                 )
-                error?.let {
+                if (currentUrl.isNullOrBlank()) {
                     Text(
-                        it,
+                        "页面还没加载完，等课程页出来再试。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                val normalized = normalizeUrl(draft)
-                if (normalized == null) error = "只支持 http/https 的网页地址" else onOpen(normalized)
-            }) { Text("打开") }
+            TextButton(
+                enabled = !currentUrl.isNullOrBlank(),
+                onClick = {
+                    currentUrl?.let { onSave(name.trim().ifBlank { "雨课堂课程" }, it) }
+                },
+            ) { Text("保存") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = {
+            Row {
+                if (!currentUrl.isNullOrBlank()) {
+                    TextButton(onClick = onClear) { Text("清除") }
+                }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        },
     )
 }
 
-/** 允许用户省掉 https://，但拒绝非网页协议（intent:// 之类）。 */
-private fun normalizeUrl(raw: String): String? {
-    val trimmed = raw.trim()
-    if (trimmed.isEmpty()) return null
-    val candidate = if (
-        trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true)
-    ) {
-        trimmed
+/**
+ * 「检查一下」悬浮球。
+ *
+ * 默认落在产品图红圈的位置（右侧、约六成高）。交互：
+ *  - 点一下 → 进检查页；
+ *  - 长按 → 进入调整态**并当场可拖**（不用松手再按一次）；
+ *  - 调整态下拖动改位置、滑杆改大小，松手即存。
+ *
+ * 位置按比例算（见 [HomeworkFab]），横竖屏、窄屏都不会把它挤出屏幕。
+ */
+@Composable
+private fun CheckEntryFab(
+    fab: HomeworkFab,
+    editing: Boolean,
+    areaWidth: Dp,
+    areaHeight: Dp,
+    onTap: () -> Unit,
+    onEnterEdit: () -> Unit,
+    onMove: (Float, Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val size = fab.sizeDp.dp
+    // 图标深浅不能直接跟主题走：深色主题的 onPrimaryContainer 是浅色，
+    // 而作业网页几乎都是白底 —— 35% 浓度时按钮接近透明，浅色图标就消失了。
+    // 这里按「容器色叠在白色网页上」的合成色判断该用深色还是浅色图标。
+    val container = MaterialTheme.colorScheme.primaryContainer
+    val blendedOverPage = lerp(Color.White, container, fab.alpha)
+    val iconTint = if (blendedOverPage.luminance() > 0.45f) {
+        Color(0xFF2B2340)
     } else {
-        "https://$trimmed"
+        Color.White
     }
-    val uri = runCatching { URI(candidate) }.getOrNull() ?: return null
-    val scheme = uri.scheme?.lowercase()
-    if (scheme != "http" && scheme != "https") return null
-    if (uri.host.isNullOrBlank()) return null
-    return candidate
+    // 可移动区间 = 容器减掉球本身，所以比例 1 时球正好贴边、不会被切掉一半。
+    val travelX = (areaWidth - size).coerceAtLeast(0.dp)
+    val travelY = (areaHeight - size).coerceAtLeast(0.dp)
+
+    fun moveBy(dxPx: Float, dyPx: Float) {
+        val dx = with(density) { dxPx.toDp() }
+        val dy = with(density) { dyPx.toDp() }
+        onMove(
+            if (travelX.value <= 0f) 0f else dx.value / travelX.value,
+            if (travelY.value <= 0f) 0f else dy.value / travelY.value,
+        )
+    }
+
+    val gesture = if (editing) {
+        // 调整态：按上就能拖，不需要再长按一次。
+        Modifier.pointerInput(travelX, travelY) {
+            detectDragGestures(
+                onDragEnd = onDragEnd,
+                onDragCancel = onDragEnd,
+            ) { change, drag ->
+                change.consume()
+                moveBy(drag.x, drag.y)
+            }
+        }
+    } else {
+        Modifier
+            .pointerInput(travelX, travelY) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { onEnterEdit() },
+                    onDrag = { change, drag ->
+                        change.consume()
+                        moveBy(drag.x, drag.y)
+                    },
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragEnd,
+                )
+            }
+            .clickable(onClick = onTap)
+    }
+
+    Box(
+        modifier = Modifier
+            .offset(x = travelX * fab.xFraction, y = travelY * fab.yFraction)
+            .size(size)
+            // 不要 elevation 投影：Android 用多边形（八边形）近似圆形阴影，
+            // 按钮一旦半透明，背后那块八边形就会透出来，看着像多了一个图标。
+            // 轮廓改用下面那圈随浓度回补的描边来交代。
+            .clip(CircleShape)
+            // 只让背景透明，图标保持不透明 —— 否则淡到 0.35 时图标先糊掉。
+            .background(container.copy(alpha = fab.alpha))
+            // 越淡越要有一圈描边：0.35 的白底圆几乎看不见，
+            // 描边随透明度回补，保证"这里有个按钮"始终成立。
+            .border(
+                width = 1.dp,
+                // 固定深色 + 低透明度：深色主题的 outline 是浅灰，叠在白网页上看不见；
+                // 上限 0.3 是为了不把"淡淡的按钮"变成"一个空心圈"。
+                color = Color(0xFF2B2340).copy(alpha = 0.06f + (1f - fab.alpha) * 0.22f),
+                shape = CircleShape,
+            )
+            .then(gesture)
+            // 调整态加一圈实心描边：一眼能看出"现在拖的是它"。
+            .then(
+                if (editing) {
+                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.FactCheck,
+            contentDescription = "检查一下",
+            tint = iconTint,
+            modifier = Modifier.size(size * 0.5f),
+        )
+    }
+}
+
+/** 平台切换弹窗：代替原来网页上方那条 chip，两个平台二选一。 */
+@Composable
+private fun PlatformPickerDialog(
+    currentUrl: String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+    dismissible: Boolean = true,
+    /** 首次进入时按返回：退出作业系统，回到进来之前那一页 */
+    onExit: () -> Unit = onDismiss,
+) {
+    val host = runCatching { Uri.parse(currentUrl).host }.getOrNull()
+    val onYuketang = WebLinkPolicy.isYuketangHost(host)
+    AlertDialog(
+        // 首次进入：返回手势退出页面；点外部不关（避免误触后停在空白页）
+        onDismissRequest = { if (dismissible) onDismiss() else onExit() },
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = dismissible,
+        ),
+        title = { Text("选择平台") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlatformOption(
+                    logoRes = R.drawable.logo_yuketang,
+                    circular = true,
+                    title = "长江雨课堂",
+                    selected = onYuketang,
+                    onClick = { onPick(YUKETANG_HOME) },
+                )
+                PlatformOption(
+                    logoRes = R.drawable.logo_chaoxing,
+                    circular = false,
+                    title = "学习通",
+                    selected = !onYuketang,
+                    onClick = { onPick(CHAOXING_HOME) },
+                )
+            }
+        },
+        confirmButton = {
+            if (dismissible) TextButton(onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun PlatformOption(
+    @DrawableRes logoRes: Int,
+    /** 雨课堂是圆形图标，学习通是圆角方形：按各自形状裁，四角底色自然被切掉 */
+    circular: Boolean,
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 平台原始图标，按自身形状裁切：
+        // 图片四角是白/灰底，抠图会顺着白色图形漏出去，裁形状最干净。
+        // 外层再放大一点，避免边缘残留 1px 底色。
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(if (circular) CircleShape else RoundedCornerShape(7.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(logoRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alpha = if (selected) 1f else 0.75f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .scale(1.08f),
+            )
+        }
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).padding(start = 12.dp),
+        )
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = "当前平台",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }

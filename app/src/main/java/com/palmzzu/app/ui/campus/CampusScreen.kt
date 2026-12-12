@@ -2,10 +2,8 @@ package com.palmzzu.app.ui.campus
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,36 +19,25 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.SettingsInputAntenna
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material3.Card
 import com.palmzzu.app.ui.components.GlassCard
-import com.palmzzu.app.ui.update.AppUpdateDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,16 +45,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
-import com.palmzzu.app.core.AppVersion
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.DescriptionText
 import com.palmzzu.app.ui.components.LocalShowDescriptions
@@ -75,9 +60,11 @@ import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import kotlinx.coroutines.launch
 
 /**
- * 「校园」= 分组入口页（空教室已按需求从「课表」移到这里）。
+ * 「更多」= 分组入口页。
  *
- * 只放用户功能入口；开发期的接口自检收在「登录状态」页里，且只在 debug 包显示。
+ * 只放**没有第二个入口**的功能：电费 / 校园卡 / 图书馆 / 空教室 / 学习记录都在别处
+ * 有常驻入口（首页卡片、流水 tab、右上角图标），这里不再重复摆一遍。
+ * 开发期的接口自检收在「登录状态」页里，且只在 debug 包显示。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,18 +73,25 @@ fun CampusScreen(
     onOpenDiagnostics: () -> Unit,
     /** 更多 → 网关认证：学校统一身份验证网关的状态与手动兜底 */
     onOpenGateway: () -> Unit = {},
-    onOpenElectricity: () -> Unit = {},
-    onOpenCard: () -> Unit = {},
-    onOpenRooms: () -> Unit = {},
-    onOpenLibrary: () -> Unit = {},
-    /** 「更多」里的固定入口：资讯雷达 / 学习记录。 */
+    /**
+     * 资讯雷达的唯一入口。
+     *
+     * 底栏已固定五格（首页 / 课表 / 作业系统 / 流水 / 更多），雷达不再是 tab，
+     * 这一条是它唯一能进去的地方 —— 删这里等于把功能藏没。
+     */
     onOpenNews: () -> Unit = {},
-    onOpenFocus: () -> Unit = {},
     onOpenClassReminder: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenWidgetSettings: () -> Unit = {},
+    /** 有没有比本机新的版本：判定与弹窗都在 AppNav 统一做，这里只负责显示 */
+    hasUpdate: Boolean = false,
+    latestVersion: String? = null,
+    /** 「启动时自动检测更新」当前开关值，用于副标题如实反映状态 */
+    autoCheckEnabled: Boolean = true,
+    /** 打开更新面板（手动入口：永远重新查一次，忽略「不再提醒」） */
+    onOpenUpdate: () -> Unit = {},
 ) {
     var loggedIn by remember { mutableStateOf(AppGraph.authRepository.isLoggedIn()) }
     // 从登录页返回时重新读一次：这一页没有自己的 ViewModel，否则会一直显示"登录 / 切换账号"
@@ -105,19 +99,16 @@ fun CampusScreen(
         loggedIn = AppGraph.authRepository.isLoggedIn()
     }
 
-    // ── 检测更新：状态存放在 AppGraph.updateCenter（开屏已静默查过一次）──
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
-    val currentVersion = remember { AppGraph.localVersionName() }
-    val remoteRelease by AppGraph.updateCenter.release.collectAsState(initial = null)
-    val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
-    val showDot = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
-    var showUpdateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("更多") }) },
+        containerColor = Color.Transparent,
+        topBar = { TopAppBar(
+                title = { Text("更多") },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            ) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -127,7 +118,7 @@ fun CampusScreen(
                 // 悬浮 dock 是覆盖层：垫出尾部余量，末尾条目能完整滚出胶囊
                 .padding(bottom = DOCK_CLEARANCE),
         ) {
-            GroupTitle("账号")
+            GroupTitle("账号与安全")
             EntryCard {
                 // 登录态直接写进副标题，一个入口两种状态 ——
                 // 之前"已登录 / 登录状态"两个条目登录后都指向同一个页，纯属重复。
@@ -157,8 +148,6 @@ fun CampusScreen(
 
             GroupTitle("学习空间")
             EntryCard {
-                Entry(Icons.Filled.MeetingRoom, "教室占用", "按楼查空教室", onOpenRooms)
-                Entry(Icons.Filled.EventSeat, "图书馆座位预约", "学校原版网页", onOpenLibrary)
                 Entry(
                     Icons.Filled.NotificationsActive,
                     "课程提醒",
@@ -176,91 +165,43 @@ fun CampusScreen(
                     "五个公开栏目 · 关注主题",
                     onOpenNews,
                 )
+            }
+
+            GroupTitle("外观与界面")
+            EntryCard {
+                // 配色、深浅色、显示描述、背景、小组件都收进这一页：
+                // 「更多」只留一个入口，避免同一类设置散在三处。
                 Entry(
-                    Icons.Filled.Timer,
-                    "学习记录",
-                    "学习时长与统计",
-                    onOpenFocus,
-                )
-            }
-
-            GroupTitle("生活服务")
-            EntryCard {
-                Entry(Icons.Filled.Bolt, "电费", "照明 + 空调用量", onOpenElectricity)
-                Entry(Icons.Filled.CreditCard, "校园卡", "余额与流水", onOpenCard)
-            }
-
-            GroupTitle("外观")
-            EntryCard {
-                Entry(Icons.Filled.Palette, "配色与深色模式", "配色与深浅色", onOpenAppearance)
-            }
-
-            GroupTitle("界面")
-            EntryCard {
-                ListItem(
-                    headlineContent = { Text("显示描述") },
-                    // 开关自己这行说明也受控：关掉后整行只留标题 + 开关，不占副标题高度
-                    supportingContent = if (prefs.showDescriptions) {
-                        { DescriptionText("开启时显示原理、例外与错误原因") }
-                    } else {
-                        null
-                    },
-                    trailingContent = {
-                        Switch(
-                            checked = prefs.showDescriptions,
-                            onCheckedChange = {
-                                scope.launch { AppGraph.uiPrefsStore.setShowDescriptions(it) }
-                            },
-                        )
-                    },
-                )
-            }
-
-            GroupTitle("小组件")
-            EntryCard {
-                Entry(
-                    Icons.Filled.SettingsInputAntenna,
-                    "小组件设置",
-                    "时间 / 地点 / 行样式 · 各桌面组件",
-                    onOpenWidgetSettings,
+                    Icons.Filled.Palette,
+                    "外观设置",
+                    "配色 / 深浅色 / 背景 / 小组件",
+                    onOpenAppearance,
                 )
             }
 
             GroupTitle("系统")
             EntryCard {
                 Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
-                // 有新 release 时副标题直接给出结论 + 图标红点；否则留一句"手动检查"的引导。
+                // 有新 release 时副标题直接给出结论 + 图标红点；否则如实说清「会不会自动查」。
                 Entry(
                     Icons.Filled.SystemUpdate,
                     "检测更新",
-                    if (showDot) {
-                        "发现新版本 v${remoteRelease?.version} · 点击查看"
-                    } else {
-                        "当前 v$currentVersion · 点这里手动检查"
+                    when {
+                        hasUpdate -> "发现新版本 v$latestVersion · 点击查看"
+                        !autoCheckEnabled -> "当前 v${AppGraph.localVersionName()} · 自动检测已关闭"
+                        else -> "当前 v${AppGraph.localVersionName()} · 点这里手动检查"
                     },
-                    { showUpdateDialog = true },
+                    onOpenUpdate,
                     // 版本号 / 有无新版是状态，不是描述
                     alwaysShowSubtitle = true,
-                    badge = showDot,
+                    badge = hasUpdate,
                 )
             }
 
             Spacer(Modifier.height(24.dp))
         }
     }
-
-    if (showUpdateDialog) {
-        AppUpdateDialog(
-            current = currentVersion,
-            onDismiss = { showUpdateDialog = false },
-            onMute = { version ->
-                scope.launch { AppGraph.updateCenter.setUpdateMutedVersion(version) }
-            },
-        )
-    }
 }
-
-/** 分段按钮的短标签：与底栏 tab 文案对齐（记录 / 资讯雷达），第三项是隐藏 */
 
 @Composable
 private fun GroupTitle(text: String) {

@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -57,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -115,8 +117,10 @@ fun TodayScreen(
     }
 
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text("首页") },
                 actions = {
                     // 学习记录从底栏挪到这里：底栏正中那一格让给了「作业系统」，
@@ -216,7 +220,9 @@ fun TodayScreen(
 
 /**
  * 首页模块自定义编辑器（issue #19）：每行一个模块——可见开关 + 上/下移按钮。
- * 时间轴固定可见（首页的核心），只能调序。
+ *
+ * 只有「今天的日程」带开关；时间轴与图书馆 / 空教室 / 电量锁死可见，只能调序
+ * （后三者的第二个入口已从「更多」删掉，藏起来就再也进不去了）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -232,7 +238,7 @@ private fun TodayModuleEditorSheet(
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
             Text(
-                "「今天的时间轴」是首页核心，始终显示；其余模块可隐藏、可调序。",
+                "「今天的时间轴」与图书馆 / 空教室 / 电量始终显示（只能调序）；「今天的日程」可隐藏。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),

@@ -94,7 +94,13 @@ class UiPrefsStore(context: Context) {
             widgetTwoDayStyle = p[KEY_WIDGET_TWO_DAY_STYLE]?.takeIf { it.isNotBlank() } ?: "auto",
             lightRoomLabel = p[KEY_LIGHT_ROOM_LABEL]?.takeIf { it.isNotBlank() },
             acRoomLabel = p[KEY_AC_ROOM_LABEL]?.takeIf { it.isNotBlank() },
+            homeworkPlatform = p[KEY_HOMEWORK_PLATFORM]?.takeIf { it.isNotBlank() } ?: "CHAOXING",
+            appBackgroundEnabled = p[KEY_APP_BG_ENABLED] ?: true,
+            appBackgroundTone = p[KEY_APP_BG_TONE]?.takeIf { it.isNotBlank() } ?: "LIGHT",
+            appBackgroundPath = p[KEY_APP_BG_PATH]?.takeIf { it.isNotBlank() },
+            appBackgroundVersion = p[KEY_APP_BG_VERSION] ?: 0,
             updateMutedVersion = p[KEY_UPDATE_MUTED]?.takeIf { it.isNotBlank() },
+            autoUpdateCheck = p[KEY_UPDATE_AUTO_CHECK] ?: true,
             updateLastCheckMs = p[KEY_UPDATE_LAST_CHECK] ?: 0L,
             todayModuleOrder = p[KEY_TODAY_MODULE_ORDER]?.split(',')?.filter { it.isNotBlank() } ?: emptyList(),
             todayModulesHidden = p[KEY_TODAY_MODULES_HIDDEN]?.split(',')?.filter { it.isNotBlank() }?.toSet()
@@ -116,6 +122,24 @@ class UiPrefsStore(context: Context) {
     /** 「不再提醒」该版本的红点；传 null 清掉全部屏蔽（给设置里未来可能的"重新开启提醒"用） */
     suspend fun setUpdateMutedVersion(v: String?) =
         store.edit { p -> p[KEY_UPDATE_MUTED] = v.orEmpty() }
+
+    suspend fun setAppBackgroundEnabled(v: Boolean) = store.edit { it[KEY_APP_BG_ENABLED] = v }
+
+    /** 内置背景明暗：AUTO / LIGHT / DARK */
+    suspend fun setAppBackgroundTone(tone: String) =
+        store.edit { it[KEY_APP_BG_TONE] = tone }
+
+    /** path 为 null = 回到内置背景；换图后自增版本号让缓存失效 */
+    suspend fun setAppBackground(path: String?) = store.edit {
+        it[KEY_APP_BG_PATH] = path.orEmpty()
+        it[KEY_APP_BG_VERSION] = (it[KEY_APP_BG_VERSION] ?: 0) + 1
+    }
+
+    /** 记住作业系统上次用的平台：默认作业页按平台存，重启后要回到同一个 */
+    suspend fun setHomeworkPlatform(name: String) = store.edit { it[KEY_HOMEWORK_PLATFORM] = name }
+
+    /** 启动时自动检测更新：关掉后不再开屏请求，但手动入口仍能查 */
+    suspend fun setAutoUpdateCheck(v: Boolean) = store.edit { it[KEY_UPDATE_AUTO_CHECK] = v }
 
     /** 记下「成功检查过更新」的时间；只由 UpdateCenter 在拿到远端结果后调用 */
     suspend fun setUpdateLastCheckMs(v: Long) = store.edit { it[KEY_UPDATE_LAST_CHECK] = v }
@@ -412,7 +436,16 @@ class UiPrefsStore(context: Context) {
         /** 旧的单槽位房间名（历史遗留）：已不再读写，留着只是没去动老用户的存储 */
         val KEY_LIGHT_ROOM_LABEL = stringPreferencesKey("light_room_label")
         val KEY_AC_ROOM_LABEL = stringPreferencesKey("ac_room_label")
+        val KEY_HOMEWORK_PLATFORM = stringPreferencesKey("homework_platform")
+        val KEY_APP_BG_ENABLED =
+            androidx.datastore.preferences.core.booleanPreferencesKey("app_bg_enabled")
+        val KEY_APP_BG_PATH = stringPreferencesKey("app_bg_path")
+        val KEY_APP_BG_TONE = stringPreferencesKey("app_bg_tone")
+        val KEY_APP_BG_VERSION =
+            androidx.datastore.preferences.core.intPreferencesKey("app_bg_version")
         val KEY_UPDATE_MUTED = stringPreferencesKey("update_muted_version")
+        val KEY_UPDATE_AUTO_CHECK =
+            androidx.datastore.preferences.core.booleanPreferencesKey("update_auto_check")
         /** 最近一次成功检查更新的毫秒时间戳；0 / 缺失 = 从没查过 */
         val KEY_UPDATE_LAST_CHECK = androidx.datastore.preferences.core.longPreferencesKey("update_last_check_ms")
         val KEY_TODAY_MODULE_ORDER = stringPreferencesKey("today_module_order")

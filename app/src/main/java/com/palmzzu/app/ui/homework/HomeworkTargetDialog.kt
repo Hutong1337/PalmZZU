@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.util.Log
+import com.palmzzu.app.domain.homework.HomeworkPlatform
+import com.palmzzu.app.domain.homework.HomeworkTarget
 
 /**
  * 设置「作业系统 → 学习通」的默认落点。
@@ -54,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun HomeworkTargetDialog(
+    platform: HomeworkPlatform,
     currentUrl: String?,
     onDismiss: () -> Unit,
     onSave: (name: String, url: String) -> Unit,
@@ -65,10 +70,17 @@ fun HomeworkTargetDialog(
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
+    // 课程名：默认取页面标题，允许用户改 —— 雨课堂的标题是班级全名
+    // （「2026秋-金融学…双学位土木工程…」），直接显示在页面顶部会很长。
+    var courseName by remember { mutableStateOf("") }
+    var nameEdited by remember { mutableStateOf(false) }
+    // 进过课程页就把它记下来：作业页标题只有「作业列表」，课程名只在课程页上。
+    var detectedCourse by remember { mutableStateOf<String?>(null) }
 
     // 学习通左侧栏切换不会触发外层 onPageFinished，状态要自己隔一会儿探一次，
     // 否则明明已经点进「作业」，底部还写着「还没到作业页」。
-    LaunchedEffect(webViewRef) {
+    LaunchedEffect(webViewRef, platform) {
+        if (platform != HomeworkPlatform.CHAOXING) return@LaunchedEffect
         val view = webViewRef ?: return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(2_500)
@@ -79,8 +91,27 @@ fun HomeworkTargetDialog(
         }
     }
 
-    // 已有配置就从目标页打开（方便改），否则从课程列表开始。
-    val startUrl = remember { currentUrl ?: COURSE_LIST_URL }
+    // 已有配置就从目标页打开（方便改），否则从各自的入口开始。
+    val startUrl = remember(platform) {
+        when (platform) {
+            // 学习通固定从课程列表开始：作业页拿不到课程名，必须经过课程页。
+            HomeworkPlatform.CHAOXING -> COURSE_LIST_URL
+            HomeworkPlatform.YUKETANG -> currentUrl ?: YUKETANG_HOME
+        }
+    }
+
+    // 课程名优先级：课程页读到的 > 非通用的页面标题 > 空（让用户填）。
+    // 用户手动改过就不再覆盖。
+    LaunchedEffect(pageTitle, detectedCourse, platform) {
+        if (nameEdited) return@LaunchedEffect
+        val fromCourse = detectedCourse?.takeUnless(HomeworkTarget::looksGeneric)
+        val fromTitle = pageTitle?.takeUnless(HomeworkTarget::looksGeneric)
+        val name = when (platform) {
+            HomeworkPlatform.CHAOXING -> fromCourse ?: fromTitle
+            HomeworkPlatform.YUKETANG -> fromTitle
+        }
+        courseName = name?.trim().orEmpty()
+    }
 
     fun looksLikeWorkPage(url: String?, title: String?): Boolean {
         val u = url.orEmpty().lowercase()
@@ -96,7 +127,14 @@ fun HomeworkTargetDialog(
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             TopAppBar(
-                title = { Text("默认作业页") },
+                title = {
+                    Text(
+                        when (platform) {
+                            HomeworkPlatform.CHAOXING -> "默认作业页 · 学习通"
+                            HomeworkPlatform.YUKETANG -> "默认作业页 · 雨课堂"
+                        },
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Filled.Close, contentDescription = "关闭")
@@ -105,19 +143,24 @@ fun HomeworkTargetDialog(
                 actions = {
                     TextButton(
                         onClick = {
+                            val name = courseName.trim().ifBlank { "默认作业页" }
+                            if (platform == HomeworkPlatform.YUKETANG) {
+                                // 雨课堂是整页路由：当前地址就是要打开的课程页。
+                                pageUrl?.let { onSave(name, it) }
+                                return@TextButton
+                            }
                             // 点左侧「作业」时外层 URL 不变（内容在 iframe 里），
                             // 所以保存这一刻必须**实时**再探一次，不能用页面加载时那次结果。
                             val fallback = iframeWorkUrl ?: pageUrl
-                            val title = pageTitle?.trim().orEmpty().ifBlank { "学习通作业" }
                             val view = webViewRef
                             if (view == null) {
-                                fallback?.let { onSave(title, it) }
+                                fallback?.let { onSave(name, it) }
                             } else {
                                 view.evaluateJavascript(JS_FIND_WORK_IFRAME) { raw ->
                                     val found = raw?.trim('"').orEmpty()
                                         .takeIf { it.startsWith("http") }
                                     val url = found ?: fallback
-                                    if (url != null) onSave(title, url)
+                                    if (url != null) onSave(name, url)
                                 }
                             }
                         },
@@ -158,6 +201,17 @@ fun HomeworkTargetDialog(
                                     progress = 100
                                     pageUrl = view?.url ?: url
                                     pageTitle = view?.title
+                                    val title = view?.title?.trim().orEmpty()
+                                    val page = (view?.url ?: url).orEmpty()
+                                    // 课程页的特征：URL 含 /mycourse/ 或 /course/，
+                                    // 且标题不是「作业列表」这种通用词。
+                                    val looksCourse = page.contains("/mycourse/") ||
+                                        page.contains("/course/") ||
+                                        page.contains("knowledge/cards")
+                                    if (looksCourse && !HomeworkTarget.looksGeneric(title)) {
+                                        detectedCourse = title
+                                        Log.i("HomeworkTarget", "course detected: $title @ $page")
+                                    }
                                     // 作业页往往在 iframe 里，外层 URL 认不出来，这里主动找一次。
                                     view?.evaluateJavascript(JS_FIND_WORK_IFRAME) { raw ->
                                         val found = raw?.trim('"').orEmpty()
@@ -188,9 +242,22 @@ fun HomeworkTargetDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "进入课程后点左侧「作业」，再按右上角保存。",
+                        when (platform) {
+                            HomeworkPlatform.CHAOXING -> "进入课程后点左侧「作业」，再按右上角保存。"
+                            HomeworkPlatform.YUKETANG -> "进入要默认打开的课程页，再按右上角保存。"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = courseName,
+                        onValueChange = {
+                            courseName = it
+                            nameEdited = true
+                        },
+                        singleLine = true,
+                        label = { Text("课程名称（显示在页面顶部）") },
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -219,6 +286,9 @@ fun HomeworkTargetDialog(
 }
 
 private const val COURSE_LIST_URL = "https://mooc1.chaoxing.com/visit/interaction"
+
+/** 长江雨课堂入口（课程列表就在 /web 上） */
+private const val YUKETANG_HOME = "https://changjiang.yuketang.cn/web"
 
 /** 找出页面里指向「作业」的 iframe 地址；没有就返回空串。 */
 private const val JS_FIND_WORK_IFRAME =

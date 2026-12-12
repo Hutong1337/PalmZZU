@@ -31,20 +31,28 @@ class TodayModulesTest {
     }
 
     @Test
-    fun `隐藏的模块不再渲染`() {
+    fun `只有日程可隐藏，固定模块忽略旧的隐藏记录`() {
+        // 1.1.13 及以前这三项是可隐藏的，老用户的隐藏集合里可能还留着它们。
+        // 它们的第二个入口（「更多」里的电费 / 图书馆 / 空教室）已经删掉，
+        // 所以解析时必须强制可见 —— 否则卡片消失、编辑器里又没有开关能救回来。
         val layout = TodayModules.resolved(
             emptyList(),
-            setOf(TodayModules.TODAY_MODULE_ELECTRICITY, TodayModules.TODAY_MODULE_LIBRARY),
+            setOf(
+                TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_LIBRARY,
+                TodayModules.TODAY_MODULE_ROOMS,
+            ),
         )
-        val ids = layout.map { it.first }
-        assertFalse(TodayModules.TODAY_MODULE_ELECTRICITY in ids.filter { id ->
-            layout.first { it.first == id }.second
-        })
-        assertFalse(TodayModules.TODAY_MODULE_LIBRARY in ids.filter { id ->
-            layout.first { it.first == id }.second
-        })
-        // 其余模块不受影响
+        assertTrue(layout.first { it.first == TodayModules.TODAY_MODULE_ELECTRICITY }.second)
+        assertTrue(layout.first { it.first == TodayModules.TODAY_MODULE_LIBRARY }.second)
         assertTrue(layout.first { it.first == TodayModules.TODAY_MODULE_ROOMS }.second)
+
+        // 「今天的日程」仍然可关
+        val hiddenSchedule = TodayModules.resolved(
+            emptyList(),
+            setOf(TodayModules.TODAY_MODULE_SCHEDULE),
+        )
+        assertFalse(hiddenSchedule.first { it.first == TodayModules.TODAY_MODULE_SCHEDULE }.second)
     }
 
     @Test

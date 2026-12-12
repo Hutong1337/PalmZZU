@@ -12,4 +12,19 @@ data class HomeworkTarget(
 ) {
     val isValid: Boolean
         get() = url.startsWith("http") && courseName.isNotBlank()
+
+    companion object {
+        /**
+         * 这些是页面标题，不是课程名：早期版本保存时抓的是 `document.title`，
+         * 学习通的作业页标题就是「作业列表」「作业」。当成课程名显示会张冠李戴。
+         */
+        private val GENERIC = setOf(
+            "作业列表", "作业", "学习通作业", "雨课堂课程", "默认作业页", "长江雨课堂", "学习通",
+        )
+
+        fun looksGeneric(name: String?): Boolean {
+            val value = name?.trim().orEmpty()
+            return value.isEmpty() || value in GENERIC
+        }
+    }
 }

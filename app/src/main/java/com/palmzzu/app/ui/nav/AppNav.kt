@@ -53,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -93,6 +94,9 @@ import com.palmzzu.app.ui.liushui.LiuShuiScreen
 import com.palmzzu.app.ui.settings.AiProviderScreen
 import com.palmzzu.app.ui.settings.ClassReminderSettingsScreen
 import com.palmzzu.app.ui.settings.WidgetSettingsScreen
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.palmzzu.app.ui.theme.rememberAppBackground
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
 import com.palmzzu.app.ui.components.LocalShowDescriptions
 import com.palmzzu.app.ui.campus.CampusScreen
@@ -115,8 +119,17 @@ import com.palmzzu.app.ui.settings.AppearanceScreen
 import com.palmzzu.app.ui.schedule.WallpaperLayers
 import com.palmzzu.app.ui.schedule.rememberScheduleBackground
 import com.palmzzu.app.ui.today.TodayScreen
+import com.palmzzu.app.ui.update.AppUpdateDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+/** 共用统一背景的四个页面（课表不在此列，它有独立壁纸） */
+private val APP_BACKGROUND_ROUTES = setOf(
+    AppRoutes.TODAY,
+    AppRoutes.LIUSHUI,
+    "homework_upload",
+    AppRoutes.CAMPUS,
+)
 
 enum class Destination(
     val route: String,
@@ -194,6 +207,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // 「进入作业系统」只在**点底栏那一格**时计数。
+    //
+    // 之前用"当前路由变了就 +1"判断，从检查页返回也会触发，结果退回来又弹一次
+    // 选择平台。点底栏是唯一明确的"从别的页面进入"动作，不会误判。
+    var homeworkEntryTick by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     // 底栏第三格三态：记录（默认，和 0.36.x 一致）/ 资讯雷达 / 隐藏。
@@ -226,6 +245,10 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
      * 表现出来就是"从组件进来以后点今天没反应"（真机复现：课表页点今天仍在课表页，
      * 从专注页点今天又被弹回课表页）。对照组：正常从今天页点课表再点回来，一切正常。
      */
+    // 进入作业系统前停在哪个 tab：在选择平台界面按返回时回到那里，
+    // 而不是 popBackStack（tab 之间没有栈，会把 App 直接退掉）。
+    var previousTabRoute by remember { mutableStateOf(AppRoutes.TODAY) }
+
     fun switchTab(route: String) {
         // 从雷达详情切走再回来，应该回到列表，而不是残留上一篇的详情。
         newsDetailArticle = null
@@ -263,6 +286,23 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         path = prefs.backgroundPath.takeIf { wallpaperActive },
         version = prefs.backgroundVersion,
     )
+    // 四个主页面共用一张背景（首页 / 流水 / 作业系统 / 更多）；
+    // 课表仍走上面的 wallpaperActive，两套互不影响。
+    val appBgActive = currentRoute in APP_BACKGROUND_ROUTES && prefs.appBackgroundEnabled
+    val appBackground = if (appBgActive) {
+        rememberAppBackground(
+            path = prefs.appBackgroundPath,
+            version = prefs.appBackgroundVersion,
+            dark = when (prefs.appBackgroundTone) {
+                "LIGHT" -> false
+                "DARK" -> true
+                else -> rememberEffectiveDark(prefs.darkMode)
+            },
+        )
+    } else {
+        null
+    }
+
     val transparentBar = wallpaperActive && wallpaper != null && prefs.wallpaperNavBar
     // dock 胶囊的透明度：壁纸模式尊重"透明导航栏"偏好（更透），其余页面 0.5 ——
     // 半透明 + 细描边 + 无阴影，是所有页面同一套配方：胶囊融进页面底色，
@@ -291,6 +331,33 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val mutedVersion by AppGraph.updateCenter.mutedVersion.collectAsState(initial = null)
     val hasUpdate = AppVersion.shouldShowDot(currentVersion, remoteRelease?.version, mutedVersion)
 
+    // ── 更新弹窗：自动提示与「更多 → 检测更新」共用同一个实例 ──
+    //
+    // 为什么放在 AppNav 而不是更多页：自动提示要在任意页面弹，
+    // 而且两处各自持有一个 AlertDialog 时，"刚自动弹过、用户又点进手动入口"
+    // 会同时叠出两个一样的弹窗。
+    val scope = rememberCoroutineScope()
+    val autoCheck by AppGraph.updateCenter.autoCheckEnabled.collectAsState(initial = true)
+    var updateDialogVisible by remember { mutableStateOf(false) }
+    // 手动进来的弹窗才显示「启动时自动检测」开关；自动提示保持干净
+    var updateDialogFromEntry by remember { mutableStateOf(false) }
+
+    LaunchedEffect(remoteRelease, mutedVersion, autoCheck) {
+        val should = AppVersion.shouldAutoPrompt(
+            current = currentVersion,
+            latest = remoteRelease?.version,
+            muted = mutedVersion,
+            autoCheckEnabled = autoCheck,
+            // 进程级标记：转屏/切深色重建 Activity 也不会再弹一次
+            alreadyPrompted = AppGraph.updateCenter.autoPromptedThisRun(),
+        )
+        if (should) {
+            AppGraph.updateCenter.markAutoPrompted()
+            updateDialogFromEntry = false
+            updateDialogVisible = true
+        }
+    }
+
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。
     CompositionLocalProvider(LocalShowDescriptions provides prefs.showDescriptions) {
@@ -300,11 +367,27 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
             // 悬浮胶囊四周露出的 window 底色默认纯白，和动态取色后的页面 surface
             // （带主题色调）对不上——尤其 dock 脚下那条，看着像"另一块白色"。
             // 浅色壁纸模式下这层被壁纸盖住，无感；普通页面统一成主题 surface。
-            .background(MaterialTheme.colorScheme.surface),
+            .background(if (appBgActive) Color.Transparent else MaterialTheme.colorScheme.surface),
     ) {
         // ①～③ 壁纸图层：铺满整屏，包括顶部栏和底部导航栏的下面
         if (wallpaperActive && wallpaper != null) {
             WallpaperLayers(image = wallpaper, prefs = prefs)
+        }
+        if (appBgActive && appBackground != null) {
+            // 等比铺满并裁切：不同分辨率的内置图/用户图都不会被拉伸
+            Image(
+                bitmap = appBackground,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            // 薄蒙版：卡片本身不透明，这层只影响"直接压在背景上的文字"——
+            // 分组标题、页面标题、页脚。不铺这一层，浅色花纹上的字会读不清。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.42f)),
+            )
         }
 
         // ④ 页面内容。外壳透明；**不再挂 Scaffold.bottomBar** —— 那会把内容区
@@ -361,17 +444,24 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
                         onOpenDiagnostics = { navController.navigate(ROUTE_DIAGNOSTICS) },
                         onOpenGateway = { navController.navigate(ROUTE_GATEWAY) },
-                        onOpenElectricity = { navController.navigate(ROUTE_ELECTRICITY) },
-                        onOpenCard = { navController.navigate(ROUTE_CARD) },
-                        onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
-                        onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
+                        // 电费 / 校园卡 / 图书馆 / 空教室 / 学习记录不再从「更多」进：
+                        // 它们各自有常驻入口，路由本身保留（首页卡片、流水卡、桌面组件仍在用）。
                         onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
-                        onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
+                        hasUpdate = hasUpdate,
+                        latestVersion = remoteRelease?.version,
+                        autoCheckEnabled = autoCheck,
+                        onOpenUpdate = {
+                            updateDialogFromEntry = true
+                            updateDialogVisible = true
+                            // 手动入口永远重新查一次：被「不再提醒」过、或自动检测已关，
+                            // 用户点进来就应该拿到 GitHub 上的真实最新版本。
+                            AppGraph.updateCenter.checkExplicit()
+                        },
                     )
                 }
                 composable(ROUTE_GATEWAY) {
@@ -381,7 +471,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     )
                 }
                 composable(ROUTE_APPEARANCE) {
-                    AppearanceScreen(onBack = { navController.popBackStack() })
+                    AppearanceScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
+                        onOpenScheduleSettings = { navController.navigate(ROUTE_DISPLAY) },
+                    )
                 }
                 composable(ROUTE_WIDGET_SETTINGS) {
                     WidgetSettingsScreen(onBack = { navController.popBackStack() })
@@ -469,12 +563,19 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_HOMEWORK) {
                     HomeworkScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenCheck = { navController.navigate(ROUTE_HOMEWORK_CHECK) },
+                        onBack = {
+                            // 回到进入作业系统之前的那个页面；不要在 tab 上 popBackStack
+                            if (previousTabRoute != Destination.HOMEWORK.route) {
+                                switchTab(previousTabRoute)
+                            } else {
+                                navController.popBackStack()
+                            }
+                        },
+                        entryToken = homeworkEntryTick,
                     )
                 }
                 composable(ROUTE_HOMEWORK_CHECK) {
-                    HomeworkCheckScreen(onBack = { navController.popBackStack() })
+
                 }
                 // 底栏 tab（第三格选「资讯雷达」时）
                 composable(Destination.NEWS.route) {
@@ -569,7 +670,14 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight()
-                                            .clickable { switchTab(destination.route) },
+                                            .clickable {
+                                                if (destination.route == Destination.HOMEWORK.route) {
+                                                    homeworkEntryTick++
+                                                    // 记住"从哪来"，供选择平台界面的返回手势使用
+                                                    currentRoute?.let { previousTabRoute = it }
+                                                }
+                                                switchTab(destination.route)
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Box(
@@ -621,6 +729,17 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
             }
         }
+    }
+
+    if (updateDialogVisible) {
+        AppUpdateDialog(
+            current = currentVersion,
+            onDismiss = { updateDialogVisible = false },
+            onMute = { version ->
+                scope.launch { AppGraph.updateCenter.setUpdateMutedVersion(version) }
+            },
+            showAutoCheckToggle = updateDialogFromEntry,
+        )
     }
     } // CompositionLocalProvider
 }

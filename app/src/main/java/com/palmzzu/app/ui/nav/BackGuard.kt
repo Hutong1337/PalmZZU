@@ -14,7 +14,12 @@ import android.os.SystemClock
  * 而人手一次侧滑很少超过 0.9 秒。
  */
 object BackGuard {
-    private const val WINDOW_MS = 900L
+    /**
+     * 1600ms：实测慢速侧滑从「检查页 pop」到「下层页面收到返回」可以超过 1 秒，
+     * 900ms 会漏放过去，于是雨课堂会再退一层（退到课程列表）。宁可多挡一会儿：
+     * 1.6 秒内连续两次返回本来也不是正常操作。
+     */
+    private const val WINDOW_MS = 1_600L
     private var lastAllowedAt = 0L
 
     fun allow(): Boolean {

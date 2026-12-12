@@ -201,8 +201,40 @@ data class UiPrefs(
      */
     val lightRoomLabel: String? = null,
     val acRoomLabel: String? = null,
+    /**
+     * 四个主页面（首页 / 流水 / 作业系统 / 更多）是否显示背景。
+     *
+     * 背景是**统一**的：只在这里开/关，不给单页单独设置 —— 四个页面共用一张图，
+     * 才是"一套皮肤"。课表独立（见 [backgroundPath]）。
+     */
+    val appBackgroundEnabled: Boolean = true,
+    /**
+     * 内置背景用浅色版还是深色版：`"AUTO"`（跟随深浅色）/ `"LIGHT"` / `"DARK"`。
+     *
+     * 深色模式的人也可能更喜欢浅色那张壁纸（反过来也一样），所以给手动开关，
+     * 不强制跟主题。**默认浅色版**：两套主题都用同一张，视觉上更统一。
+     */
+    val appBackgroundTone: String = "LIGHT",
+    /** 自定义背景图路径；null = 用内置织纹壁纸（按深浅色与横竖屏自动选） */
+    val appBackgroundPath: String? = null,
+    /** 换图后自增，让内存里的解码缓存失效 */
+    val appBackgroundVersion: Int = 0,
+    /**
+     * 作业系统上次使用的平台（[com.palmzzu.app.domain.homework.HomeworkPlatform.name]）。
+     *
+     * 必须记住：默认作业页是**按平台**存的，重启后若回到学习通，
+     * 雨课堂的默认页就永远不会被触发。
+     */
+    val homeworkPlatform: String = "CHAOXING",
     /** 检测更新里被用户「不再提醒」的版本号（如 "0.33.0"）；null = 没屏蔽过任何版本 */
     val updateMutedVersion: String? = null,
+    /**
+     * 启动时是否自动检测更新（默认开）。
+     *
+     * 关掉只影响「开屏自动查 + 自动弹提示」；「更多 → 检测更新」里的手动检查不受影响 ——
+     * 否则关了开关的人就再也拿不到新版本了。
+     */
+    val autoUpdateCheck: Boolean = true,
     /**
      * 上一次**成功**检查更新（拿到远端结果）的时间戳（毫秒，0 = 从未查过）。
      *

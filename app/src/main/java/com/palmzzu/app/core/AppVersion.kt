@@ -59,4 +59,24 @@ object AppVersion {
         latest != null &&
             compare(latest, current) > 0 &&
             (muted == null || compare(latest, muted) != 0)
+
+    /**
+     * 启动时要不要**自动弹**更新提示。
+     *
+     * 四个条件缺一不可：
+     *  ① 用户没关「启动时自动检测更新」；
+     *  ② 本次运行还没弹过（转屏、返回重进、从后台回来都不该再弹一次）；
+     *  ③ 远端确实有比本机新的版本；
+     *  ④ 这个版本没被「不再提醒」——
+     *     屏蔽只认具体版本号：用户忽略 1.1.13 后，1.1.14 发布会重新提示。
+     *
+     * 手动入口不用这个判定：那里是用户主动点进来的，必须永远能看、能下。
+     */
+    fun shouldAutoPrompt(
+        current: String?,
+        latest: String?,
+        muted: String?,
+        autoCheckEnabled: Boolean,
+        alreadyPrompted: Boolean,
+    ): Boolean = autoCheckEnabled && !alreadyPrompted && shouldShowDot(current, latest, muted)
 }

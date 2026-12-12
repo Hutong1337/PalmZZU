@@ -27,8 +27,11 @@ import androidx.compose.ui.unit.dp
 /**
  * 首页模块的定义与解析（issue #19：模块可隐藏、可调序）。
  *
- * 时间轴（[TODAY_MODULE_TIMELINE]）是首页的核心，**不可隐藏**但可以调序；
- * 其余模块都能隐藏——有同学根本用不到图书馆、空教室或宿舍电量。
+ * 时间轴（[TODAY_MODULE_TIMELINE]）是首页的核心，**不可隐藏**但可以调序。
+ *
+ * 图书馆 / 空教室 / 宿舍电量同样固定显示：这几项原先在「更多」里还有一份入口，
+ * 那份已经删掉（2026-12-12 精简「更多」），再允许隐藏就等于让用户把功能彻底藏没。
+ * 只有「今天的日程」可隐藏 —— 它本来就是空的时候自动不显示的一张卡。
  *
  * 「校园卡消费」不再是首页模块：入口已迁到「流水」分区（余额/今日消费/明细都在那边）。
  */
@@ -58,13 +61,13 @@ object TodayModules {
         TODAY_MODULE_ELECTRICITY to "宿舍电量",
     )
 
-    /** 可隐藏的模块（时间轴除外） */
-    val HIDEABLE = setOf(
-        TODAY_MODULE_SCHEDULE,
-        TODAY_MODULE_LIBRARY,
-        TODAY_MODULE_ROOMS,
-        TODAY_MODULE_ELECTRICITY,
-    )
+    /**
+     * 可隐藏的模块 —— 只剩「今天的日程」。
+     *
+     * 其余三项（图书馆 / 空教室 / 电量）锁死可见：它们的第二个入口（「更多」）已移除，
+     * 这里再放开隐藏，用户一勾就把功能从 App 里抹掉了。
+     */
+    val HIDEABLE = setOf(TODAY_MODULE_SCHEDULE)
 
     /**
      * 把用户的自定义（顺序 CSV + 隐藏集合）解析成实际渲染顺序。
@@ -79,8 +82,10 @@ object TodayModules {
         // 时间轴钉在最前：调序时它必须排第一（编辑器里不给它下移按钮）
         ordered.remove(TODAY_MODULE_TIMELINE)
         ordered.add(0, TODAY_MODULE_TIMELINE)
-        // 时间轴不可隐藏：哪怕隐藏集合里混进了它，也强制可见
-        return ordered.map { id -> id to (id == TODAY_MODULE_TIMELINE || id !in hidden) }
+        // 不可隐藏的模块一律强制可见。老用户的隐藏集合里可能还留着 library / rooms /
+        // electricity（它们以前能关），只判 `id !in hidden` 会让卡片直接消失、而编辑器里
+        // 又没有开关能救回来 —— 所以这里以 HIDEABLE 为准。
+        return ordered.map { id -> id to (id !in HIDEABLE || id !in hidden) }
     }
 }
 

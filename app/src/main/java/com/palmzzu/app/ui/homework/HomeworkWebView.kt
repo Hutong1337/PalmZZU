@@ -27,6 +27,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -34,7 +35,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.palmzzu.app.core.net.HttpClients
 import com.palmzzu.app.domain.homework.FileChooserRequest
+import com.palmzzu.app.domain.homework.HomeworkPlatform
 import com.palmzzu.app.domain.homework.HomeworkTarget
+import com.palmzzu.app.domain.homework.HomeworkTargets
 import com.palmzzu.app.domain.homework.QrCandidate
 import com.palmzzu.app.domain.homework.WebLinkPolicy
 import com.palmzzu.app.domain.homework.WebLinkTarget
@@ -51,6 +54,24 @@ import kotlin.coroutines.resume
 
 private const val TAG = "HomeworkWeb"
 
+/** 雨课堂默认页最多尝试跳几次（登录浮层会让第一次跳转停在原地）。 */
+private const val YUKETANG_JUMP_ATTEMPTS = 2
+
+/**
+ * 雨课堂「首页」：登录浮层就挂在这几个地址上，只有从这里才值得往课程页跳。
+ *
+ * 注意 `/web` 会被 SPA 重定向到移动版 `/m/v2`（真机实测），
+ * 只认 `/web` 的话自动跳转永远不触发。
+ */
+private fun isYuketangHome(url: String?): Boolean {
+    val host = runCatching { Uri.parse(url.orEmpty()).host }.getOrNull() ?: return false
+    if (!WebLinkPolicy.isYuketangHost(host)) return false
+    val path = runCatching { Uri.parse(url).path }.getOrNull().orEmpty().trimEnd('/')
+    return path.isEmpty() || path in YUKETANG_HOME_PATHS
+}
+
+private val YUKETANG_HOME_PATHS = setOf("/web", "/m/v2", "/v2/web")
+
 /**
  * 学习通登录页的脚本健康检查。
  *
@@ -59,6 +80,48 @@ private const val TAG = "HomeworkWeb"
  * 那个域一旦被网络拦掉，按钮就只剩 CSS 的按压反馈 —— 实测真机就是这样。
  * 查不到时明确告诉用户，而不是让人反复点。
  */
+/**
+ * 从页面里读课程名（「当前课程」灰字、默认作业页的默认名都要用）。
+ *
+ * 学习通的作业页标题是「作业列表」，课程名只在侧边栏/面包屑里；
+ * 雨课堂的标题是班级全名。这里按"最像课程名"的顺序取，取不到返回空串。
+ */
+/**
+ * 记住"用户点的是哪门课"。
+ *
+ * 雨课堂的课程页只显示班级名（2026秋-金融学…），课程名（线性代数B）只出现在
+ * 列表卡片上；点卡片时把它记进 window.__pzCourse，下一页就能读到。
+ * 学习通的课程卡片同理，作为课程名的第一来源。
+ */
+internal const val JS_TRACK_COURSE_CLICK =
+    "(function(){try{" +
+        "if(window.__pzHook)return 'ok';window.__pzHook=true;" +
+        "document.addEventListener('click',function(e){" +
+        "try{var n=e.target;" +
+        "for(var i=0;i<8&&n;i++,n=n.parentElement){" +
+        "var cls=(n.className&&n.className.toString?n.className.toString():'');" +
+        "var t=(n.innerText||'').split('\\n')[0].trim();" +
+        "if(t.length<2||t.length>24)continue;" +
+        "if(/^(课程|全部课程|我听的课|我教的课|搜索课程|消息|我|作业|考试|资料)$/.test(t))continue;" +
+        "if(/title|name|course/i.test(cls)||i>=1){window.__pzCourse=t;return;}" +
+        "}}" +
+        "catch(_){}} ,true);return 'ok';" +
+        "}catch(e){return '';}})()"
+
+/** 读取上面记下的课程名；没记到返回空串 */
+internal const val JS_READ_COURSE_CLICK =
+    "(function(){try{return (window.__pzCourse||'').toString();}catch(e){return '';}})()"
+
+internal const val JS_COURSE_NAME =
+    "(function(){try{" +
+        "function t(e){return (e&&e.innerText?e.innerText:'').trim().replace(/\\s+/g,' ');}" +
+        "var sels=['.courseName','#courseName','.course-name','.course_title','.courseTitle'," +
+        "'.left .name','.nav .name','.breadcrumb a','.crumbs a','h1'];var out=[];" +
+        "for(var i=0;i<sels.length;i++){var e=document.querySelector(sels[i]);" +
+        "var v=t(e);if(v&&v.length<=30)out.push(v);}" +
+        "out.push(document.title||'');return out.join('|');" +
+        "}catch(e){return '';}})()"
+
 internal const val JS_LOGIN_HEALTH =
     "(function(){try{" +
         "if(!document.querySelector('#phone')&&!document.querySelector('.lg-container'))return 'skip';" +
@@ -226,8 +289,14 @@ internal fun rememberHomeworkWebView(
     onPageError: (String?) -> Unit,
     onFileChooser: (FileChooserRequest, ValueCallback<Array<Uri>>) -> Unit,
     onMessage: (String) -> Unit,
-    /** 学习通入口的默认落点；为空表示不跳转。 */
-    defaultTarget: HomeworkTarget? = null,
+    /** 页面地址变化（供「当前课程」灰字判断），只在主框架跳转完成时回调。 */
+    onPageUrl: (String?) -> Unit = {},
+    /** 页面标题变化：设定默认作业页时用它做默认课程名。 */
+    onPageTitle: (String?) -> Unit = {},
+    /** 用户在列表里点过的那门课的名字（雨课堂的课程页本身只有班级名）。 */
+    onCourseHint: (String?) -> Unit = {},
+    /** 两个平台的默认落点；对应平台为空表示不跳转。 */
+    defaultTargets: HomeworkTargets = HomeworkTargets(),
 ): WebView {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -242,9 +311,18 @@ internal fun rememberHomeworkWebView(
     val jsErrors = remember { mutableListOf<String>() }
     // 「jQuery 没下完整」只自动重载一次，避免网络真断时无限刷新。
     val scriptRetried = remember { mutableStateOf(false) }
-    val targetState = rememberUpdatedState(defaultTarget)
+    val targetsState = rememberUpdatedState(defaultTargets)
+    val pageUrlState = rememberUpdatedState(onPageUrl)
+    val pageTitleState = rememberUpdatedState(onPageTitle)
+    val courseHintState = rememberUpdatedState(onCourseHint)
     val targetApplied = remember { mutableStateOf(false) }
-    LaunchedEffect(defaultTarget?.url) { targetApplied.value = false }
+    // 雨课堂的登录是在同一个 URL 上盖一层浮层，跳过去失败会原地不动；
+    // 允许重试，但限次数，避免"加载目标页 → 弹登录 → 回首页"死循环。
+    val targetAttempts = remember { mutableIntStateOf(0) }
+    LaunchedEffect(defaultTargets) {
+        targetApplied.value = false
+        targetAttempts.intValue = 0
+    }
     // 雨课堂：量一次页面宽度 → setInitialScale → 重新加载，只做一次。
     val fitScale = remember { mutableStateOf(0) }
     val lastHost = remember { mutableStateOf<String?>(null) }
@@ -375,10 +453,43 @@ internal fun rememberHomeworkWebView(
                     CookieManager.getInstance().flush()
 
                     val target = view ?: return
+                    pageUrlState.value(url)
+                    pageTitleState.value(target.title)
+                    // 钩住"点卡片"这件事：课程名在列表卡片上，点进课程页后就没了
+                    runCatching { target.evaluateJavascript(JS_TRACK_COURSE_CLICK) { } }
+                    runCatching {
+                        target.evaluateJavascript(JS_READ_COURSE_CLICK) { raw ->
+                            val hint = raw?.trim('"')?.trim().orEmpty()
+                            if (hint.isNotEmpty()) courseHintState.value(hint)
+                        }
+                    }
 
-                    // 学习通入口的默认落点：登录页不跳，登录完成后的页面才跳，只跳一次。
-                    // 目标失效（又被踢回登录页）就回退到学习通首页并说明原因。
-                    targetState.value?.let { configured ->
+                    // 默认落点：学习通与雨课堂逻辑不同 ——
+                    //  · 学习通有独立的 passport 登录页，登录完成后才跳；
+                    //  · 雨课堂在 /web 里就地弹登录浮层，只从首页往课程页跳。
+                    val hostForTarget = runCatching { Uri.parse(url).host }.getOrNull()
+                    val platform = HomeworkPlatform.ofHost(hostForTarget)
+                    val targets = targetsState.value
+
+                    if (platform == HomeworkPlatform.YUKETANG) {
+                        val configured = targets.yuketang
+                        if (configured != null) {
+                            val currentBase = url.orEmpty().substringBefore('?').trimEnd('/')
+                            val targetBase = configured.url.substringBefore('?').trimEnd('/')
+                            if (currentBase == targetBase) {
+                                targetApplied.value = true
+                            } else if (isYuketangHome(url) && !targetApplied.value &&
+                                targetAttempts.intValue < YUKETANG_JUMP_ATTEMPTS
+                            ) {
+                                targetApplied.value = true
+                                targetAttempts.intValue += 1
+                                target.postDelayed({ target.loadUrl(configured.url) }, 200L)
+                                return
+                            }
+                        }
+                    }
+
+                    targets.chaoxing?.let { configured ->
                         val pageHost = runCatching { Uri.parse(url).host }.getOrNull()
                         if (WebLinkPolicy.isChaoxingHost(pageHost)) {
                             val onLoginPage = url.orEmpty().contains("passport", ignoreCase = true)
@@ -427,8 +538,10 @@ internal fun rememberHomeworkWebView(
                                         val screenDp = if (density > 0f) target.width / density else 0f
                                         Log.i(TAG, "fit measure pageW=$pageWidth screenDp=$screenDp")
                                         if (pageWidth > screenDp + 4f && screenDp > 0f) {
+                                            // 下限 50%：测得偏大时（页面还没稳定）会算出 30% 那种
+                                            // "整页缩成一小块"的结果，宁可稍宽也不让人看不清。
                                             val percent =
-                                                (screenDp * 100f / pageWidth).toInt().coerceIn(30, 100)
+                                                (screenDp * 100f / pageWidth).toInt().coerceIn(50, 100)
                                             fitScale.value = percent
                                             Log.i(TAG, "fit apply percent=$percent")
                                             target.setInitialScale(percent)

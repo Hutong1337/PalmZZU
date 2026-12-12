@@ -1,5 +1,11 @@
 package com.palmzzu.app.ui.settings
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +26,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -36,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,13 +65,16 @@ import com.palmzzu.app.domain.DarkContrast
 import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.ThemePreset
 import com.palmzzu.app.domain.UiPrefs
+import com.palmzzu.app.ui.theme.AppBackground
 import com.palmzzu.app.ui.theme.MaterialYouScheme
 import com.palmzzu.app.ui.theme.rememberAppColorScheme
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 
@@ -111,6 +128,24 @@ class AppearanceViewModel : ViewModel() {
     fun setDarkTinted(v: Boolean) {
         viewModelScope.launch { store.setDarkTinted(v) }
     }
+
+    fun setShowDescriptions(v: Boolean) {
+        viewModelScope.launch { store.setShowDescriptions(v) }
+    }
+
+    fun setAppBackgroundEnabled(v: Boolean) {
+        viewModelScope.launch { store.setAppBackgroundEnabled(v) }
+    }
+
+    /** path 为 null = 回到内置织纹壁纸 */
+    fun setAppBackgroundPath(path: String?) {
+        viewModelScope.launch { store.setAppBackground(path) }
+    }
+
+    /** 内置背景明暗：LIGHT / DARK（AUTO = 跟随深浅色） */
+    fun setAppBackgroundTone(tone: String) {
+        viewModelScope.launch { store.setAppBackgroundTone(tone) }
+    }
 }
 
 /**
@@ -123,14 +158,38 @@ class AppearanceViewModel : ViewModel() {
 @Composable
 fun AppearanceScreen(
     onBack: () -> Unit,
+    onOpenWidgetSettings: () -> Unit = {},
+    onOpenScheduleSettings: () -> Unit = {},
     vm: AppearanceViewModel = viewModel(),
 ) {
     val prefs by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // 选一张图 → 复制进私有目录（不记相册 URI，否则原图删了背景就变白板）
+    val pickImage = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val bitmap = withContext(Dispatchers.IO) { decodePickedImage(context, uri) }
+            if (bitmap == null) {
+                Toast.makeText(context, "这张图读不出来，换一张试试", Toast.LENGTH_SHORT).show()
+            } else {
+                val ok = withContext(Dispatchers.IO) { AppBackground.save(context, bitmap) }
+                if (ok) {
+                    vm.setAppBackgroundPath(AppBackground.file(context).absolutePath)
+                } else {
+                    Toast.makeText(context, "保存失败，检查存储空间", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("配色与深色模式") },
+                title = { Text("外观设置") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -211,6 +270,135 @@ fun AppearanceScreen(
                             darkContrast = prefs.darkContrast,
                             darkTinted = prefs.darkTinted,
                             onClick = { vm.setPreset(preset) },
+                        )
+                    }
+                }
+            }
+
+            Text("显示", style = MaterialTheme.typography.titleSmall)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("显示描述", style = MaterialTheme.typography.bodyLarge)
+                            DescriptionText("开启时显示原理、例外与错误原因")
+                        }
+                        Switch(
+                            checked = prefs.showDescriptions,
+                            onCheckedChange = { vm.setShowDescriptions(it) },
+                        )
+                    }
+                    EntryRow(
+                        icon = Icons.Filled.Widgets,
+                        title = "小组件设置",
+                        subtitle = "时间 / 地点 / 行样式 · 各桌面组件",
+                        onClick = onOpenWidgetSettings,
+                    )
+                }
+            }
+
+            Text("背景", style = MaterialTheme.typography.titleSmall)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("页面背景", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "首页 / 流水 / 作业系统 / 更多 共用这一张",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.appBackgroundEnabled,
+                            onCheckedChange = { vm.setAppBackgroundEnabled(it) },
+                        )
+                    }
+
+                    if (prefs.appBackgroundEnabled) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { pickImage.launch("image/*") }) {
+                                Text("选择图片")
+                            }
+                            if (prefs.appBackgroundPath != null) {
+                                TextButton(onClick = {
+                                    AppBackground.clear(context)
+                                    vm.setAppBackgroundPath(null)
+                                }) { Text("恢复默认") }
+                            }
+                        }
+                        // 内置壁纸有浅色/深色两版：不强制跟主题，深色模式下也能用浅色那张
+                        if (prefs.appBackgroundPath == null) {
+                            val themeDark = rememberEffectiveDark(prefs.darkMode)
+                            val toneDark = when (prefs.appBackgroundTone) {
+                                "LIGHT" -> false
+                                "DARK" -> true
+                                else -> themeDark
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 4.dp),
+                            ) {
+                                FilterChip(
+                                    selected = !toneDark,
+                                    onClick = { vm.setAppBackgroundTone("LIGHT") },
+                                    label = { Text("浅色版") },
+                                )
+                                FilterChip(
+                                    selected = toneDark,
+                                    onClick = { vm.setAppBackgroundTone("DARK") },
+                                    label = { Text("深色版") },
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (prefs.appBackgroundPath != null) {
+                                "当前：自定义图片"
+                            } else {
+                                "当前：内置织纹壁纸"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 12.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                    // 课表背景是独立的一套（自己的图、透明度、模糊），入口并在这里
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenScheduleSettings)
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Wallpaper,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text("课表背景", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (prefs.backgroundPath != null) "独立设置 · 已启用" else "独立设置 · 未启用",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            Icons.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -306,3 +494,52 @@ private fun rememberPresetSwatches(
     )
     return listOf(scheme.primary, scheme.primaryContainer, scheme.tertiary)
 }
+
+/** 一行"入口"（图标 + 标题 + 副标题 + 箭头），外观设置里复用 */
+@Composable
+private fun EntryRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 相册图片按长边 1600 采样解码，别把一整张 5000px 的原图读进内存 */
+private fun decodePickedImage(context: android.content.Context, uri: Uri): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, bounds)
+    }
+    var sample = 1
+    while (bounds.outWidth / sample > 3200) sample *= 2
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, options)
+    }
+}.getOrNull()

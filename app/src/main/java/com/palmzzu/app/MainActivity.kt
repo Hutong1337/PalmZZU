@@ -89,9 +89,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             runCatching { Widgets.refreshAll(this@MainActivity) }
         }
-        // 开屏顺便问一次 GitHub 有没有新 release（更多页「检测更新」与 dock 角标用）。
-        // 失败无声：红点不误报、不弹打扰；详见 data.update.UpdateCenter。失败也无所谓。
-        runCatching { com.palmzzu.app.data.update.UpdateCenter.checkSilently() }
+        // 开屏问一次 GitHub 有没有新 release（自动弹提示、更多页红点都靠它）。
+        // 每个进程只查一次；开关关掉时内部直接跳过。失败无声：红点不误报。
+        runCatching { com.palmzzu.app.data.update.UpdateCenter.checkOnLaunch() }
     }
 
     /**

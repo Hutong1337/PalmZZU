@@ -49,7 +49,7 @@ object AppUpdate {
 /**
  * 检测更新的进程内状态中心：更多页入口、弹窗、dock 角标共享同一份。
  *
- *  · 开屏静默查一次（[checkSilently]，**24 小时节流**，失败无声、红点不误报）；
+ *  · 开屏自动查一次（[checkOnLaunch]，每个进程一次；关掉开关就不查。失败无声、红点不误报）；
  *  · 手动查（[checkExplicit]）给弹窗完整的 Checking→结论 状态；
  *  · 下载（[startDownload]）→ 校验 → [install]，状态在 [download] 里，可取消；
  *  · 「不再提醒」落在 UiPrefsStore（[setUpdateMutedVersion]），重启后依然生效。
@@ -59,9 +59,6 @@ object AppUpdate {
  * `AppGraph.updateCenter` 访问，不 import 本包（架构护栏的要求）。
  */
 object UpdateCenter {
-
-    /** 开屏静默检查的最小间隔：GitHub 未登录 API 只有 60 次/小时/IP */
-    private const val CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -78,11 +75,57 @@ object UpdateCenter {
     /** 应用内下载 / 校验 / 待安装的状态，弹窗直接渲染 */
     val download: StateFlow<UpdateDownloadState> = _download
 
+    /** 「启动时自动检测更新」开关；关掉只影响开屏那次请求，手动检查照旧 */
+    val autoCheckEnabled: StateFlow<Boolean> =
+        AppGraph.uiPrefsStore.flow
+            .map { it.autoUpdateCheck }
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), true)
+
     /** 被「不再提醒」的版本号；持久化在 UiPrefsStore，重启后依然生效 */
     val mutedVersion: StateFlow<String?> =
         AppGraph.uiPrefsStore.flow
             .map { it.updateMutedVersion }
             .stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /**
+     * 本次进程是否已经自动弹过更新提示。
+     *
+     * 放这里而不是 Compose 的 remember：转屏、切深色、从后台回来都会重建 Activity，
+     * remember 会丢，结果就是同一次运行里反复弹同一个版本。
+     */
+    @Volatile
+    private var autoPrompted = false
+
+    /** 本次运行是否已自动弹过（供界面避免重复弹窗） */
+    fun autoPromptedThisRun(): Boolean = autoPrompted
+
+    fun markAutoPrompted() {
+        autoPrompted = true
+    }
+
+    /**
+     * 开屏自动检测：**每个进程最多一次**。
+     *
+     * 转屏/深浅色切换会重建 Activity、再走一次 onCreate，但那不是"再次启动"，
+     * 不该再打一次 GitHub；真正的冷启动进程是新的，标志自然复位。
+     * 开关关掉时连请求都不发（GitHub 未登录接口 60 次/小时/IP，没必要浪费配额）。
+     */
+    fun checkOnLaunch() {
+        if (!launchCheckStarted.compareAndSet(false, true)) return
+        scope.launch {
+            val enabled = runCatching {
+                AppGraph.uiPrefsStore.flow.first().autoUpdateCheck
+            }.getOrDefault(true)
+            if (!enabled) return@launch
+
+            val result = UpdateClient.fetch() ?: return@launch
+            _release.value = result
+            // 只记成功：失败不写时间戳（仍是诊断信息，不再用于节流）
+            runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
+        }
+    }
+
+    private val launchCheckStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private var downloadJob: Job? = null
 
@@ -100,22 +143,6 @@ object UpdateCenter {
         downloaderRef?.let { return it }
         val context = AppGraph.appContextOrNull() ?: return null
         return UpdateDownloader(context).also { downloaderRef = it }
-    }
-
-    /** 静默检查：只改 [release]，失败保持 null（红点自然不亮）；24 小时内不重复请求 */
-    fun checkSilently() {
-        scope.launch {
-            val lastCheck = runCatching {
-                AppGraph.uiPrefsStore.flow.first().updateLastCheckMs
-            }.getOrDefault(0L)
-            val now = System.currentTimeMillis()
-            if (now - lastCheck < CHECK_INTERVAL_MS) return@launch
-
-            val result = UpdateClient.fetch() ?: return@launch
-            _release.value = result
-            // 只记成功：失败不写时间戳，下次启动会立刻重试（网络恢复后不用等一天）
-            runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(now) }
-        }
     }
 
     /** 手动检查：完整走一遍 Checking → Done，结论状态由 phase + release 表达 */
