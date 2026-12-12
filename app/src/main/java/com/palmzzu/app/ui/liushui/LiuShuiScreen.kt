@@ -33,10 +33,13 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.filled.Sort
+import com.palmzzu.app.ui.components.LocalCardAlpha
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -121,6 +124,7 @@ fun LiuShuiScreen(
     // 「超支提醒」收起态：默认展开；用 rememberSaveable 是为了切深色/转屏后不弹回展开
     var overspendCollapsed by rememberSaveable { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
     // 删除管理：showDeleteDialog 是入口弹窗，deleteStage 0=关闭 1=第一次确认 2=第二次确认
@@ -147,6 +151,14 @@ fun LiuShuiScreen(
     val summaryTxns = flowTxns
     val visibleTxns = remember(summaryTxns, sourceFilter) {
         LiuShuiRules.filterBySource(summaryTxns, sourceFilter.source)
+    }
+    // 明细排序：默认按时间（最新在上），也可按金额（金额大的在上）
+    var sortMode by rememberSaveable { mutableStateOf(DetailSort.TIME) }
+    val sortedTxns = remember(visibleTxns, sortMode) {
+        when (sortMode) {
+            DetailSort.TIME -> visibleTxns.sortedByDescending { it.ts }
+            DetailSort.AMOUNT -> visibleTxns.sortedByDescending { kotlin.math.abs(it.amountCents) }
+        }
     }
     val summaryFiltersActive = timeScope != TimeScope.ALL || categoryFilter != null ||
         flowFilter != FlowFilter.ALL
@@ -394,7 +406,41 @@ fun LiuShuiScreen(
 
             Spacer(Modifier.height(16.dp))
 
-            Text("明细", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "明细",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = "排序方式",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                    ) {
+                        DetailSort.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label) },
+                                leadingIcon = {
+                                    if (sortMode == mode) {
+                                        Icon(Icons.Filled.Check, contentDescription = null)
+                                    }
+                                },
+                                onClick = {
+                                    sortMode = mode
+                                    showSortMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(4.dp))
 
             if (txns.isEmpty()) {
@@ -418,7 +464,7 @@ fun LiuShuiScreen(
                 )
             } else {
                 TransactionList(
-                    txns = visibleTxns,
+                    txns = sortedTxns,
                     limit = 300,
                     selecting = selectionMode,
                     selectedIds = selectedIds,
@@ -630,7 +676,7 @@ private fun SummaryCard(summary: LiuShuiViewModel.Summary) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            containerColor = cardSurface(MaterialTheme.colorScheme.secondaryContainer),
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -688,7 +734,7 @@ private fun ImportCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -1088,7 +1134,7 @@ private fun LiuShuiEntryCard(
             .clickable(onClick = onOpen),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
         ),
     ) {
         Row(
@@ -1179,7 +1225,7 @@ private fun CategoryTotalsCard(title: String, totals: List<CategoryTotal>) {
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -1275,7 +1321,7 @@ private fun FilterSummaryCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
         ),
     ) {
         Column(Modifier.padding(16.dp)) {
@@ -1376,4 +1422,17 @@ private enum class SourceFilter(val label: String, val source: String?) {
     WECHAT("仅微信", "wechat"),
     ALIPAY("仅支付宝", "alipay"),
     CARD("仅校园卡", "card"),
+}
+
+/** 明细排序方式 */
+private enum class DetailSort(val label: String) {
+    TIME("按时间（最新在上）"),
+    AMOUNT("按金额（金额最大在上）"),
+}
+
+/** 卡片容器色：乘上全局「卡片浓度」，让流水页也能被外观设置统一控制 */
+@Composable
+private fun cardSurface(base: Color): Color {
+    val alpha = LocalCardAlpha.current.coerceIn(0.35f, 1f)
+    return base.copy(alpha = alpha)
 }

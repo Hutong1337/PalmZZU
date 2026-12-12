@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import com.palmzzu.app.ui.nav.BackGuard
 import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.CheckVerdict
@@ -256,7 +257,9 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 24.dp),
+                    // 底部要空出悬浮 dock 的高度：否则结果最后几行会被胶囊压住，
+                    // 看起来像"内容被截断、滚不到底"
+                    .padding(top = 8.dp, bottom = DOCK_CLEARANCE + 16.dp),
             )
         }
     }

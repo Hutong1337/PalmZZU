@@ -31,6 +31,7 @@ import com.palmzzu.app.ui.components.GlassCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -237,6 +238,9 @@ private fun Entry(
     // ListItem 收成单行高度，不是留一块空白。
     val shownSubtitle = subtitle.takeIf { alwaysShowSubtitle || LocalShowDescriptions.current }
     ListItem(
+        // ListItem 自带不透明底色：卡片调低浓度后，这一行会变成一块白底，
+        // 必须在行级别去掉底色，卡片透明度才看得出来
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(title) },
         supportingContent = if (shownSubtitle != null) {
             {
