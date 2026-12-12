@@ -1,10 +1,17 @@
-# 统一换行符，避免 Windows 上每次 git 都刷 "LF will be replaced by CRLF" 警告。
-# .bat 必须是 CRLF（cmd 对 LF 的批处理会解析出错），其余统一 LF。
+# 换行统一：仓库里一律存 LF，检出时也写 LF。
+# 之前 Windows 侧 core.autocrlf=true 与 API 直传的 CRLF 混在一起，
+# 一提交就是"整个文件都变了"的假 diff；这里一次性钉死。
 * text=auto eol=lf
-*.bat text eol=crlf
-gradlew text eol=lf
+
+# 二进制：不参与换行转换，也不要尝试 diff
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.apk binary
+*.aab binary
 *.jar binary
 *.jks binary
 *.keystore binary
-*.png binary
-*.webp binary
+*.zip binary
