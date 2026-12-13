@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -84,6 +85,8 @@ fun CampusScreen(
     onOpenClassReminder: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    /** 更多 → 我要赞助：自愿赞助说明与订单号兑换 */
+    onOpenSponsor: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenWidgetSettings: () -> Unit = {},
     /** 有没有比本机新的版本：判定与弹窗都在 AppNav 统一做，这里只负责显示 */
@@ -183,6 +186,12 @@ fun CampusScreen(
             GroupTitle("系统")
             EntryCard {
                 Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
+                Entry(
+                    Icons.Filled.Favorite,
+                    "我要赞助",
+                    "自愿赞助 · 不影响任何功能",
+                    onOpenSponsor,
+                )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则如实说清「会不会自动查」。
                 Entry(
                     Icons.Filled.SystemUpdate,

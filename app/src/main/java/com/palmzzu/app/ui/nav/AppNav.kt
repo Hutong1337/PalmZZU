@@ -120,6 +120,7 @@ import com.palmzzu.app.ui.focus.FocusStatsScreen
 import com.palmzzu.app.ui.login.LoginScreen
 import com.palmzzu.app.ui.schedule.BackgroundCropScreen
 import com.palmzzu.app.ui.schedule.CourseOverviewScreen
+import com.palmzzu.app.ui.sponsor.SponsorScreen
 import com.palmzzu.app.ui.schedule.DisplaySettingsScreen
 import com.palmzzu.app.ui.schedule.ScheduleScreen
 import com.palmzzu.app.ui.settings.AppearanceScreen
@@ -190,6 +191,7 @@ private const val ROUTE_LIB_RECORDS = "library_records"
 private const val ROUTE_HOMEWORK = "homework_upload"
 private const val ROUTE_HOMEWORK_CHECK = "homework_check"
 private const val ROUTE_ABOUT = "about"
+private const val ROUTE_SPONSOR = "sponsor"
 private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
 private const val ROUTE_AI_PROVIDER = "ai_provider"
@@ -477,6 +479,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
+                        onOpenSponsor = { navController.navigate(ROUTE_SPONSOR) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
                         hasUpdate = hasUpdate,
@@ -519,6 +522,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_ABOUT) {
                     AboutScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_SPONSOR) {
+                    SponsorScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_AI_PROVIDER) {
                     AiProviderScreen(onBack = { navController.popBackStack() })
