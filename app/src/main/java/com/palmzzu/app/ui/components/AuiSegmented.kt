@@ -64,7 +64,7 @@ fun AuiSegmented(
                     .clip(itemShape)
                     .then(
                         if (selected) {
-                            Modifier.background(scheme.surfaceContainerHigh)
+                            Modifier.background(scheme.surfaceContainerHighest)
                         } else {
                             Modifier
                         },
