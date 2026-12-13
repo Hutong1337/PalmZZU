@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -63,6 +62,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
@@ -70,7 +70,6 @@ import com.palmzzu.app.core.SponsorEndpoints
 import com.palmzzu.app.domain.RedeemResult
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.GlassCard
-import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.components.SponsorLightCard
 import com.palmzzu.app.ui.components.StaggerEnter
 import com.palmzzu.app.ui.components.numberStyle
@@ -123,16 +122,16 @@ fun SponsorScreen(onBack: () -> Unit) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    // 未赞助时底部有固定 CTA 条，内容要留出可滚动余量
-                    .padding(bottom = if (sponsorActive) 24.dp else 152.dp),
+                    // 底部有固定操作条，内容要留出可滚动余量
+                    .padding(bottom = if (sponsorActive) 96.dp else 152.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (sponsorActive) {
-                    StaggerEnter(0) { ThanksHero(sponsorUntil, dark) }
+                    StaggerEnter(0) { ThanksHero(dark) }
                     StaggerEnter(1) { SignatureCard(sponsorUntil) }
-                    StaggerEnter(2) { SponsorPerksCard() }
-                    StaggerEnter(3) { UsageCard("支持去向") }
-                    StaggerEnter(4) { SponsorFooter(onOpenAfdian = openAfdian) }
+                    StaggerEnter(2) { MirrorStatusCard() }
+                    StaggerEnter(3) { UsageCard("你的支持变成了") }
+                    StaggerEnter(4) { Footnote(Modifier.padding(horizontal = 4.dp)) }
                 } else {
                     StaggerEnter(0) { SponsorHero(dark) }
                     StaggerEnter(1) { UsageCard("赞助用在哪儿") }
@@ -142,7 +141,15 @@ fun SponsorScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (!sponsorActive) {
+            if (sponsorActive) {
+                SponsorActionsBar(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .zIndex(1f),
+                    onOpenAfdian = openAfdian,
+                    onRedeem = { redeemOpen = true },
+                )
+            } else {
                 StickyCtaBar(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -195,30 +202,13 @@ private fun SponsorHero(dark: Boolean) {
     GlowHero(dark) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surface.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+            LampMark()
             Column {
+                Overline("PalmZZU · 自愿赞助")
                 Text(
-                    text = "让好用的校园工具",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onPrimaryContainer,
-                )
-                Text(
-                    text = "一直免费下去",
+                    text = "让这盏灯，一直亮着",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onPrimaryContainer,
@@ -226,59 +216,71 @@ private fun SponsorHero(dark: Boolean) {
             }
         }
         Text(
-            text = "PalmZZU 永久免费开源，所有功能对所有人开放。赞助完全自愿，不影响任何功能。",
+            text = "永久免费开源，所有功能对所有人开放。赞助只用来支付它继续运行的成本。",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HeroChip("自愿")
-            HeroChip("档位可选")
             HeroChip("无功能锁")
+            HeroChip("档位可选")
         }
     }
 }
 
 @Composable
-private fun ThanksHero(until: String?, dark: Boolean) {
+private fun ThanksHero(dark: Boolean) {
     val scheme = MaterialTheme.colorScheme
     GlowHero(dark) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surface.copy(alpha = 0.55f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+            LampMark()
             Column {
+                Overline("PalmZZU · SPONSOR")
                 Text(
-                    text = "感谢你点亮它",
+                    text = "谢谢，灯一直亮着",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = scheme.onPrimaryContainer,
-                )
-                Text(
-                    text = "PalmZZU 赞助者",
-                    style = MaterialTheme.typography.titleMedium,
                     color = scheme.onPrimaryContainer,
                 )
             }
         }
         Text(
-            text = until?.let { "赞助者标识与国内镜像有效期至 $it" } ?: "你正处于赞助有效期内",
-            style = numberStyle(MaterialTheme.typography.bodySmall),
+            text = "你的支持已变成镜像带宽、真机测试和一次次接口修复。" +
+                "这里没有特权，只有一句谢谢。",
+            style = MaterialTheme.typography.bodySmall,
             color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
         )
+    }
+}
+
+@Composable
+private fun Overline(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.70f),
+    )
+}
+
+/** 「掌灯」的签名元素：一枚带光晕的灯点，替代普通图标 */
+@Composable
+private fun LampMark() {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(46.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(scheme.surface.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(26.dp)) {
+            drawCircle(scheme.primary.copy(alpha = 0.16f), radius = size.minDimension / 2)
+            drawCircle(scheme.primary.copy(alpha = 0.35f), radius = size.minDimension / 3.4f)
+            drawCircle(scheme.primary, radius = 5.5.dp.toPx())
+        }
     }
 }
 
@@ -300,37 +302,29 @@ private fun HeroChip(text: String) {
 private fun SignatureCard(until: String?) {
     SponsorLightCard(Modifier.fillMaxWidth()) {
         Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            Column(Modifier.weight(1f)) {
+            SignatureBadge()
+            if (until != null) {
                 Text(
-                    text = "PalmZZU 赞助者",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = until?.let { "有效期至 $it" } ?: "处于赞助有效期内",
-                    style = numberStyle(MaterialTheme.typography.bodySmall),
+                    text = "4 年有效",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            SponsorBadge()
         }
+        Text(
+            text = until?.let { "有效期至 ${formatUntil(it)}" } ?: "处于赞助有效期内",
+            style = numberStyle(MaterialTheme.typography.headlineSmall),
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "身份只表明支持过，不影响任何功能",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         HorizontalDivider(
             modifier = Modifier.padding(vertical = 2.dp),
             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
@@ -343,7 +337,7 @@ private fun SignatureCard(until: String?) {
                 Icons.Filled.Lightbulb,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
             Text(
                 text = "专属主题「掌灯」可在外观设置中切换",
@@ -355,50 +349,71 @@ private fun SignatureCard(until: String?) {
 }
 
 @Composable
-private fun SponsorPerksCard() {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SectionTitle("赞助者权益")
-            PerkRow(
-                icon = Icons.Filled.CloudDownload,
-                title = "国内镜像",
-                desc = "更新默认走 CNB；GitHub 不可达时也能更新",
-                pill = "已启用",
-            )
-            PerkRow(
-                icon = Icons.Filled.Lightbulb,
-                title = "专属主题",
-                desc = "「掌灯」可在外观设置中切换",
-                pill = null,
-            )
-        }
+private fun SignatureBadge() {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(
+            Icons.Filled.Star,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(11.dp),
+        )
+        Text(
+            text = "赞助者",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
+private fun formatUntil(until: String): String = until.replace('-', '.')
+
+/** 国内镜像状态：只陈述事实，不做可用性探测 */
 @Composable
-private fun PerkRow(
-    icon: ImageVector,
-    title: String,
-    desc: String,
-    pill: String?,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IconBox(icon)
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun MirrorStatusCard() {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                IconBox(Icons.Filled.CloudDownload)
+                Column(Modifier.weight(1f)) {
+                    Text("国内镜像", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "更新默认走 CNB · 不早于官方源",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                StatusPill("可用")
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "当前 v${AppGraph.localVersionName()}",
+                    style = numberStyle(MaterialTheme.typography.labelSmall),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "可在「更多 → 检测更新」查看",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        if (pill != null) StatusPill(pill)
     }
 }
 
@@ -423,11 +438,6 @@ private fun UsageCard(title: String) {
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SectionTitle(title)
-            Text(
-                text = "不是买功能，也不是买优先处理——主要覆盖它继续存在和更新的成本。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             IconRow(
                 icon = Icons.Filled.CloudDownload,
                 title = "国内镜像与带宽",
@@ -554,17 +564,45 @@ private fun RightsCard() {
     }
 }
 
+/** 已赞助态底部操作条：再次支持 / 重新兑换，固定在拇指区 */
 @Composable
-private fun SponsorFooter(onOpenAfdian: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+private fun SponsorActionsBar(
+    modifier: Modifier,
+    onOpenAfdian: () -> Unit,
+    onRedeem: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        scheme.surface.copy(alpha = 0f),
+                        scheme.surface.copy(alpha = 0.96f),
+                    ),
+                ),
+            )
+            .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        TextButton(onClick = onOpenAfdian) {
-            Text("再次支持（爱发电）")
+        Row(Modifier.fillMaxWidth()) {
+            TextButton(
+                onClick = onOpenAfdian,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("再次支持（爱发电）", style = MaterialTheme.typography.bodyMedium)
+            }
+            TextButton(
+                onClick = onRedeem,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("重新输入订单号", style = MaterialTheme.typography.bodyMedium)
+            }
         }
-        Footnote(Modifier.fillMaxWidth())
     }
 }
 
