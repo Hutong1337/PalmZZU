@@ -15,6 +15,14 @@ import com.palmzzu.app.core.UpdateEndpoints
 data class AppRelease(
     /** 去掉 `v` 前缀的版本名，与本地 versionName 同口径 */
     val version: String,
+    /**
+     * 原始 tag（含 `v` 前缀）。
+     *
+     * 国内镜像按**同名 tag** 建 Release，构造镜像直链时要用原始 tag 而不是拼 `v$version`——
+     * GitHub 上偶尔会有 `v1.1.14-bgtest` 这类后缀，拼接会造出 404 地址。
+     * 来自镜像清单时同样填镜像给出的 tag。
+     */
+    val tag: String = "",
     /** Release 正文（发布时写的更新说明） */
     val notes: String = "",
     /** Release 页；为空时退到 [UpdateEndpoints.RELEASES_PAGE] */

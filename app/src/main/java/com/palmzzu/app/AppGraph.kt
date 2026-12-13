@@ -17,6 +17,7 @@ import com.palmzzu.app.data.prefs.FocusPrefsStore
 import com.palmzzu.app.data.prefs.HomeworkFabStore
 import com.palmzzu.app.data.prefs.HomeworkTargetStore
 import com.palmzzu.app.data.prefs.LoginPrefsStore
+import com.palmzzu.app.data.prefs.SponsorStore
 import com.palmzzu.app.data.prefs.UiPrefsStore
 import com.palmzzu.app.data.room.RoomCatalog
 import com.palmzzu.app.data.repo.CardRepository
@@ -107,6 +108,12 @@ object AppGraph {
     val tokenStore: TokenStore by lazy { TokenStore(appContext) }
 
     val uiPrefsStore: UiPrefsStore by lazy { UiPrefsStore(appContext) }
+
+    /**
+     * 「赞助者」状态：决定更新默认走 GitHub 还是 CNB 国内镜像（见 `UpdateClient.fetch`）。
+     * 无后端，状态只在本机；有效期 4 年，与档位说明一致。
+     */
+    val sponsorStore: SponsorStore by lazy { SponsorStore(appContext) }
 
     /** 作业系统「学习通」入口的默认落点（某个课程的作业页）。 */
     val homeworkTargetStore: HomeworkTargetStore by lazy { HomeworkTargetStore(appContext) }
@@ -273,6 +280,14 @@ object AppGraph {
     val updateCenter: com.palmzzu.app.data.update.UpdateCenter by lazy {
         com.palmzzu.app.data.update.UpdateCenter
     }
+
+    /**
+     * 赞助状态与兑付（关于页的「赞助者」标识、订单号兑换）。
+     *
+     * 同样暴露在组装根上：ui 只消费 `StateFlow` 与两个方法，不 import `data.sponsor`。
+     */
+    val sponsorCenter: com.palmzzu.app.data.sponsor.SponsorCenter
+        get() = com.palmzzu.app.data.sponsor.SponsorCenter
 
     /** 本机 versionName（红点判定/弹窗展示都要）；ui 通过组装根取，不必 import data.update */
     fun localVersionName(): String = com.palmzzu.app.data.update.AppUpdate.localVersion(appContext)

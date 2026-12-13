@@ -1,5 +1,6 @@
 package com.palmzzu.app.data.update
 
+import com.palmzzu.app.core.UpdateEndpoints
 import com.palmzzu.app.domain.AppRelease
 import com.palmzzu.app.domain.UpdateDownload
 import kotlinx.serialization.json.Json
@@ -38,6 +39,7 @@ object UpdateParsers {
         val first = apks.firstOrNull()
         return AppRelease(
             version = cleanVersion(tag),
+            tag = tag,
             notes = root.str("body").orEmpty().trim(),
             pageUrl = root.str("html_url").orEmpty(),
             downloads = apks.mapNotNull { asset ->
@@ -50,12 +52,71 @@ object UpdateParsers {
     }
 
     /**
+     * 解析国内镜像仓的 `latest.json`（CNB raw 文件）。
+     *
+     * 只能在 `api.github.com` 不可达时兜底使用，**不得用它判断「镜像有更新的版本」**：
+     * 镜像按 GitHub 的同名 tag 同步，版本号仍以 GitHub 为准。
+     *
+     * 清单格式（发布脚本生成，见 `scripts/sync-cnb.sh`）：
+     * ```json
+     * {
+     *   "version": "1.1.19",
+     *   "tag": "v1.1.19",
+     *   "notes": "…",
+     *   "pageUrl": "https://github.com/Hutong1337/PalmZZU/releases/tag/v1.1.19",
+     *   "apk": {"name": "PalmZZU-1.1.19.apk", "sha256": "…", "size": 7341700}
+     * }
+     * ```
+     *
+     * 宽进原则不变：`version` 缺失即返回 null（无版本无从比较），其余字段缺失就降级。
+     * CNB 对不存在的 raw 文件会返回 **200 + HTML 404 页**，`rootObject` 解析失败即返回 null，
+     * 这正是「内容校验」的落点。
+     */
+    fun parseCnbManifest(raw: String): AppRelease? {
+        val root = rootObject(raw) ?: return null
+        val rawVersion = root.str("version")?.trim().orEmpty()
+        if (rawVersion.isBlank()) return null
+        val version = cleanVersion(rawVersion)
+        if (version.isBlank()) return null
+
+        val tag = root.str("tag")?.trim().orEmpty().ifBlank { "v$version" }
+        val apk = root["apk"] as? JsonObject
+        // 清单里给 name 就以清单为准（换名不必发版），否则用镜像仓的固定附件名
+        val name = apk?.str("name")?.trim().orEmpty().ifBlank { UpdateEndpoints.CNB_APK_NAME }
+        // 清单也可以给绝对地址（换镜像域名时不用发版）
+        val explicitUrl = apk?.str("url")?.trim().orEmpty()
+        // 没有 apk 节点 = 镜像还没同步这一版，不能凭空拼地址（拼出来必然是 404）
+        val url = if (apk == null) {
+            ""
+        } else {
+            explicitUrl.ifBlank {
+                if (UpdateEndpoints.CNB_ENABLED) UpdateEndpoints.cnbApkUrl(tag, name) else ""
+            }
+        }
+
+        return AppRelease(
+            version = version,
+            tag = tag,
+            notes = root.str("notes").orEmpty().trim(),
+            pageUrl = root.str("pageUrl").orEmpty(),
+            downloads = if (url.isBlank()) {
+                emptyList()
+            } else {
+                listOf(UpdateDownload(labelOf(url), url))
+            },
+            sha256 = UpdateVerifier.normalizeSha256(apk?.str("sha256")),
+            sizeBytes = apk?.long("size"),
+        )
+    }
+
+    /**
      * 下载源标签。
      *
-     * 现在只有 GitHub 一个平台；保留这个函数是为了文案能说清「这一份是从哪儿下的」，
-     * 也避免以后加镜像时把标签写死在 UI 里。
+     * 现在有 GitHub 与 CNB 国内镜像两个平台；保留这个函数是为了文案能说清
+     * 「这一份是从哪儿下的」，也避免把标签写死在 UI 里。
      */
     fun labelOf(url: String): String = when {
+        url.contains("cnb.cool", ignoreCase = true) -> "国内镜像"
         url.contains("githubusercontent", ignoreCase = true) -> "GitHub 加速"
         url.contains("github.com", ignoreCase = true) -> "GitHub"
         else -> "备用源"

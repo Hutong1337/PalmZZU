@@ -62,6 +62,15 @@ object UpdateCenter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 读本地赞助状态；任何异常一律按**非赞助者**处理。
+     *
+     * 失败方向必须朝「只走 GitHub」：误判成赞助者会让非赞助者用到镜像源，
+     * 而误判成非赞助者只是少一条加速链路，不影响更新能否完成。
+     */
+    private suspend fun sponsorActive(): Boolean =
+        runCatching { AppGraph.sponsorStore.isSponsor() }.getOrDefault(false)
+
     private val _release = MutableStateFlow<AppRelease?>(null)
 
     /** 最近一次成功拉到的远端 release；null = 还没查到过（不等于没有新版） */
@@ -118,7 +127,7 @@ object UpdateCenter {
             }.getOrDefault(true)
             if (!enabled) return@launch
 
-            val result = UpdateClient.fetch() ?: return@launch
+            val result = UpdateClient.fetch(isSponsor = sponsorActive()) ?: return@launch
             _release.value = result
             // 只记成功：失败不写时间戳（仍是诊断信息，不再用于节流）
             runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
@@ -149,7 +158,7 @@ object UpdateCenter {
     fun checkExplicit() {
         scope.launch {
             _phase.value = UpdatePhase.Checking
-            val result = UpdateClient.fetch()
+            val result = UpdateClient.fetch(isSponsor = sponsorActive())
             if (result != null) {
                 _release.value = result
                 runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
