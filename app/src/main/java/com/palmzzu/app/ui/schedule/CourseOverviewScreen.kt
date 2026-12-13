@@ -97,6 +97,9 @@ fun CourseOverviewScreen(
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            // 顶栏是不透明的 surface，下面紧接着就是壁纸花纹。这行统计原本只留 10dp
+            // 且直接压在花纹上，看起来像被顶栏盖住；给它一块自己的底色与余量，
+            // 顶栏、统计行、列表三段就有清晰分界。
             Text(
                 text = buildString {
                     append("本学期 ${courses.size} 门课")
@@ -105,13 +108,19 @@ fun CourseOverviewScreen(
                 },
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
             )
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                // 只占统计行下方的剩余空间。原来用 fillMaxSize()，会按 Column 的整屏高度
+                // 测量，列表越过内容区底部、和统计行挤在一起。
+                modifier = Modifier.weight(1f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
+                    top = 8.dp,
                     bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
