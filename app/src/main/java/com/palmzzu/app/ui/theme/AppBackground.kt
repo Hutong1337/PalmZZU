@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.content.res.Configuration
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
@@ -104,17 +106,18 @@ fun rememberAppBackground(
     val context = LocalContext.current
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val fallbackId = AppBackground.builtInResId(dark = dark, landscape = landscape)
-    return produceState<ImageBitmap?>(
-        initialValue = null,
-        path,
-        version,
-        fallbackId,
-    ) {
-        value = withContext(Dispatchers.IO) {
+    // 不用 produceState：Lint 的 ProduceStateDoesNotAssignValue 在这个写法上会误报
+    // （producer 里确实赋了 value，检测器仍判"未赋值"，直接把 lintDebug 打断）。
+    // remember(keys) + LaunchedEffect 等价，且换键时会重建状态。
+    val keys = listOf<Any>(path ?: "", version, fallbackId)
+    val state = remember(keys) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(keys) {
+        state.value = withContext(Dispatchers.IO) {
             val custom = if (path != null) AppBackground.load(context, version) else null
             custom ?: decodeResource(context, fallbackId)
         }
-    }.value
+    }
+    return state.value
 }
 
 private fun decodeResource(context: Context, id: Int): ImageBitmap? = runCatching {
