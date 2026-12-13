@@ -182,8 +182,9 @@ fun HomeworkScreen(
     LaunchedEffect(entryToken) {
         if (entryToken > handledEntryToken) {
             handledEntryToken = entryToken
+            // 进来先落在欢迎页；弹窗由用户点「选择平台」触发，不自动弹
             platformChosen = false
-            showPlatformDialog = true
+            showPlatformDialog = false
         }
     }
     // 顶栏那个「更多」菜单：默认收起，点一下展开，再点/点外面收起。
@@ -313,7 +314,9 @@ fun HomeworkScreen(
                 showPlatformDialog -> showPlatformDialog = false
                 // ② 网页里还能退 → 先退一页（进课程、翻作业这类页内跳转）
                 webView.canGoBack() -> webView.goBack()
-                // ③ 已经退到网页首页 → 回首页（不是"进入前那一页"）
+                // ③ 网页退到底 / 单页应用没有历史 → 回作业系统欢迎页
+                platformChosen -> platformChosen = false
+                // ④ 已经在欢迎页 → 回首页
                 else -> onBack()
             }
         }
