@@ -1,11 +1,8 @@
 package com.palmzzu.app.ui.campus
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -31,16 +27,10 @@ import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
 import com.palmzzu.app.ui.components.GlassCard
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,16 +42,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.UiPrefs
-import com.palmzzu.app.ui.components.DescriptionText
-import com.palmzzu.app.ui.components.LocalShowDescriptions
+import com.palmzzu.app.ui.components.AuiIconTile
+import com.palmzzu.app.ui.components.AuiListRow
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
+import com.palmzzu.app.ui.theme.AuiAlpha
+import com.palmzzu.app.ui.theme.AuiSize
 import kotlinx.coroutines.launch
 
 /**
@@ -71,7 +66,6 @@ import kotlinx.coroutines.launch
  * 有常驻入口（首页卡片、流水 tab、右上角图标），这里不再重复摆一遍。
  * 开发期的接口自检收在「登录状态」页里，且只在 debug 包显示。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CampusScreen(
     onOpenLogin: () -> Unit,
@@ -113,10 +107,7 @@ fun CampusScreen(
 
     Scaffold(
         containerColor = Color.Transparent,
-        topBar = { TopAppBar(
-                title = { Text("更多") },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            ) },
+        topBar = { AuiTopBar(title = "更多") },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -227,9 +218,10 @@ private fun GroupTitle(text: String) {
     // 与卡片的屏幕边距（16dp）对齐；今天/课表页的页边距也是 16dp，全局一个节奏
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
+        style = AuiType.Meta,
+        fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 18.dp, bottom = 6.dp),
+        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 6.dp),
     )
 }
 
@@ -254,59 +246,55 @@ private fun Entry(
     trailingBadge: Boolean = false,
 ) {
     val enabled = onClick != null
-    // 描述性副标题受开关控制；关掉时整个 supportingContent 为 null，
-    // ListItem 收成单行高度，不是留一块空白。
-    val shownSubtitle = subtitle.takeIf { alwaysShowSubtitle || LocalShowDescriptions.current }
-    ListItem(
-        // ListItem 自带不透明底色：卡片调低浓度后，这一行会变成一块白底，
-        // 必须在行级别去掉底色，卡片透明度才看得出来
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = { Text(title) },
-        supportingContent = if (shownSubtitle != null) {
+    val iconTint = if (enabled) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline
+    }
+    val tileColor = if (enabled) {
+        MaterialTheme.colorScheme.primary.copy(alpha = AuiAlpha.Tint)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = AuiAlpha.Disabled)
+    }
+    AuiListRow(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        alwaysShowSubtitle = alwaysShowSubtitle,
+        showChevron = enabled && !trailingBadge,
+        icon = if (badge) null else icon,
+        iconTint = iconTint,
+        tileColor = tileColor,
+        modifier = Modifier.padding(horizontal = 14.dp),
+        leading = if (badge) {
             {
-                Text(
-                    shownSubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-        } else {
-            null
-        },
-        leadingContent = {
-            Box {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                )
-                if (badge) {
+                Box {
+                    AuiIconTile(icon, tint = iconTint, container = tileColor)
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 4.dp, y = (-2).dp)
+                            .offset(x = 3.dp, y = (-2).dp)
                             .size(8.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.error),
                     )
                 }
             }
+        } else {
+            null
         },
-        trailingContent = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (trailingBadge) SponsorBadge()
+        trailing = if (trailingBadge) {
+            {
+                SponsorBadge()
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(AuiSize.IconChevron),
                 )
             }
+        } else {
+            null
         },
-        modifier = if (enabled) Modifier.clickable(onClick = onClick!!) else Modifier,
     )
 }

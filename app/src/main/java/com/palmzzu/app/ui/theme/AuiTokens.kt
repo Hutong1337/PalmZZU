@@ -48,6 +48,7 @@ object AuiAlpha {
     const val Card = 0.92f
     const val CardHighlight = 0.65f
     const val CardHighlightDark = 0.10f
+    const val Disabled = 0.20f
     const val Scrim = 0.30f
     const val Dock = 0.72f
 }
