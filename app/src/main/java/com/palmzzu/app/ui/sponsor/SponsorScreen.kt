@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +54,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
@@ -195,14 +195,13 @@ private fun SponsorHero() {
                 }
             }
             Text(
-                text = "PalmZZU 永久免费开源，所有功能对所有人开放。" +
-                    "赞助完全自愿、金额随意，不影响任何功能。",
+                text = "PalmZZU 永久免费开源，所有功能对所有人开放。赞助完全自愿，不影响任何功能。",
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onPrimaryContainer.copy(alpha = 0.82f),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeroChip("自愿")
-                HeroChip("金额随意")
+                HeroChip("档位可选")
                 HeroChip("无功能锁")
             }
         }
@@ -286,19 +285,29 @@ private fun TierCard() {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SectionTitle("金额随意，权益相同")
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                TierPill("¥5")
-                TierPill("¥10")
-                TierPill("¥20")
-            }
+            SectionTitle("三档支持（爱发电按月）")
+            TierRow(
+                price = "¥6.66",
+                tagline = "交个朋友",
+                perks = listOf("国内镜像更新，告别 GitHub 尴尬网速", "赞助者标识"),
+            )
+            TierDivider()
+            TierRow(
+                price = "¥13.14",
+                tagline = "请胡同吃一顿茄煌饭",
+                perks = listOf("含 ¥6.66 档全部内容", "项目 QQ 群", "群内反馈优先处理"),
+            )
+            TierDivider()
+            TierRow(
+                price = "¥20.26",
+                tagline = "超大份水果捞",
+                perks = listOf("含 ¥6.66 档全部内容", "富哥专属（详见爱发电页面）"),
+            )
             Text(
-                text = "三档完全一致，没有任何回馈内容；兑换后有效期 4 年。请确认金额再支付。",
+                text = "爱发电按月计费是平台约束；兑换到 App 后，赞助者标识与国内镜像有效期 4 年，" +
+                    "不受月度计费影响。档位内容以爱发电页面为准，请确认金额再支付。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -307,19 +316,44 @@ private fun TierCard() {
 }
 
 @Composable
-private fun RowScope.TierPill(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .weight(1f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
-            .padding(vertical = 10.dp),
-    )
+private fun TierRow(price: String, tagline: String, perks: List<String>) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.width(88.dp)) {
+            Text(
+                text = price,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "/ 月",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(tagline, style = MaterialTheme.typography.titleSmall)
+            perks.forEach { perk ->
+                Text(
+                    text = "· $perk",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TierDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 }
 
 @Composable
@@ -333,15 +367,15 @@ private fun RightsCard() {
             IconRow(
                 icon = Icons.Filled.Star,
                 title = "感谢标识",
-                desc = "本页显示「赞助者」，仅此而已",
+                desc = "本页显示「赞助者」标识",
             )
             IconRow(
                 icon = Icons.Filled.SystemUpdate,
                 title = "国内镜像",
-                desc = "更新默认走 CNB；GitHub 不可达时也能更新",
+                desc = "更新默认走 CNB，国内下载更快；GitHub 不可达时也能更新",
             )
             Text(
-                text = "没有功能差异，也没有「仅赞助者可见」的内容。",
+                text = "App 内没有仅赞助者可见的功能；QQ 群等档位内容以爱发电页面为准。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
