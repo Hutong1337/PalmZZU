@@ -3,13 +3,12 @@ package com.palmzzu.app.ui.sponsor
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -55,8 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -69,9 +68,15 @@ import com.palmzzu.app.AppGraph
 import com.palmzzu.app.core.SponsorEndpoints
 import com.palmzzu.app.domain.RedeemResult
 import com.palmzzu.app.domain.UiPrefs
+import com.palmzzu.app.ui.components.EaseOut
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.GlowHero
+import com.palmzzu.app.ui.components.LampMark
+import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.components.SponsorLightCard
 import com.palmzzu.app.ui.components.StaggerEnter
+import com.palmzzu.app.ui.components.StatusPill
+import com.palmzzu.app.ui.components.StickyCtaBar
 import com.palmzzu.app.ui.components.numberStyle
 import com.palmzzu.app.ui.components.pressScale
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
@@ -95,6 +100,7 @@ fun SponsorScreen(onBack: () -> Unit) {
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     val dark = rememberEffectiveDark(prefs.darkMode)
     var redeemOpen by remember { mutableStateOf(false) }
+    val ctaInteraction = remember { MutableInteractionSource() }
 
     LaunchedEffect(Unit) { AppGraph.sponsorCenter.refresh() }
 
@@ -103,7 +109,7 @@ fun SponsorScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("我要赞助") },
+                title = { Text(if (sponsorActive) "赞助者中心" else "我要赞助") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -141,58 +147,62 @@ fun SponsorScreen(onBack: () -> Unit) {
                 }
             }
 
-            if (sponsorActive) {
-                SponsorActionsBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .zIndex(1f),
-                    onOpenAfdian = openAfdian,
-                    onRedeem = { redeemOpen = true },
-                )
-            } else {
-                StickyCtaBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .zIndex(1f),
-                    onOpenAfdian = openAfdian,
-                    onRedeem = { redeemOpen = true },
-                )
+            StickyCtaBar(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(1f),
+            ) {
+                if (sponsorActive) {
+                    Row(Modifier.fillMaxWidth()) {
+                        TextButton(
+                            onClick = openAfdian,
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("再次支持（爱发电）", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        TextButton(
+                            onClick = { redeemOpen = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text("重新输入订单号", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = openAfdian,
+                        interactionSource = ctaInteraction,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .pressScale(ctaInteraction),
+                    ) {
+                        Text("前往爱发电赞助", style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (SponsorEndpoints.CLAIM_URL.isNotBlank()) {
+                        TextButton(
+                            onClick = { redeemOpen = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp),
+                        ) {
+                            Text(
+                                text = "我已赞助 · 兑换订单号",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     if (redeemOpen) {
         SponsorRedeemDialog(onDismiss = { redeemOpen = false })
-    }
-}
-
-/** 页首主卡：primaryContainer 纯色 + 两枚低透明光斑，深浅色只改光斑强度 */
-@Composable
-private fun GlowHero(dark: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(scheme.primaryContainer),
-    ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawCircle(
-                color = scheme.primary.copy(alpha = if (dark) 0.22f else 0.14f),
-                radius = size.minDimension * 0.55f,
-                center = Offset(size.width * 0.98f, size.height * -0.05f),
-            )
-            drawCircle(
-                color = scheme.tertiary.copy(alpha = if (dark) 0.24f else 0.16f),
-                radius = size.minDimension * 0.40f,
-                center = Offset(size.width * 0.02f, size.height * 1.02f),
-            )
-        }
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = content,
-        )
     }
 }
 
@@ -265,25 +275,6 @@ private fun Overline(text: String) {
     )
 }
 
-/** 「掌灯」的签名元素：一枚带光晕的灯点，替代普通图标 */
-@Composable
-private fun LampMark() {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(scheme.surface.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(26.dp)) {
-            drawCircle(scheme.primary.copy(alpha = 0.16f), radius = size.minDimension / 2)
-            drawCircle(scheme.primary.copy(alpha = 0.35f), radius = size.minDimension / 3.4f)
-            drawCircle(scheme.primary, radius = 5.5.dp.toPx())
-        }
-    }
-}
-
 @Composable
 private fun HeroChip(text: String) {
     Text(
@@ -306,7 +297,7 @@ private fun SignatureCard(until: String?) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SignatureBadge()
+            SponsorBadge(withStar = true)
             if (until != null) {
                 Text(
                     text = "4 年有效",
@@ -348,30 +339,6 @@ private fun SignatureCard(until: String?) {
     }
 }
 
-@Composable
-private fun SignatureBadge() {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(
-            Icons.Filled.Star,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(11.dp),
-        )
-        Text(
-            text = "赞助者",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
-}
-
 private fun formatUntil(until: String): String = until.replace('-', '.')
 
 /** 国内镜像状态：只陈述事实，不做可用性探测 */
@@ -397,7 +364,10 @@ private fun MirrorStatusCard() {
                 }
                 StatusPill("可用")
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 50.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -415,19 +385,6 @@ private fun MirrorStatusCard() {
             }
         }
     }
-}
-
-@Composable
-private fun StatusPill(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    )
 }
 
 @Composable
@@ -560,98 +517,6 @@ private fun RightsCard() {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-/** 已赞助态底部操作条：再次支持 / 重新兑换，固定在拇指区 */
-@Composable
-private fun SponsorActionsBar(
-    modifier: Modifier,
-    onOpenAfdian: () -> Unit,
-    onRedeem: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.surface.copy(alpha = 0f),
-                        scheme.surface.copy(alpha = 0.96f),
-                    ),
-                ),
-            )
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            TextButton(
-                onClick = onOpenAfdian,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("再次支持（爱发电）", style = MaterialTheme.typography.bodyMedium)
-            }
-            TextButton(
-                onClick = onRedeem,
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp),
-            ) {
-                Text("重新输入订单号", style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    }
-}
-
-@Composable
-private fun StickyCtaBar(
-    modifier: Modifier,
-    onOpenAfdian: () -> Unit,
-    onRedeem: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        scheme.surface.copy(alpha = 0f),
-                        scheme.surface.copy(alpha = 0.96f),
-                    ),
-                ),
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = onOpenAfdian,
-                interactionSource = interaction,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .pressScale(interaction),
-            ) {
-                Text("前往爱发电赞助", style = MaterialTheme.typography.titleSmall)
-            }
-            if (SponsorEndpoints.CLAIM_URL.isNotBlank()) {
-                TextButton(
-                    onClick = onRedeem,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp),
-                ) {
-                    Text(
-                        text = "我已赞助 · 兑换订单号",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-            }
         }
     }
 }
@@ -807,36 +672,55 @@ private fun SponsorRedeemDialog(onDismiss: () -> Unit) {
     )
 }
 
-/** 兑换成功的徽标点亮：0.94→1 弹性，系统关闭动画时直接显示 */
+/** 兑换成功的徽标点亮：0.94→1 弹性 + 一次性光晕；系统关闭动画时直接显示 */
 @Composable
 private fun RedeemSuccessBadge() {
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    var target by remember { mutableStateOf(if (animatorsEnabled) 0.94f else 1f) }
+    var lit by remember { mutableStateOf(!animatorsEnabled) }
     LaunchedEffect(Unit) {
-        if (animatorsEnabled) target = 1f
+        if (animatorsEnabled) lit = true
     }
     val scale by animateFloatAsState(
-        targetValue = target,
+        targetValue = if (lit) 1f else 0.94f,
         animationSpec = spring(dampingRatio = 0.8f),
         label = "redeemSuccessBadge",
     )
-    Box(
-        modifier = Modifier
-            .size(56.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            Icons.Filled.Check,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(28.dp),
+    val glow by animateFloatAsState(
+        targetValue = if (lit) 1f else 0f,
+        animationSpec = tween(500, easing = EaseOut),
+        label = "redeemSuccessGlow",
+    )
+    val tint = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(88.dp)
+                .graphicsLayer { alpha = glow }
+                .background(
+                    Brush.radialGradient(
+                        listOf(tint.copy(alpha = 0.22f), Color.Transparent),
+                    ),
+                    CircleShape,
+                ),
         )
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 

@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /** 全局默认强 ease-out；动效一律短、可打断，不做循环 */
@@ -42,24 +44,27 @@ fun Modifier.pressScale(interactionSource: InteractionSource): Modifier = compos
     }
 }
 
+private val StaggerDelays = longArrayOf(0L, 50L, 90L, 130L)
+
 /**
- * 区块入场：淡入 + 上移 1/6 高度，按 [index] 错峰（0/30/60/90…ms），只播一次。
+ * 区块入场：淡入 + 上移 12dp，按 [index] 错峰（0/50/90/130ms），只播一次。
  * 系统关闭动画时直接显示，保留 Crossfade 级别的克制。
  */
 @Composable
 fun StaggerEnter(index: Int, content: @Composable () -> Unit) {
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
     var visible by remember { mutableStateOf(!animatorsEnabled) }
+    val offsetPx = with(LocalDensity.current) { 12.dp.roundToPx() }
     LaunchedEffect(Unit) {
         if (animatorsEnabled) {
-            delay(30L * index.coerceAtLeast(0))
+            delay(StaggerDelays.getOrElse(index) { StaggerDelays.last() })
             visible = true
         }
     }
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(220, easing = EaseOut)) +
-            slideInVertically(tween(220, easing = EaseOut)) { height -> height / 6 },
+            slideInVertically(tween(220, easing = EaseOut)) { offsetPx },
     ) {
         content()
     }
