@@ -309,9 +309,11 @@ fun HomeworkScreen(
         // 同一个手势只处理一次：否则检查页 pop 之后，这次侧滑会继续把 WebView 也退回一页。
         if (BackGuard.allow()) {
             when {
-                // 弹窗开着 → 只关弹窗，仍停在作业系统
+                // ① 弹窗开着 → 只关弹窗，仍停在作业系统
                 showPlatformDialog -> showPlatformDialog = false
-                // 弹窗没开 → 回首页（不是"进入前那一页"）
+                // ② 网页里还能退 → 先退一页（进课程、翻作业这类页内跳转）
+                webView.canGoBack() -> webView.goBack()
+                // ③ 已经退到网页首页 → 回首页（不是"进入前那一页"）
                 else -> onBack()
             }
         }
