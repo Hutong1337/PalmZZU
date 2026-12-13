@@ -8,11 +8,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.palmzzu.app.ui.theme.AuiAlpha
+import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.AuiSize
 
 /**
  * 全应用统一的「玻璃卡」容器 —— 今天页/更多页/电费/校园卡等所有功能块的底座。
@@ -24,7 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
  * 所以现在把 fill 提到近实（@0.92），所有页面一张脸；"真透"留给将来的透明方案。
  *
  *  · 0.5dp outlineVariant 细描边 —— 轻浮片的边界，替代实底色块的对撞；
- *  · 2dp 自绘窄软影 —— 比 dock 的 6dp 更轻（卡片多而密，影子重了会成片灰晕）。
+ *  · 1dp 窄软影 —— 比 dock 的 6dp 更轻（卡片多而密，影子重了会成片灰晕）。
  */
 /**
  * 全局卡片底色不透明度（外观设置里可调）。
@@ -43,25 +47,30 @@ fun GlassCard(
     // 卡片内部会出现一块比边缘更亮的矩形（用户反馈的"白块"）。
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val alpha = LocalCardAlpha.current.coerceIn(0.35f, 1f)
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(AuiRadius.Card)
+    // 深色保持用户 alpha 直出，浅色再叠 0.92 的近实底：深色卡面本来就暗，
+    // 再压透明度会与壁纸糊在一起，这是 AUI-0 验收记录里的明确豁免。
     val fill = if (isDark) {
         MaterialTheme.colorScheme.surface.copy(alpha = alpha)
     } else {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.92f * alpha)
+        MaterialTheme.colorScheme.surface.copy(alpha = AuiAlpha.Card * alpha)
     }
     // 用 Box 手绘底色，不用 Surface：Surface 在深色/带透明度时会叠一层
     // elevation 染色，卡片内部会出现一块比边缘更亮的矩形（用户反馈的"白块"）。
     Box(
         modifier = modifier
+            .shadow(elevation = 1.dp, shape = shape, clip = false)
             .clip(shape)
             .background(fill, shape)
             .border(
-                width = 0.5.dp,
+                width = AuiSize.CardBorder,
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color.White.copy(alpha = if (isDark) 0.10f else 0.16f),
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        Color.White.copy(
+                            alpha = if (isDark) AuiAlpha.CardHighlightDark else AuiAlpha.CardHighlight,
+                        ),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = AuiAlpha.Hairline),
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = AuiAlpha.Hairline),
                     ),
                 ),
                 shape = shape,
