@@ -112,77 +112,6 @@ internal fun LiuShuiAddSheet(
             )
 
             Spacer(Modifier.height(16.dp))
-            Text("流水类型", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.height(6.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(-1 to "扣款", 1 to "收款").forEachIndexed { index, (value, label) ->
-                    SegmentedButton(
-                        selected = direction == value,
-                        onClick = { direction = value },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                    ) { Text(label) }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { raw ->
-                    amountText = raw.filter { it.isDigit() || it == '.' }.take(11)
-                    localError = null
-                },
-                label = { Text("金额") },
-                prefix = { Text("¥") },
-                singleLine = true,
-                isError = amountText.isNotBlank() && amountCents == null,
-                supportingText = {
-                    Text(
-                        if (amountText.isNotBlank() && amountCents == null) "填 12 或 12.34 这样，必须大于 0"
-                        else "最多两位小数",
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = counterpart,
-                onValueChange = { counterpart = it },
-                label = { Text("对方商户") },
-                placeholder = { Text("如 淘宝 / 郑州大学食堂") },
-                singleLine = true,
-                supportingText = { Text("留空会显示「${ManualTxnRules.DEFAULT_COUNTERPART}」") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = source,
-                onValueChange = { source = it },
-                label = { Text("来源") },
-                placeholder = { Text("如 生活费 / 工资 / 微信零钱") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (direction < 0) {
-                Spacer(Modifier.height(16.dp))
-                Text("分类", style = MaterialTheme.typography.titleSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "不选就按自动规则归到「${autoCategory.label}」；选了以你选的为准。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                CategoryPicker(
-                    selected = category,
-                    onSelect = { category = it },
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
             Text("交易时间", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
             Surface(
@@ -271,6 +200,77 @@ internal fun LiuShuiAddSheet(
                         },
                     ) { Text("改回现在") }
                 }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text("流水类型", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(6.dp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(-1 to "扣款", 1 to "收款").forEachIndexed { index, (value, label) ->
+                    SegmentedButton(
+                        selected = direction == value,
+                        onClick = { direction = value },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                    ) { Text(label) }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { raw ->
+                    amountText = raw.filter { it.isDigit() || it == '.' }.take(11)
+                    localError = null
+                },
+                label = { Text("金额") },
+                prefix = { Text("¥") },
+                singleLine = true,
+                isError = amountText.isNotBlank() && amountCents == null,
+                supportingText = {
+                    Text(
+                        if (amountText.isNotBlank() && amountCents == null) "填 12 或 12.34 这样，必须大于 0"
+                        else "最多两位小数",
+                    )
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = counterpart,
+                onValueChange = { counterpart = it },
+                label = { Text("对方商户") },
+                placeholder = { Text("如 淘宝 / 郑州大学食堂") },
+                singleLine = true,
+                supportingText = { Text("留空会显示「${ManualTxnRules.DEFAULT_COUNTERPART}」") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = source,
+                onValueChange = { source = it },
+                label = { Text("来源") },
+                placeholder = { Text("如 生活费 / 工资 / 微信零钱") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (direction < 0) {
+                Spacer(Modifier.height(16.dp))
+                Text("分类", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "不选就按自动规则归到「${autoCategory.label}」；选了以你选的为准。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                CategoryPicker(
+                    selected = category,
+                    onSelect = { category = it },
+                )
             }
 
             localError?.let {

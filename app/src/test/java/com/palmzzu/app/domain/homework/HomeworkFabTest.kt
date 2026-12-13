@@ -9,10 +9,11 @@ import org.junit.Test
 class HomeworkFabTest {
 
     @Test
-    fun `默认落点在右侧、避开底部提交条`() {
+    fun `默认落点在右下、避开底部 dock`() {
         val fab = HomeworkFab()
-        assertTrue("默认应贴右侧", fab.xFraction >= 0.8f)
-        assertTrue("默认不应压到底部提交条", fab.yFraction in 0.4f..0.7f)
+        assertTrue("默认应贴右侧", fab.xFraction >= 0.85f)
+        // 用户要求默认放在右下角、dock 上方：0.7–0.85 这一段既贴底又不压到 dock
+        assertTrue("默认应在右下角且避开底部 dock", fab.yFraction in 0.70f..0.85f)
         assertEquals(HomeworkFab.DEFAULT_SIZE_DP, fab.sizeDp, 0.01f)
     }
 

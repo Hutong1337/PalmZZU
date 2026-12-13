@@ -35,7 +35,7 @@ data class HomeworkFab(
     companion object {
         /** 默认落点对着产品图上的红圈：右侧留一指宽、约六成高度（避开底部的提交条）。 */
         const val DEFAULT_X_FRACTION = 0.90f
-        const val DEFAULT_Y_FRACTION = 0.57f
+        const val DEFAULT_Y_FRACTION = 0.78f
         const val DEFAULT_SIZE_DP = 56f
 
         /** 再小就点不准，再大就盖住答题区。 */

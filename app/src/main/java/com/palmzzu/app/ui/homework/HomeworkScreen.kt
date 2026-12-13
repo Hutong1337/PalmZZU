@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Screenshot
@@ -84,6 +86,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +94,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.viewinterop.AndroidView
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.R
 import com.palmzzu.app.domain.homework.CaptureSelection
 import com.palmzzu.app.domain.homework.CaptureShot
@@ -170,7 +174,7 @@ fun HomeworkScreen(
     var showSaveTarget by remember { mutableStateOf(false) }
     // 进页面先弹「选择平台」：不立即加载默认网页，背景（或纯色）留在弹窗后面。
     var platformChosen by rememberSaveable { mutableStateOf(false) }
-    var showPlatformDialog by remember { mutableStateOf(!platformChosen) }
+    var showPlatformDialog by remember { mutableStateOf(false) }
 
     // 记住"这一轮进入已经处理过"，否则从检查页返回、页面重建时 effect 会再跑一次，
     // 又弹出选择平台（用户实测的回归）。token 存 saveable，跨页面重建也在。
@@ -304,7 +308,12 @@ fun HomeworkScreen(
     BackHandler {
         // 同一个手势只处理一次：否则检查页 pop 之后，这次侧滑会继续把 WebView 也退回一页。
         if (BackGuard.allow()) {
-            if (webView.canGoBack()) webView.goBack() else onBack()
+            when {
+                // 弹窗开着 → 只关弹窗，仍停在作业系统
+                showPlatformDialog -> showPlatformDialog = false
+                // 弹窗没开 → 回首页（不是"进入前那一页"）
+                else -> onBack()
+            }
         }
     }
 
@@ -434,7 +443,9 @@ fun HomeworkScreen(
                 val areaHeight = maxHeight
                 // 选平台之前不挂网页：WebView 的白色底会盖住背景，
                 // 弹窗就不是"浮在背景上"了。
-                if (platformChosen) AndroidView(
+                if (!platformChosen) {
+                    WelcomePanel(onPick = { showPlatformDialog = true })
+                } else AndroidView(
                     factory = { webView },
                     // 作业系统是底栏 tab，悬浮 dock 会压住网页最下面一截
                     // （学习通的「新用户注册 / 验证码登录」正好在那里），底部留出 dock 的高度。
@@ -462,7 +473,7 @@ fun HomeworkScreen(
                     )
                 }
 
-                CheckEntryFab(
+                if (platformChosen) CheckEntryFab(
                     fab = fabState,
                     editing = fabEditing,
                     areaWidth = areaWidth,
@@ -633,12 +644,8 @@ fun HomeworkScreen(
             currentUrl = url,
             // 首次进入：点外部不关（必须选一个），但**返回手势要能退出**；
             // 之后从顶栏切换时，返回只是关掉弹窗。
-            dismissible = platformChosen,
+            dismissible = true,
             onDismiss = { showPlatformDialog = false },
-            onExit = {
-                showPlatformDialog = false
-                onBack()
-            },
             onPick = { next ->
                 showPlatformDialog = false
                 platformChosen = true
@@ -866,6 +873,49 @@ private fun CheckEntryFab(
     }
 }
 
+/** 未选平台时的首屏：标题 + 一句说明 + 选择平台按钮 */
+@Composable
+private fun WelcomePanel(onPick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+    // 直接压在背景花纹上读不清，套一层玻璃卡
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            "欢迎进入作业系统",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "一站式解决频繁切换平台的作业困境",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = onPick,
+            modifier = Modifier.height(48.dp),
+        ) {
+            Text("选择平台", style = MaterialTheme.typography.titleSmall)
+        }
+    }
+    }
+    }
+}
+
 /** 平台切换弹窗：代替原来网页上方那条 chip，两个平台二选一。 */
 @Composable
 private fun PlatformPickerDialog(
@@ -885,7 +935,14 @@ private fun PlatformPickerDialog(
             dismissOnBackPress = true,
             dismissOnClickOutside = dismissible,
         ),
-        title = { Text("选择平台") },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("选择平台", modifier = Modifier.weight(1f))
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "关闭")
+                }
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlatformOption(

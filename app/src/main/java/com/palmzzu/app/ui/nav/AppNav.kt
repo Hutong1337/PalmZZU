@@ -294,8 +294,10 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     )
     // 四个主页面共用一张背景（首页 / 流水 / 作业系统 / 更多）；
     // 课表仍走上面的 wallpaperActive，两套互不影响。
-    // 背景对所有页面生效（课表有自己的壁纸，会盖在上面）
-    val appBgActive = prefs.appBackgroundEnabled
+    // 统一背景对其余页面生效；**课表除外** —— 课表有自己的壁纸，
+    // 两套叠在一起会让"课表背景设置"看起来不生效（用户反馈）。
+    val appBgActive = prefs.appBackgroundEnabled &&
+        currentRoute != Destination.SCHEDULE.route
     val appBackground = if (appBgActive) {
         rememberAppBackground(
             path = prefs.appBackgroundPath,
@@ -591,14 +593,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 }
                 composable(ROUTE_HOMEWORK) {
                     HomeworkScreen(
-                        onBack = {
-                            // 回到进入作业系统之前的那个页面；不要在 tab 上 popBackStack
-                            if (previousTabRoute != Destination.HOMEWORK.route) {
-                                switchTab(previousTabRoute)
-                            } else {
-                                navController.popBackStack()
-                            }
-                        },
+                        // 作业系统的返回手势统一回首页（见 HomeworkScreen 里的说明），
+                        // 不再回到"进入前那一页"
+                        onBack = { switchTab(Destination.TODAY.route) },
                         entryToken = homeworkEntryTick,
                     )
                 }
