@@ -1,14 +1,18 @@
 package com.palmzzu.app.ui.liushui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -30,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +46,10 @@ import com.palmzzu.app.domain.BudgetPeriod
 import com.palmzzu.app.domain.BudgetStatus
 import com.palmzzu.app.domain.BudgetVerdict
 import com.palmzzu.app.domain.PeriodReview
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.numberStyle
+import com.palmzzu.app.ui.theme.AuiSize
 import kotlin.math.roundToLong
 
 /**
@@ -54,21 +63,15 @@ internal fun BudgetLimitsCard(
     statuses: List<BudgetStatus>,
     onEdit: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-    ) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("消费额度", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                IconButton(onClick = onEdit, modifier = Modifier.size(28.dp)) {
+                Text("消费额度", style = AuiType.CardTitle, modifier = Modifier.weight(1f))
+                IconButton(onClick = onEdit, modifier = Modifier.size(AuiSize.Touch)) {
                     Icon(
                         Icons.Filled.Edit,
                         contentDescription = "设置消费额度",
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(AuiSize.IconAction),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -77,7 +80,7 @@ internal fun BudgetLimitsCard(
             if (!limits.hasAny) {
                 Text(
                     "还没有设置额度。设了之后，今日/本周/本月的支出一旦超线就会变红提醒。",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AuiType.Body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
@@ -93,25 +96,51 @@ internal fun BudgetLimitsCard(
 private fun BudgetStatusRow(status: BudgetStatus) {
     val exceeded = status.exceeded
     val color = if (exceeded) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val fraction = if (status.limitCents > 0) {
+        (status.spentCents.toFloat() / status.limitCents).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     Column(Modifier.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 status.period.label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 "¥" + formatMoney(status.spentCents) + " / ¥" + formatMoney(status.limitCents),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (exceeded) FontWeight.SemiBold else FontWeight.Normal,
+                style = numberStyle(AuiType.RowTitle),
                 color = color,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(
+                        if (exceeded) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    ),
             )
         }
         if (exceeded) {
             Text(
                 "已超出 ¥" + formatMoney(status.spentCents - status.limitCents) + "，注意控制支出",
-                style = MaterialTheme.typography.bodySmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.error,
             )
         }

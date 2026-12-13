@@ -55,8 +55,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.palmzzu.app.ui.components.AuiListRow
+import com.palmzzu.app.ui.components.AuiNumber
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.numberStyle
+import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -212,16 +218,14 @@ fun LiuShuiScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                title = { Text("流水") },
+            AuiTopBar(
+                title = "流水",
                 actions = {
-                    IconButton(onClick = { showDeleteDialog = true }) {
-                        Icon(
-                            Icons.Filled.DeleteSweep,
-                            contentDescription = "删除流水",
-                        )
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.DeleteSweep,
+                        contentDescription = "删除流水",
+                        onClick = { showDeleteDialog = true },
+                    )
                 },
             )
         },
@@ -243,21 +247,21 @@ fun LiuShuiScreen(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shadowElevation = 4.dp,
-                modifier = Modifier.padding(bottom = DOCK_CLEARANCE - 32.dp),
+                modifier = Modifier.padding(bottom = DOCK_CLEARANCE - 8.dp),
             ) {
                 Row(
                     modifier = Modifier
-                        .height(32.dp)
-                        .padding(start = 10.dp, end = 12.dp),
+                        .height(AuiSize.Touch)
+                        .padding(start = 14.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Filled.Add,
                         contentDescription = null,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text("记一笔", fontSize = 11.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("记一笔", style = AuiType.Button)
                 }
             }
         },
@@ -672,35 +676,32 @@ private fun DeleteSelectionBar(
 
 @Composable
 private fun SummaryCard(summary: LiuShuiViewModel.Summary) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = cardSurface(MaterialTheme.colorScheme.secondaryContainer),
-        ),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            SummaryRow("今日", summary.todayExpenseCents, summary.todayIncomeCents)
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
-            Spacer(Modifier.height(12.dp))
-            SummaryRow("本周", summary.weekExpenseCents, summary.weekIncomeCents)
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f))
-            Spacer(Modifier.height(12.dp))
-            SummaryRow("本月", summary.monthExpenseCents, summary.monthIncomeCents)
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("本月", style = AuiType.CardTitle)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "收支概览",
+                    style = AuiType.Meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                AmountBlock("支出", summary.monthExpenseCents, negative = true)
+                AmountBlock("收入", summary.monthIncomeCents, negative = false)
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                CompactAmount("今日", summary.todayExpenseCents, summary.todayIncomeCents)
+                CompactAmount("本周", summary.weekExpenseCents, summary.weekIncomeCents)
+            }
         }
-    }
-}
-
-/** 汇总卡里的一行：周期标签 + 支出/收入两个大数字。 */
-@Composable
-private fun SummaryRow(label: String, expenseCents: Long, incomeCents: Long) {
-    Text(label, style = MaterialTheme.typography.labelMedium)
-    Spacer(Modifier.height(4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        AmountBlock("支出", expenseCents, negative = true)
-        AmountBlock("收入", incomeCents, negative = false)
     }
 }
 
@@ -709,15 +710,41 @@ private fun AmountBlock(label: String, cents: Long, negative: Boolean) {
     Column {
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f),
+            style = AuiType.Meta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        AuiNumber(
+            value = (if (negative) "−" else "+") + formatMoney(cents),
+            style = AuiType.Amount,
+            color = if (negative) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        )
+    }
+}
+
+@Composable
+private fun CompactAmount(label: String, expenseCents: Long, incomeCents: Long) {
+    Column {
         Text(
-            (if (negative) "−" else "+") + formatMoney(cents),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            label,
+            style = AuiType.Meta,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "−" + formatMoney(expenseCents),
+                style = numberStyle(AuiType.RowTitle),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                "+" + formatMoney(incomeCents),
+                style = numberStyle(AuiType.RowTitle),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
     }
 }
 
@@ -730,13 +757,7 @@ private fun ImportCard(
     onPickWechat: () -> Unit,
     onShowHelp: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
-        ),
-    ) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -987,7 +1008,7 @@ private fun TransactionList(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     day.format(dayFormat),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -1005,7 +1026,7 @@ private fun TransactionList(
             Spacer(Modifier.height(8.dp))
             Text(
                 "只显示最近 $limit 笔，其余仍在库里。",
-                style = MaterialTheme.typography.bodySmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1046,7 +1067,7 @@ private fun TransactionRow(
         .format(DateTimeFormatter.ofPattern("HH:mm"))
     val amountColor = when {
         !txn.counted -> MaterialTheme.colorScheme.onSurfaceVariant
-        txn.direction < 0 -> MaterialTheme.colorScheme.error
+        txn.direction < 0 -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.primary
     }
     val sign = when {
@@ -1074,7 +1095,7 @@ private fun TransactionRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     title,
-                    style = scaled(MaterialTheme.typography.bodyMedium),
+                    style = scaled(AuiType.RowTitle),
                     color = bodyColor,
                     maxLines = 1,
                     // 标签先量、标题后分剩余宽度：名字再长也不会把来源标识挤掉
@@ -1088,7 +1109,7 @@ private fun TransactionRow(
                     ) {
                         Text(
                             label,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = AuiType.Micro,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                         )
@@ -1099,14 +1120,14 @@ private fun TransactionRow(
                 listOfNotNull(time, txn.status.ifBlank { txn.type }, category?.label)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
-                style = scaled(MaterialTheme.typography.bodySmall),
+                style = scaled(AuiType.Meta),
                 color = subColor,
                 maxLines = 1,
             )
             if (noteText.isNotBlank()) {
                 Text(
                     noteText,
-                    style = scaled(MaterialTheme.typography.bodySmall),
+                    style = scaled(AuiType.Meta),
                     color = subColor.copy(alpha = 0.75f),
                     maxLines = 1,
                 )
@@ -1114,8 +1135,7 @@ private fun TransactionRow(
         }
         Text(
             sign + formatMoney(txn.amountCents),
-            style = scaled(MaterialTheme.typography.bodyMedium),
-            fontWeight = FontWeight.Medium,
+            style = numberStyle(scaled(AuiType.RowTitle)),
             color = amountColor,
         )
     }
@@ -1127,43 +1147,14 @@ private fun LiuShuiEntryCard(
     subtitle: String,
     onOpen: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.CreditCard,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    GlassCard(Modifier.fillMaxWidth()) {
+        AuiListRow(
+            title = title,
+            subtitle = subtitle,
+            icon = Icons.Filled.CreditCard,
+            onClick = onOpen,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -1317,17 +1308,11 @@ private fun FilterSummaryCard(
     count: Int,
     evaluation: PeriodReview?,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = cardSurface(MaterialTheme.colorScheme.surfaceContainerLow),
-        ),
-    ) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(
                 title,
-                style = MaterialTheme.typography.labelMedium,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
@@ -1337,13 +1322,12 @@ private fun FilterSummaryCard(
                 Column {
                     Text(
                         "笔数",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         "$count 笔",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = numberStyle(AuiType.RowTitle),
                     )
                 }
             }
@@ -1384,17 +1368,16 @@ private fun FilteredAmount(label: String, cents: Long, negative: Boolean) {
     Column {
         Text(
             label,
-            style = MaterialTheme.typography.labelSmall,
+            style = AuiType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             (if (negative) "−" else "+") + formatMoney(cents),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (negative && cents > 0) {
-                MaterialTheme.colorScheme.error
-            } else {
+            style = numberStyle(AuiType.RowTitle),
+            color = if (negative) {
                 MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.primary
             },
         )
     }
