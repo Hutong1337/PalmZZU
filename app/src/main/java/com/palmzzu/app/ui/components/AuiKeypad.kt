@@ -24,7 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.palmzzu.app.ui.theme.AuiAlpha
+import com.palmzzu.app.ui.theme.AuiRadius
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
@@ -42,7 +44,8 @@ fun AuiKeypad(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(AuiRadius.Tile)
+    val keyStyle = AuiType.PageTitle.copy(fontSize = 15.sp)
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -81,7 +84,7 @@ fun AuiKeypad(
                         } else {
                             Text(
                                 text = key,
-                                style = AuiType.PageTitle,
+                                style = keyStyle,
                                 color = scheme.onSurface,
                             )
                         }
