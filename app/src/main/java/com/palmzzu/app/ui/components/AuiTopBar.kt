@@ -1,0 +1,131 @@
+package com.palmzzu.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.AuiSpacing
+import com.palmzzu.app.ui.theme.PalmZZUTheme
+
+/**
+ * AUI 统一顶栏：48dp 内容高 + 状态栏 inset，透明底。
+ *
+ * 与 M3 TopAppBar 的 64dp 不同，样稿是 48dp；标题单行省略，
+ * 返回/动作都保持 48dp 触控区。
+ */
+@Composable
+fun AuiTopBar(
+    title: String,
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    transparent: Boolean = true,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (transparent) Modifier
+                else Modifier.background(scheme.surface),
+            )
+            .windowInsetsPadding(WindowInsets.statusBars),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(AuiSize.TopBar)
+                .padding(
+                    start = if (onBack != null) 0.dp else AuiSpacing.Page,
+                    end = 4.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(AuiSize.Touch),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(AuiSize.IconBack),
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = AuiType.PageTitle,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = if (onBack != null) 2.dp else 0.dp),
+            )
+            actions()
+        }
+    }
+}
+
+@Composable
+fun AuiTopBarAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(AuiSize.Touch),
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(AuiSize.IconAction),
+        )
+    }
+}
+
+@Preview(name = "AuiTopBar · 浅色", showBackground = true)
+@Composable
+private fun AuiTopBarPreview() {
+    PalmZZUTheme {
+        AuiTopBar(
+            title = "首页",
+            onBack = {},
+            actions = {
+                AuiTopBarAction(
+                    icon = Icons.Filled.MoreVert,
+                    contentDescription = "更多",
+                    onClick = {},
+                )
+            },
+        )
+    }
+}

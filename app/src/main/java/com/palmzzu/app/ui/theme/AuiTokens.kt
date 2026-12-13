@@ -34,6 +34,7 @@ object AuiSize {
     val DockRadius = 29.dp
     val DockMargin = 12.dp
     val IconTile = 32.dp
+    val IconTileGlyph = 17.dp
     val IconAction = 20.dp
     val IconBack = 22.dp
     val IconChevron = 15.dp
