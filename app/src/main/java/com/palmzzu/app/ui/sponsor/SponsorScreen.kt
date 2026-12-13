@@ -621,8 +621,7 @@ private fun StickyCtaBar(
 @Composable
 private fun Footnote(modifier: Modifier = Modifier) {
     Text(
-        text = "赞助所得归开发者个人，与上游作者及学校无关。默认下载源仍是 GitHub；" +
-            "国内镜像只同步同一版本，不早于、不优先。",
+        text = "赞助所得归开发者个人，与上游作者及学校无关。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier,
