@@ -302,7 +302,7 @@ private fun TierCard() {
             TierDivider()
             TierRow(
                 price = "¥20.26",
-                tagline = "超大份水果捞",
+                tagline = "请胡同吃一份超大份水果捞",
                 perks = listOf("含 ¥6.66 档全部内容", "富哥专属（详见爱发电页面）"),
             )
             Text(
