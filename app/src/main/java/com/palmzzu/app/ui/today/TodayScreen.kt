@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AcUnit
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -32,9 +30,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import com.palmzzu.app.ui.components.GlassCard
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,9 +41,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.palmzzu.app.ui.components.AuiListRow
+import com.palmzzu.app.ui.components.AuiNumber
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.StatusPill
+import com.palmzzu.app.ui.components.numberStyle
+import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.AuiSpacing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -61,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -119,21 +126,26 @@ fun TodayScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                title = { Text("首页") },
+            AuiTopBar(
+                title = "首页",
                 actions = {
                     // 学习记录从底栏挪到这里：底栏正中那一格让给了「作业系统」，
                     // 记录本身还是高频入口，放首页右上角一步可达。
-                    IconButton(onClick = onOpenFocus) {
-                        Icon(Icons.Filled.Timer, contentDescription = "学习记录")
-                    }
-                    IconButton(onClick = { showModuleEditor = true }) {
-                        Icon(Icons.Filled.Tune, contentDescription = "自定义首页模块")
-                    }
-                    IconButton(onClick = onOpenDiagnostics) {
-                        Icon(Icons.Filled.MoreHoriz, contentDescription = "登录状态")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Timer,
+                        contentDescription = "学习记录",
+                        onClick = onOpenFocus,
+                    )
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Tune,
+                        contentDescription = "自定义首页模块",
+                        onClick = { showModuleEditor = true },
+                    )
+                    AuiTopBarAction(
+                        icon = Icons.Filled.MoreHoriz,
+                        contentDescription = "登录状态",
+                        onClick = onOpenDiagnostics,
+                    )
                 },
             )
         },
@@ -142,12 +154,12 @@ fun TodayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = AuiSpacing.Page)
                 .verticalScroll(rememberScrollState())
                 // 悬浮 dock 是覆盖层：内容从胶囊底下穿过，这里垫出尾部余量，
                 // 让"校园卡"那最后一个卡能完整滚出胶囊（见 DOCK_CLEARANCE）。
                 .padding(bottom = DOCK_CLEARANCE),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(AuiSpacing.Section),
         ) {
             Spacer(Modifier.height(4.dp))
 
@@ -303,19 +315,37 @@ private fun SnapshotStateList<Pair<String, Boolean>>.move(from: Int, to: Int) {
 
 @Composable
 private fun LoginPromptCard(onOpenLogin: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
+    Surface(
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(AuiRadius.Card),
+        color = MaterialTheme.colorScheme.primaryContainer,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("未登录", style = MaterialTheme.typography.titleMedium)
-            Text("登录后可以查看电费、校园卡、课表与图书馆。", style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = onOpenLogin) {
+        Column(
+            Modifier.padding(AuiSpacing.Card),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "未登录",
+                style = AuiType.CardTitle,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Text(
+                "登录后可以查看电费、校园卡、课表与图书馆。",
+                style = AuiType.Body,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+            )
+            Button(
+                onClick = onOpenLogin,
+                shape = RoundedCornerShape(AuiRadius.Button),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier.defaultMinSize(minHeight = AuiSize.Touch),
+            ) {
                 Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
-                Text("登录")
+                Text("登录", style = AuiType.Button)
             }
         }
     }
@@ -331,17 +361,32 @@ private fun ElectricityCard(
     val allEmpty = state.light.kwh == null && state.ac.kwh == null
 
     GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.padding(AuiSpacing.Card),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.size(8.dp))
-                Text("宿舍电量", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
+                Text(
+                    "宿舍电量",
+                    style = AuiType.CardTitle,
+                    modifier = Modifier.weight(1f),
+                )
                 if (state.loading) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp,
+                    )
                 } else {
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                    IconButton(
+                        onClick = onRefresh,
+                        modifier = Modifier.size(AuiSize.Touch),
+                    ) {
+                        Icon(
+                            Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(AuiSize.IconAction),
+                        )
                     }
                 }
             }
@@ -349,11 +394,17 @@ private fun ElectricityCard(
             if (allEmpty && state.light.error == null && state.ac.error == null) {
                 Text(
                     if (state.loggedIn) "还没有读数，点右上角刷新试试" else "登录后查看",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = AuiType.Body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (!state.loggedIn) {
-                    OutlinedButton(onClick = onOpenLogin) { Text("去登录") }
+                    OutlinedButton(
+                        onClick = onOpenLogin,
+                        shape = RoundedCornerShape(AuiRadius.Button),
+                        modifier = Modifier.defaultMinSize(minHeight = AuiSize.Touch),
+                    ) {
+                        Text("去登录", style = AuiType.Button)
+                    }
                 }
                 return@Column
             }
@@ -364,33 +415,42 @@ private fun ElectricityCard(
                 (state.light.roomId.isBlank() && state.ac.roomId.isNotBlank())
             if (single) {
                 val meter = state.light.takeIf { it.roomId.isNotBlank() } ?: state.ac
-                MeterRow(
-                    icon = Icons.Filled.Bolt,
-                    label = "电量",
-                    meter = meter,
-                )
+                ElectricityHeadline(label = "电量", meter = meter)
+            } else if (LocalDensity.current.fontScale >= 1.3f) {
+                // 两套表独立计费，不能相加；大字号下半列放不下 28sp 大数，改为纵向。
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ElectricityHeadline(label = "照明", meter = state.light)
+                    ElectricityHeadline(label = "空调", meter = state.ac)
+                }
             } else {
-                MeterRow(
-                    icon = Icons.Filled.Lightbulb,
-                    label = "照明",
-                    meter = state.light,
-                )
-                MeterRow(
-                    icon = Icons.Filled.AcUnit,
-                    label = "空调",
-                    meter = state.ac,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    ElectricityHeadline(
+                        label = "照明",
+                        meter = state.light,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ElectricityHeadline(
+                        label = "空调",
+                        meter = state.ac,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             if (state.roomHint.isNotEmpty()) {
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = state.roomHint,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.weight(1f))
                     val newest = listOfNotNull(state.light.fetchedAt, state.ac.fetchedAt).maxOrNull()
                     val oldest = listOfNotNull(state.light.fetchedAt, state.ac.fetchedAt).minOrNull()
                     val label = when {
@@ -400,7 +460,7 @@ private fun ElectricityCard(
                     }
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = numberStyle(AuiType.Meta),
                         color = if (state.stale) {
                             MaterialTheme.colorScheme.error
                         } else {
@@ -412,13 +472,14 @@ private fun ElectricityCard(
 
             // 近 7 天迷你趋势 + 摘要行：数字给在门口，完整柱状图去电费页看（整卡可点）
             if (state.trendTotalKwh > 0.0) {
-                HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
                 MiniTrend(state.trend)
-                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "近 7 天合计 ${formatKwh(state.trendTotalKwh)} 度 · 约 ¥${formatKwh(state.trendCost)}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = numberStyle(AuiType.Meta),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
@@ -426,55 +487,62 @@ private fun ElectricityCard(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.outline,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(AuiSize.IconChevron),
                     )
                 }
             }
 
             listOfNotNull(state.light.error, state.ac.error).distinct().forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                Text(
+                    it,
+                    style = AuiType.Meta,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun MeterRow(icon: ImageVector, label: String, meter: MeterUi) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Icon(
-            icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(48.dp))
-
+private fun ElectricityHeadline(
+    label: String,
+    meter: MeterUi,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = label,
+                style = AuiType.Meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val kwh = meter.kwh
+            if (kwh != null && kwh < EnergyStats.LOW_KWH) {
+                StatusPill(
+                    text = if (kwh < 0) "已欠费" else "偏低",
+                    tint = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
         if (meter.kwh == null) {
             Text(
                 text = if (meter.error != null) "查询失败" else "—",
-                style = MaterialTheme.typography.bodyMedium,
+                style = AuiType.Amount,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Text(
-                text = "${formatKwh(meter.kwh)} 度",
-                style = MaterialTheme.typography.headlineSmall,
+            AuiNumber(
+                value = formatKwh(meter.kwh),
+                suffix = "kWh 可用",
+                style = AuiType.Amount,
+                color = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.width(8.dp))
-            if (meter.kwh < 0) {
-                Text(
-                    "已欠费",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            } else if (meter.kwh < EnergyStats.LOW_KWH) {
-                Text(
-                    "电量偏低",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
         }
     }
 }
@@ -492,32 +560,14 @@ private fun LibraryEntryCard(
     subtitle: String,
     onOpen: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-            )
-        }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        AuiListRow(
+            title = title,
+            subtitle = subtitle,
+            icon = icon,
+            onClick = onOpen,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -529,32 +579,52 @@ private fun LibraryEntryCard(
 private fun MiniTrend(bars: List<UsageTrendBar>) {
     val maxTotal = bars.maxOf { it.light + it.ac }.coerceAtLeast(0.1)
     Row(
-        modifier = Modifier.fillMaxWidth().height(32.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.fillMaxWidth().height(34.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        bars.forEach { bar ->
+        bars.forEachIndexed { index, bar ->
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 verticalArrangement = Arrangement.Bottom,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val totalDp = 32.0 * (bar.light + bar.ac) / maxTotal
+                val totalDp = 34.0 * (bar.light + bar.ac) / maxTotal
                 if (totalDp > 0.5) {
-                    val lightDp = 32.0 * bar.light / maxTotal
+                    val isToday = index == bars.lastIndex
+                    val lightDp = 34.0 * bar.light / maxTotal
                     if (lightDp >= 1.0) {
                         Box(
                             Modifier
-                                .fillMaxWidth(0.55f)
+                                .fillMaxWidth(0.62f)
                                 .height(lightDp.dp)
-                                .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
-                                .background(MaterialTheme.colorScheme.primary),
+                                .clip(
+                                    RoundedCornerShape(
+                                        topStart = 4.dp,
+                                        topEnd = 4.dp,
+                                    ),
+                                )
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(
+                                        alpha = if (isToday) 0.62f else 0.22f,
+                                    ),
+                                ),
                         )
                     }
                     Box(
                         Modifier
-                            .fillMaxWidth(0.55f)
-                            .height((32.0 * bar.ac / maxTotal).dp)
-                            .background(MaterialTheme.colorScheme.tertiary),
+                            .fillMaxWidth(0.62f)
+                            .height((34.0 * bar.ac / maxTotal).dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    bottomStart = 2.dp,
+                                    bottomEnd = 2.dp,
+                                ),
+                            )
+                            .background(
+                                MaterialTheme.colorScheme.tertiary.copy(
+                                    alpha = if (isToday) 0.90f else 0.55f,
+                                ),
+                            ),
                     )
                 } else {
                     Spacer(Modifier.height(2.dp))

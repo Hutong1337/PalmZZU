@@ -12,15 +12,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.EditCalendar
-import androidx.compose.material3.Card
+import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.AuiSpacing
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -103,37 +104,39 @@ fun TodayCustomScheduleCard(
 ) {
     if (entries.isEmpty()) return
     GlassCard(modifier = modifier.fillMaxWidth().clickable(onClick = onOpenSchedule)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.padding(AuiSpacing.Card),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.EditCalendar,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(AuiSize.IconAction),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("今天的日程", style = MaterialTheme.typography.titleMedium)
+                Text("今天的日程", style = AuiType.CardTitle)
                 Spacer(Modifier.weight(1f))
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(AuiSize.IconChevron),
                 )
             }
             entries.forEach { entry ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                     Text(
                         text = TodayTimeline.clock(entry.startMin),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(46.dp),
+                        modifier = Modifier.width(40.dp),
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = entry.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
+                            style = AuiType.RowTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -143,7 +146,7 @@ fun TodayCustomScheduleCard(
                         ).joinToString(" · ")
                         Text(
                             text = detail,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AuiType.Meta,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -153,7 +156,7 @@ fun TodayCustomScheduleCard(
             }
             Text(
                 text = "这些是你自己在课表里加的日程，点进去可以改时间或删掉。",
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Micro,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

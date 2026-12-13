@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +99,8 @@ import com.palmzzu.app.ui.settings.WidgetSettingsScreen
 import androidx.compose.foundation.Image
 import androidx.compose.ui.layout.ContentScale
 import com.palmzzu.app.ui.components.AppBackgroundSpec
+import com.palmzzu.app.ui.components.AuiDock
+import com.palmzzu.app.ui.components.AuiDockItem
 import com.palmzzu.app.ui.components.LocalAppBackground
 import com.palmzzu.app.ui.components.LocalCardAlpha
 import com.palmzzu.app.ui.components.PhotoBackgroundLayers
@@ -317,10 +320,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
     val anyBackground = (wallpaperActive && wallpaper != null) ||
         (appBgActive && appBackground != null)
     val transparentBar = anyBackground && prefs.wallpaperNavBar
-    // dock 胶囊的透明度：壁纸模式尊重"透明导航栏"偏好（更透），其余页面 0.5 ——
-    // 半透明 + 细描边 + 无阴影，是所有页面同一套配方：胶囊融进页面底色，
-    // 不再出现"一圈不是背景色的色带"（surfaceContainerHighest 实底 + 渐变衬底的教训）。
-    val dockAlpha = if (transparentBar) 0.35f else 0.5f
+    // dock 胶囊的透明度：按 AUI 决策 1 收到 0.72–0.78，壁纸透明档取更透的一侧。
+    // 保留细描边与轻影，避免内容从图标/标签下透出来打架。
+    val dockAlpha = if (transparentBar) 0.72f else 0.78f
     // dock 同样跟「生效深浅」同口径：深色非壁纸档直接用页面的 surface（保留颜色/
     // 对比度染色后也一致），无手工混合。rc6 又拆掉两处深色暗源：
     // ① 6dp 投影在深底上是一圈"更黑的晕"，深色非壁纸档降到 1dp tonal 微浮起；
@@ -336,6 +338,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         dockDark -> 1.dp
         else -> 6.dp
     }
+    // 决策 1：大字号下 dock 退化为纯图标，避免标签被裁。
+    val showDockLabels = LocalDensity.current.fontScale < 1.3f
 
     // 「更多」图标的更新红点：开屏静默查一次（MainActivity），更多页手动查也共享同一份状态。
     // 判定口径在 core.AppVersion.shouldShowDot：屏蔽只认具体版本，之后出的新版仍会提醒。
@@ -669,97 +673,43 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                                 detectTapGestures { /* 消费掉 tap，不下传 */ }
                             },
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(28.dp),
-                            color = dockColor,
-                            tonalElevation = dockElevation,
-                            shadowElevation = 0.dp,
-                            border = BorderStroke(
-                                0.5.dp,
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.25f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                                    ),
-                                ),
-                            ),
+                        AuiDock(
+                            items = dockDestinations.map { destination ->
+                                AuiDockItem(
+                                    label = if (destination == Destination.HOMEWORK) {
+                                        "作业"
+                                    } else {
+                                        destination.label
+                                    },
+                                    icon = destination.icon,
+                                    outlinedIcon = destination.outlinedIcon,
+                                    contentDescription = destination.label,
+                                    badge = destination == Destination.CAMPUS && hasUpdate,
+                                )
+                            },
+                            selectedIndex = dockDestinations.indexOfFirst { it.route == currentRoute },
+                            onSelect = { index ->
+                                val destination = dockDestinations[index]
+                                if (destination.route == Destination.HOMEWORK.route) {
+                                    homeworkEntryTick++
+                                    // 记住"从哪来"，供选择平台界面的返回手势使用
+                                    currentRoute?.let { previousTabRoute = it }
+                                }
+                                switchTab(destination.route)
+                            },
+                            showLabels = showDockLabels,
+                            containerColor = dockColor,
+                            shadowElevation = dockElevation,
                             modifier = Modifier
                                 .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 8.dp)
-                                .fillMaxWidth()
-                                .height(56.dp)
-                                .shadow(
-                                    elevation = dockElevation,
-                                    shape = RoundedCornerShape(28.dp),
-                                    clip = false,
-                                ),
-                        ) {
-                            Row(
-                                Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                            ) {
-                                dockDestinations.forEach { destination ->
-                                    val selected = currentRoute == destination.route
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                            .clickable {
-                                                if (destination.route == Destination.HOMEWORK.route) {
-                                                    homeworkEntryTick++
-                                                    // 记住"从哪来"，供选择平台界面的返回手势使用
-                                                    currentRoute?.let { previousTabRoute = it }
-                                                }
-                                                switchTab(destination.route)
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    when {
-                                                        !selected -> Color.Transparent
-                                                        // 深色下选中泡用 primaryContainer：比默认的
-                                                        // secondaryContainer（深色调 30）亮一档，且与
-                                                        // 「保留颜色」主色底是同一色相家族，更协调；
-                                                        // 浅色维持 secondaryContainer 原配方
-                                                        dockDark -> MaterialTheme.colorScheme.primaryContainer
-                                                        else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
-                                                    },
-                                                ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                if (selected) destination.icon else destination.outlinedIcon,
-                                                contentDescription = destination.label,
-                                                tint = when {
-                                                    !selected -> MaterialTheme.colorScheme.onSurfaceVariant
-                                                    dockDark -> MaterialTheme.colorScheme.onPrimaryContainer
-                                                    else -> MaterialTheme.colorScheme.primary
-                                                },
-                                                modifier = Modifier.size(23.dp),
-                                            )
-                                            // 「检测更新」红点只挂在「更多」图标上：
-                                            // 有新 release 时用户不点进更多页也能看到，
-                                            // 点了就走 switchTab —— 比弹窗打扰温和得多。
-                                            if (destination == Destination.CAMPUS && hasUpdate) {
-                                                Box(
-                                                    Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(x = 1.dp, y = (-1).dp)
-                                                        .size(9.dp)
-                                                        .clip(CircleShape)
-                                                        .background(MaterialTheme.colorScheme.error),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                                .padding(
+                                    start = 12.dp,
+                                    end = 12.dp,
+                                    top = 8.dp,
+                                    bottom = 12.dp,
+                                )
+                                .fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -780,11 +730,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
 }
 
 /**
- * 悬浮 dock 为「滚动内容」预留下的底部余量：胶囊 56 + 上下边距 16 = 72，再加 16 呼吸。
+ * 悬浮 dock 为「滚动内容」预留下的底部余量：胶囊 58 + 上 8/下 12 = 78，再加 14 呼吸。
  * dock 是覆盖层后内容全高滚动（从胶囊底下穿过），达各滚动容器把这个值挂到
  * contentPadding 上，**最后一条内容才能完整滚出胶囊、不再永远压在 dock 底下**。
  */
-val DOCK_CLEARANCE = 88.dp
+val DOCK_CLEARANCE = 92.dp
 
 
 /**

@@ -43,7 +43,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.StatusPill
+import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.AuiSpacing
 import com.palmzzu.app.core.ScheduleText
 import com.palmzzu.app.data.repo.ScheduleRepository
 import com.palmzzu.app.domain.FocusRecord
@@ -240,21 +244,24 @@ fun TodayTimelineCard(
     GlassCard(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpenSchedule),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            Modifier.padding(AuiSpacing.Card),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     Icons.Filled.CalendarMonth,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(AuiSize.IconAction),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("今天", style = MaterialTheme.typography.titleMedium)
+                Text("今天", style = AuiType.CardTitle)
                 state.week?.let {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "第 $it 周",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -262,7 +269,7 @@ fun TodayTimelineCard(
                 if (state.dateText.isNotEmpty()) {
                     Text(
                         text = state.dateText,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -270,6 +277,7 @@ fun TodayTimelineCard(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(AuiSize.IconChevron),
                 )
             }
 
@@ -278,7 +286,7 @@ fun TodayTimelineCard(
                 // A2：时长 + 次数。次数是折叠后的"一次学习"数，与 completed 无关
                 // （正计时下 completed 基本恒为 false，数"番茄"会几乎恒为 0，B4）。
                 text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -286,7 +294,7 @@ fun TodayTimelineCard(
             state.nextHint?.let {
                 Text(
                     text = it,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -294,18 +302,21 @@ fun TodayTimelineCard(
             if (!state.loaded) {
                 Text(
                     text = "读取中…",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (state.entries.isEmpty()) {
                 Text(
                     text = "今天没有课，也没有学习记录",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = AuiType.Body,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 TomorrowFirstSection(state.tomorrowFirst)
             } else {
-                HorizontalDivider(Modifier.padding(top = 2.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
                 TimelineList(state)
                 TomorrowFirstSection(state.tomorrowFirst)
             }
@@ -317,10 +328,13 @@ fun TodayTimelineCard(
 @Composable
 private fun TomorrowFirstSection(first: TimelineEntry?) {
     first ?: return
-    HorizontalDivider(Modifier.padding(top = 8.dp))
+    HorizontalDivider(
+        modifier = Modifier.padding(top = 8.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+    )
     Text(
         text = "明天第一节",
-        style = MaterialTheme.typography.labelMedium,
+        style = AuiType.Meta,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     Spacer(Modifier.height(6.dp))
@@ -338,7 +352,7 @@ private fun TimelineList(state: TodayTimelineUi) {
         entries.forEach { entry ->
             val ongoingNow = entry.covers(state.nowMin)
             // 「xx:xx 现在」只画在"等待下一节 / 全天结束"这类非课程时间。
-            // 此刻有段进行中时什么都不插：该段时间栏下方的「进行中」胶囊
+            // 此刻有段进行中时什么都不插：该段标题行的「正在上」药丸
             // 已经标注了此刻，线和空行都不留，时间轴保持连续。
             if (!nowPlaced && (entry.startMin > state.nowMin || ongoingNow)) {
                 if (!ongoingNow) NowRow(state.nowMin)
@@ -359,16 +373,16 @@ private fun NowRow(nowMin: Int) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = TodayTimeline.clock(nowMin),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.width(48.dp),
+            style = AuiType.Meta,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(40.dp),
             textAlign = TextAlign.End,
         )
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(32.dp))
         Text(
             text = "现在",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.error,
+            style = AuiType.Meta,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
 }
@@ -390,36 +404,21 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
     }
 
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        // 左：时间栏；进行中的段把「进行中」标在起止时间下方（时间轴这一侧）
+        // 左：时间栏；进行中的段在右侧标题行标「正在上」药丸
         Column(
-            modifier = Modifier.width(48.dp).padding(top = 2.dp),
+            modifier = Modifier.width(40.dp).padding(top = 2.dp),
             horizontalAlignment = Alignment.End,
         ) {
             Text(
                 text = TodayTimeline.clock(entry.startMin),
-                style = MaterialTheme.typography.labelMedium,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = TodayTimeline.clock(entry.endMin),
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Micro,
                 color = MaterialTheme.colorScheme.outline,
             )
-            if (ongoing) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "进行中",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    // 胶囊底纹与该行内容区的轻底色同色系，远看就是同一段的强调
-                    modifier = Modifier
-                        .background(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
-                            RoundedCornerShape(4.dp),
-                        )
-                        .padding(horizontal = 4.dp, vertical = 1.dp),
-                )
-            }
         }
         Spacer(Modifier.width(8.dp))
         // 中：竖轴 + 圆点
@@ -441,7 +440,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
             )
         }
         Spacer(Modifier.width(8.dp))
-        // 右：内容。「进行中」的段加一层轻底色（与周表头今天列同一手法）；
+        // 右：内容。「正在上」的段加一层轻底色（与周表头今天列同一手法）；
         // 冲突占位行已有红底警示 Surface，不再叠加主题色底。
         Column(
             modifier = if (ongoing && !entry.hasUnresolvedConflict) {
@@ -472,21 +471,21 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                             Icon(Icons.Outlined.WarningAmber, contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("课程冲突", style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            Text("课程冲突", style = AuiType.RowTitle,
+                                color = MaterialTheme.colorScheme.error)
                         }
-                        Text(entry.subtitle, style = MaterialTheme.typography.bodySmall,
+                        Text(entry.subtitle, style = AuiType.Meta,
                             maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text("点按查看课表", style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.error)
+                        Text("点按查看课表", style = AuiType.Micro,
+                            color = MaterialTheme.colorScheme.error)
                     }
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = entryTitle(entry),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (entry.kind == TimelineKind.GAP) FontWeight.Normal else FontWeight.Medium,
+                        style = AuiType.RowTitle,
+                        fontWeight = if (entry.kind == TimelineKind.GAP) FontWeight.Normal else FontWeight.SemiBold,
                         color = titleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -494,11 +493,15 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                         // 不会把右侧内容挤成竖排换行
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (ongoing) {
+                        Spacer(Modifier.width(6.dp))
+                        StatusPill("正在上", withDot = true)
+                    }
                 }
                 entrySubtitle(entry)?.let {
                     Text(
                         text = it,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -507,7 +510,7 @@ private fun TimelineRow(entry: TimelineEntry, nowMin: Int) {
                 if (entry.kind == TimelineKind.COURSE && entry.focusSeconds > 0) {
                     Text(
                         text = "已记录 ${FocusStats.humanDuration(entry.focusSeconds)}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = AuiType.Micro,
                         color = MaterialTheme.colorScheme.tertiary,
                     )
                 }
