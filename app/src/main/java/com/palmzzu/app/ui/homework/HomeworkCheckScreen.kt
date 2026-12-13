@@ -275,7 +275,7 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
             }
 
             Text(
-                "需要先在「更多 → AI 提供商」配置 API Key；照片只在本机，直连你填的服务商。",
+                "需要先在「更多 → AI 服务设置」配置 API Key；照片只在本机，直连你填的服务商。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.outline,
                 textAlign = TextAlign.Center,

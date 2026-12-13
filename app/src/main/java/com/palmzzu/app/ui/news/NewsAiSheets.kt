@@ -97,7 +97,7 @@ internal fun NewsAiDetailSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 提供商") }
+                        Button(onClick = onOpenSettings) { Text("去配置 AI 服务") }
                     }
                     error != null -> {
                         Text(
@@ -209,7 +209,7 @@ internal fun NewsAiOverviewSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 提供商") }
+                        Button(onClick = onOpenSettings) { Text("去配置 AI 服务") }
                     }
                     overview.error != null -> {
                         Text(

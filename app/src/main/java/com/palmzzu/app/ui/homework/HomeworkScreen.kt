@@ -346,6 +346,9 @@ fun HomeworkScreen(
                     }
                 },
                 actions = {
+                    // 还没选平台时不显示这两个入口：欢迎页上它们没有意义，
+                    // 也免得用户在还没加载网页时点开菜单。
+                    if (!platformChosen) return@TopAppBar
                     // 平台切换：以前是网页上方一整条 chip，占掉约 40dp 的作答高度；
                     // 收成顶栏按钮后点开弹窗选，网页能从更靠上的位置开始。
                     IconButton(onClick = { showPlatformDialog = true }) {

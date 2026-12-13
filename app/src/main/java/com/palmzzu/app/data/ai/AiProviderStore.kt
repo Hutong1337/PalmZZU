@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * AI 提供商配置的本地存储。
+ * AI 服务设置的本地存储。
  *
  * ⚠️ 与校园令牌分开文件：
  *  - 校园账号登出时 [com.palmzzu.app.data.auth.TokenStore.clearAll] 会清空令牌，

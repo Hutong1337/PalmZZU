@@ -73,7 +73,7 @@ class HomeworkAiRepository(
     private fun requireConfig(): AiProviderConfig {
         val config = configProvider()
         if (!config.configured) {
-            throw AiException("还没有配置 API Key，先到「更多 → AI 提供商」填一个")
+            throw AiException("还没有配置 API Key，先到「更多 → AI 服务设置」填一个")
         }
         return config
     }

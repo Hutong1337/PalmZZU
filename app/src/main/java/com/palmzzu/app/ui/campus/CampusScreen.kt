@@ -141,8 +141,8 @@ fun CampusScreen(
                 )
                 Entry(
                     Icons.Filled.AutoAwesome,
-                    "AI 提供商",
-                    "资讯摘要 · DeepSeek 或兼容接口",
+                    "AI 服务设置",
+                    "检查作业、提炼资讯 · DeepSeek 或兼容接口",
                     onOpenAiProvider,
                 )
             }

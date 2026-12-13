@@ -22,9 +22,16 @@ data class AiSettingsUi(
     val hasKey: Boolean = false,
     val showKey: Boolean = false,
     val testing: Boolean = false,
+    /** 本轮配置是否通过了连接测试；没通过不允许保存 */
+    val testPassed: Boolean = false,
+    /** 保存成功后弹「AI-key 设置成功」，确认即退出本页 */
+    val showSavedDialog: Boolean = false,
     val message: String? = null,
     val messageIsError: Boolean = false,
-)
+) {
+    /** 只要改动过任一配置，之前那次"测试通过"就作废 */
+    val canSave: Boolean get() = testPassed && !testing
+}
 
 class AiProviderViewModel : ViewModel() {
     private val store = AppGraph.aiProviderStore
@@ -43,22 +50,34 @@ class AiProviderViewModel : ViewModel() {
     val ui: StateFlow<AiSettingsUi> = _ui.asStateFlow()
 
     fun selectProvider(provider: AiProvider) {
-        _ui.update { it.copy(provider = provider, message = null) }
+        _ui.update { it.copy(provider = provider, message = null, testPassed = false) }
     }
 
-    fun setBaseUrl(value: String) = _ui.update { it.copy(baseUrl = value, message = null) }
+    fun setBaseUrl(value: String) =
+        _ui.update { it.copy(baseUrl = value, message = null, testPassed = false) }
 
-    fun setModel(value: String) = _ui.update { it.copy(model = value, message = null) }
+    fun setModel(value: String) =
+        _ui.update { it.copy(model = value, message = null, testPassed = false) }
 
-    fun setKey(value: String) = _ui.update { it.copy(keyInput = value, message = null) }
+    fun setKey(value: String) =
+        _ui.update { it.copy(keyInput = value, message = null, testPassed = false) }
 
     fun toggleShowKey() = _ui.update { it.copy(showKey = !it.showKey) }
 
     fun save() {
         val state = _ui.value
+        if (!state.testPassed) {
+            _ui.update {
+                it.copy(
+                    message = "保存失败：还没通过连接测试，先点「测试连接」",
+                    messageIsError = true,
+                )
+            }
+            return
+        }
         val error = AiEndpoint.validate(state.baseUrl)
         if (error != null) {
-            _ui.update { it.copy(message = error, messageIsError = true) }
+            _ui.update { it.copy(message = "保存失败：$error", messageIsError = true) }
             return
         }
         val saved = store.save(
@@ -71,11 +90,16 @@ class AiProviderViewModel : ViewModel() {
             it.copy(
                 keyInput = "",
                 hasKey = store.config.value.configured,
-                message = if (saved) "已保存" else "保存失败：系统密钥存储不可用",
+                // 成功：交给成功弹窗；失败：小字写清原因
+                message = if (saved) null else "保存失败：系统密钥存储不可用",
                 messageIsError = !saved,
+                showSavedDialog = saved,
             )
         }
     }
+
+    /** 成功弹窗点了「确认」 */
+    fun dismissSavedDialog() = _ui.update { it.copy(showSavedDialog = false) }
 
     fun clearKey() {
         val cleared = store.clearKey()
@@ -114,9 +138,10 @@ class AiProviderViewModel : ViewModel() {
             _ui.update {
                 it.copy(
                     testing = false,
+                    testPassed = result.isSuccess,
                     message = result.fold(
                         onSuccess = { reply -> "连接成功：${config.effectiveModel} · $reply" },
-                        onFailure = { e -> e.message ?: "连接失败" },
+                        onFailure = { e -> "连接失败：${e.message ?: "请检查网络或接口地址"}" },
                     ),
                     messageIsError = result.isFailure,
                 )
