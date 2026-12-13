@@ -33,6 +33,27 @@ data class HomeworkTargets(
         null -> null
     }
 
+    /**
+     * 「跳转作业页」真正能用的落点。
+     *
+     * 两个平台的判断条件不一样：
+     *  · 学习通存的是课程里的作业地址，**首页地址不算落点**；
+     *  · 雨课堂是单页应用，地址永远是 `/web`（`isPlatformHome` 恒为 true），
+     *    唯一的身份是课程名称 —— 只按"名字是不是通用标题"判断。
+     * 早期版本用统一的 `!isPlatformHome` 判断，结果雨课堂设好的作业页
+     * 被当成"未设置"，点跳转只会弹提示（用户反馈的 bug）。
+     */
+    fun jumpable(platform: HomeworkPlatform?): HomeworkTarget? {
+        val target = of(platform) ?: return null
+        return when (platform) {
+            HomeworkPlatform.YUKETANG ->
+                target.takeIf { !HomeworkTarget.looksGeneric(it.courseName) }
+            HomeworkPlatform.CHAOXING ->
+                target.takeIf { !it.isPlatformHome }
+            null -> null
+        }
+    }
+
     fun with(platform: HomeworkPlatform, target: HomeworkTarget?): HomeworkTargets =
         when (platform) {
             HomeworkPlatform.CHAOXING -> copy(chaoxing = target)

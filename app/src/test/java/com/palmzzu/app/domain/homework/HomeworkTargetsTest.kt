@@ -77,4 +77,27 @@ class HomeworkTargetsTest {
         val blank = HomeworkTarget("  ", "https://changjiang.yuketang.cn/v2/web/course/123")
         assertNull(HomeworkTargets(yuketang = blank).matchCourseName(blank.url))
     }
+
+    @Test
+    fun `雨课堂落点地址是首页也能跳转`() {
+        // 单页应用：地址永远是 /web，身份只在课程名上。
+        // 以前用 !isPlatformHome 判断，结果设好的雨课堂作业页被当成"未设置"。
+        val saved = HomeworkTarget("微积分B (I)", "https://changjiang.yuketang.cn/web")
+        val targets = HomeworkTargets(yuketang = saved)
+        assertEquals(saved, targets.jumpable(HomeworkPlatform.YUKETANG))
+    }
+
+    @Test
+    fun `雨课堂只有通用标题时不算落点`() {
+        val targets = HomeworkTargets(yuketang = HomeworkTarget("作业列表", "https://changjiang.yuketang.cn/web"))
+        assertNull(targets.jumpable(HomeworkPlatform.YUKETANG))
+    }
+
+    @Test
+    fun `学习通的首页地址不算落点`() {
+        val targets = HomeworkTargets(chaoxing = HomeworkTarget("学习通", "https://i.chaoxing.com"))
+        assertNull(targets.jumpable(HomeworkPlatform.CHAOXING))
+        val work = HomeworkTarget("线性代数B", "https://mooc1.chaoxing.com/work/doHomeWorkNew?id=1")
+        assertEquals(work, HomeworkTargets(chaoxing = work).jumpable(HomeworkPlatform.CHAOXING))
+    }
 }

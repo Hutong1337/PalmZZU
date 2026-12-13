@@ -173,6 +173,7 @@ fun HomeworkScreen(
     var showTargetsSettings by remember { mutableStateOf(false) }
     // 用「跳转作业页」主动跳过去之后，返回先回平台首页，而不是直接回欢迎页
     var jumpedToTarget by remember { mutableStateOf(false) }
+
     // 雨课堂不走内嵌 WebView 设置页（它的移动版在 Dialog 里是白屏），
     // 改成"在主页面走到课程页 → 把当前页设为默认"。
     var showSaveTarget by remember { mutableStateOf(false) }
@@ -387,8 +388,9 @@ fun HomeworkScreen(
                                 },
                                 onClick = {
                                     menuOpen = false
-                                    val target = targetForPlatform
-                                    if (target == null || target.isPlatformHome) {
+                                    // 雨课堂的地址恒为首页，只能靠课程名判断，不能套 isPlatformHome
+                                    val target = targets.jumpable(platform)
+                                    if (target == null) {
                                         toast("还没有设置作业页，先在「作业页设置」里保存")
                                     } else {
                                         jumpedToTarget = true
