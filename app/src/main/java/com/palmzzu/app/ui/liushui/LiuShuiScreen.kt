@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -234,10 +236,7 @@ fun LiuShuiScreen(
             // 会挡住「取消」。
             if (selectionMode) return@Scaffold
             // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
-            // 1.1.2：32dp 高的自绘胶囊，底边与底栏胶囊上沿留 8dp 缝（底栏 = 8dp 外边距
-            // + 56dp 胶囊，上沿离屏底 64dp；这颗按钮底边离屏底 72dp），不再和导航栏糊在一起。
-            // 点击区仍是整颗胶囊（约 32×73dp，宽高合计远超 48dp 的手指落点）。
-            // （Material 建议 48dp，这里放宽：胶囊横向足够长，实际可点面积远大于 48×48。）
+            // 48dp 触控胶囊，底边与 dock 上沿留 8dp；导入卡已移到页面底部，首屏不再被它挡住。
             Surface(
                 onClick = {
                     addError = null
@@ -305,36 +304,6 @@ fun LiuShuiScreen(
                     PeriodReviewCard(review)
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
-
-            ImportCard(
-                importing = vm.importing,
-                outcome = vm.lastOutcome,
-                error = vm.error,
-                onShowHelp = { showHelp = true },
-                onPickAlipay = {
-                    alipayPicker.launch(
-                        arrayOf(
-                            "text/csv",
-                            "text/comma-separated-values",
-                            "application/csv",
-                            "text/plain",
-                            "application/octet-stream",
-                        ),
-                    )
-                },
-                onPickWechat = {
-                    wechatPicker.launch(
-                        arrayOf(
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                            "application/octet-stream",
-                            "text/plain",
-                        ),
-                    )
-                },
-            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -449,7 +418,7 @@ fun LiuShuiScreen(
 
             if (txns.isEmpty()) {
                 Text(
-                    "还没有流水。用上面的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。",
+                    "还没有流水。用页面底部的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -478,6 +447,36 @@ fun LiuShuiScreen(
                     onEdit = { if (!selectionMode) editing = it },
                 )
             }
+
+            Spacer(Modifier.height(16.dp))
+
+            ImportCard(
+                importing = vm.importing,
+                outcome = vm.lastOutcome,
+                error = vm.error,
+                onShowHelp = { showHelp = true },
+                onPickAlipay = {
+                    alipayPicker.launch(
+                        arrayOf(
+                            "text/csv",
+                            "text/comma-separated-values",
+                            "application/csv",
+                            "text/plain",
+                            "application/octet-stream",
+                        ),
+                    )
+                },
+                onPickWechat = {
+                    wechatPicker.launch(
+                        arrayOf(
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "application/vnd.ms-excel",
+                            "application/octet-stream",
+                            "text/plain",
+                        ),
+                    )
+                },
+            )
 
             Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
         }
@@ -727,23 +726,41 @@ private fun AmountBlock(label: String, cents: Long, negative: Boolean) {
 
 @Composable
 private fun CompactAmount(label: String, expenseCents: Long, incomeCents: Long) {
+    val stack = LocalDensity.current.fontScale >= 1.3f
     Column {
         Text(
             label,
             style = AuiType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val expense = @Composable {
             Text(
                 "−" + formatMoney(expenseCents),
                 style = numberStyle(AuiType.RowTitle),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
             )
+        }
+        val income = @Composable {
             Text(
                 "+" + formatMoney(incomeCents),
                 style = numberStyle(AuiType.RowTitle),
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
             )
+        }
+        if (stack) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                expense()
+                income()
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                expense()
+                income()
+            }
         }
     }
 }
@@ -782,13 +799,13 @@ private fun ImportCard(
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                "支付宝和微信的账单各选各的渠道，一次导一份；重复导入不会翻倍。",
-                style = MaterialTheme.typography.bodySmall,
+                "支付宝 / 微信各导一次；重复导入不会翻倍。",
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = onPickAlipay,
