@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.palmzzu.app.domain.Phase
 import com.palmzzu.app.domain.PomodoroClock
+import com.palmzzu.app.ui.components.AuiType
 
 @Composable
 internal fun TimerDial(ui: FocusUiState) {
@@ -61,12 +62,13 @@ internal fun TimerDial(ui: FocusUiState) {
         Phase.LONG_BREAK -> MaterialTheme.colorScheme.secondary
     }
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val idleRingColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.26f)
 
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        if (showRing) {
-            // 限时长才有环（进度 = 已过/计划）；不限时（记录模式）无环，只有大字（C7）
-            Canvas(Modifier.size(232.dp)) {
-                val strokeWidth = 14.dp.toPx()
+        Canvas(Modifier.size(186.dp)) {
+            if (showRing) {
+                // 限时长才有进度环（已过/计划）；不限时（记录模式）只留虚线环
+                val strokeWidth = 8.dp.toPx()
                 val inset = strokeWidth / 2f
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 drawArc(
@@ -89,6 +91,18 @@ internal fun TimerDial(ui: FocusUiState) {
                         style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                     )
                 }
+            } else {
+                val strokeWidth = 1.5.dp.toPx()
+                drawCircle(
+                    color = idleRingColor,
+                    radius = (size.minDimension - strokeWidth) / 2f,
+                    style = Stroke(
+                        width = strokeWidth,
+                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                        ),
+                    ),
+                )
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -101,7 +115,7 @@ internal fun TimerDial(ui: FocusUiState) {
                         ui.timer.paused -> "已暂停"
                         else -> "学习中"
                     },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = AuiType.Meta,
                     color = ringColor,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -109,8 +123,8 @@ internal fun TimerDial(ui: FocusUiState) {
             Text(
                 // 正计时：大字显示已用时间（4.1）；displayLarge + 等宽数字，跑动不抖
                 text = if (ui.timer.idle) "00:00" else PomodoroClock.formatElapsed(ui.timer.elapsedSeconds),
-                style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.SemiBold,
+                style = AuiType.Timer,
+                fontWeight = FontWeight.Bold,
                 // 空闲时压成次要色：让「开始记录」按钮成为唯一视觉焦点（用户反馈"不知道能干什么"，
                 // 根因之一是空闲态大字与计时态同样重，页面没有主次）。
                 color = if (ui.timer.idle) {
@@ -130,14 +144,14 @@ internal fun TimerDial(ui: FocusUiState) {
                         }
                     }
                 },
-                style = MaterialTheme.typography.bodyMedium,
+                style = AuiType.Body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (ui.timer.snapshot.endNotified && !ui.timer.endless) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "已到点 · 继续计时中",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = AuiType.Micro,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }

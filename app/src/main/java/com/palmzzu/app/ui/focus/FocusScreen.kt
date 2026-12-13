@@ -65,7 +65,9 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.theme.AuiSpacing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -196,17 +198,21 @@ fun FocusScreen(
             )
         },
         topBar = {
-            TopAppBar(
-                title = { Text("学习记录") },
+            AuiTopBar(
+                title = "学习记录",
                 actions = {
                     // 补录提到顶栏：它是时长追踪类产品的"一等公民"（忘了开表是常态），
                     // 原来藏在今日卡右上角一个小字按钮里，很难找。
-                    IconButton(onClick = { showManual = true }) {
-                        Icon(Icons.Filled.EditNote, contentDescription = "补录一段学习")
-                    }
-                    IconButton(onClick = onOpenStats) {
-                        Icon(Icons.Filled.Insights, contentDescription = "学习统计")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.EditNote,
+                        contentDescription = "补录一段学习",
+                        onClick = { showManual = true },
+                    )
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Insights,
+                        contentDescription = "学习统计",
+                        onClick = onOpenStats,
+                    )
                 },
             )
         },
@@ -216,10 +222,10 @@ fun FocusScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
+                .padding(horizontal = AuiSpacing.Page)
                 // 悬浮 dock 是覆盖层：垫出尾部余量，「今天」统计卡能完整滚出胶囊
                 .padding(bottom = DOCK_CLEARANCE),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(AuiSpacing.SectionLoose),
         ) {
             Spacer(Modifier.height(2.dp))
 
