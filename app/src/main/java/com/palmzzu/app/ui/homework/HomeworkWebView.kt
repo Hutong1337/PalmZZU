@@ -55,7 +55,6 @@ import kotlin.coroutines.resume
 private const val TAG = "HomeworkWeb"
 
 /** 雨课堂默认页最多尝试跳几次（登录浮层会让第一次跳转停在原地）。 */
-private const val YUKETANG_JUMP_ATTEMPTS = 2
 
 /**
  * 雨课堂「首页」：登录浮层就挂在这几个地址上，只有从这里才值得往课程页跳。
@@ -332,14 +331,6 @@ internal fun rememberHomeworkWebView(
     val pageUrlState = rememberUpdatedState(onPageUrl)
     val pageTitleState = rememberUpdatedState(onPageTitle)
     val courseHintState = rememberUpdatedState(onCourseHint)
-    val targetApplied = remember { mutableStateOf(false) }
-    // 雨课堂的登录是在同一个 URL 上盖一层浮层，跳过去失败会原地不动；
-    // 允许重试，但限次数，避免"加载目标页 → 弹登录 → 回首页"死循环。
-    val targetAttempts = remember { mutableIntStateOf(0) }
-    LaunchedEffect(defaultTargets) {
-        targetApplied.value = false
-        targetAttempts.intValue = 0
-    }
     // 雨课堂：量一次页面宽度 → setInitialScale → 重新加载，只做一次。
     val fitScale = remember { mutableStateOf(0) }
     val lastHost = remember { mutableStateOf<String?>(null) }
@@ -478,66 +469,6 @@ internal fun rememberHomeworkWebView(
                         target.evaluateJavascript(JS_READ_COURSE_CLICK) { raw ->
                             val hint = raw?.trim('"')?.trim().orEmpty()
                             if (hint.isNotEmpty()) courseHintState.value(hint)
-                        }
-                    }
-
-                    // 默认落点：学习通与雨课堂逻辑不同 ——
-                    //  · 学习通有独立的 passport 登录页，登录完成后才跳；
-                    //  · 雨课堂在 /web 里就地弹登录浮层，只从首页往课程页跳。
-                    val hostForTarget = runCatching { Uri.parse(url).host }.getOrNull()
-                    val platform = HomeworkPlatform.ofHost(hostForTarget)
-                    val targets = targetsState.value
-
-                    if (platform == HomeworkPlatform.YUKETANG) {
-                        // 单页应用：地址永远停在 /m/v2，跳转 = 回列表按课程名点开
-                        val byName = targets.yuketang
-                        if (byName != null && byName.isPlatformHome &&
-                            !byName.courseName.isGenericName() &&
-                            isYuketangHome(url) && !targetApplied.value &&
-                            targetAttempts.intValue < YUKETANG_JUMP_ATTEMPTS
-                        ) {
-                            targetApplied.value = true
-                            targetAttempts.intValue += 1
-                            target.postDelayed({
-                                target.evaluateJavascript(jsOpenCourse(byName.courseName)) { raw ->
-                                    Log.i(TAG, "open course [${byName.courseName}] -> $raw")
-                                }
-                            }, 800L)
-                        }
-                        val configured = targets.yuketang?.takeUnless { it.isPlatformHome }
-                        if (configured != null) {
-                            val currentBase = url.orEmpty().substringBefore('?').trimEnd('/')
-                            val targetBase = configured.url.substringBefore('?').trimEnd('/')
-                            if (currentBase == targetBase) {
-                                targetApplied.value = true
-                            } else if (isYuketangHome(url) && !targetApplied.value &&
-                                targetAttempts.intValue < YUKETANG_JUMP_ATTEMPTS
-                            ) {
-                                targetApplied.value = true
-                                targetAttempts.intValue += 1
-                                target.postDelayed({ target.loadUrl(configured.url) }, 200L)
-                                return
-                            }
-                        }
-                    }
-
-                    targets.chaoxing?.takeUnless { it.isPlatformHome }?.let { configured ->
-                        val pageHost = runCatching { Uri.parse(url).host }.getOrNull()
-                        if (WebLinkPolicy.isChaoxingHost(pageHost)) {
-                            val onLoginPage = url.orEmpty().contains("passport", ignoreCase = true)
-                            if (targetApplied.value && onLoginPage) {
-                                targetApplied.value = false
-                                messageState.value(
-                                    "默认作业页打不开了（可能要重新登录，或课程已结束），已回到学习通首页",
-                                )
-                                target.postDelayed({ target.loadUrl("https://i.chaoxing.com") }, 200L)
-                                return
-                            }
-                            if (!targetApplied.value && !onLoginPage) {
-                                targetApplied.value = true
-                                target.loadUrl(configured.url)
-                                return
-                            }
                         }
                     }
 

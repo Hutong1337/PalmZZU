@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -284,33 +285,31 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         }
     }
 
-    // 壁纸只认「课表」这一页；切到别的 tab 就不画
-    val wallpaperActive = currentRoute == Destination.SCHEDULE.route &&
-        prefs.backgroundPath != null
+    // 壁纸只认「课表」这一页；切到别的 tab 就不画。
+    // ⚠️ 图片要**一直加载**，不能按路由把 path 置空 —— 那样每次切进/切出课表都会
+    // 重新解码，中间有一帧是 null，背景会肉眼可见地闪一下（用户反馈的频闪）。
+    val onSchedule = currentRoute == Destination.SCHEDULE.route
+    val wallpaperActive = onSchedule && prefs.backgroundPath != null
     val wallpaper = rememberScheduleBackground(
         context = context,
-        path = prefs.backgroundPath.takeIf { wallpaperActive },
+        path = prefs.backgroundPath,
         version = prefs.backgroundVersion,
     )
     // 四个主页面共用一张背景（首页 / 流水 / 作业系统 / 更多）；
     // 课表仍走上面的 wallpaperActive，两套互不影响。
     // 统一背景对其余页面生效；**课表除外** —— 课表有自己的壁纸，
     // 两套叠在一起会让"课表背景设置"看起来不生效（用户反馈）。
-    val appBgActive = prefs.appBackgroundEnabled &&
-        currentRoute != Destination.SCHEDULE.route
-    val appBackground = if (appBgActive) {
-        rememberAppBackground(
-            path = prefs.appBackgroundPath,
-            version = prefs.appBackgroundVersion,
-            dark = when (prefs.appBackgroundTone) {
-                "LIGHT" -> false
-                "DARK" -> true
-                else -> rememberEffectiveDark(prefs.darkMode)
-            },
-        )
-    } else {
-        null
-    }
+    val appBgActive = prefs.appBackgroundEnabled && !onSchedule
+    // 同理：位图常驻，切路由只切"画不画"，避免重新解码导致的闪白
+    val appBackground = rememberAppBackground(
+        path = prefs.appBackgroundPath,
+        version = prefs.appBackgroundVersion,
+        dark = when (prefs.appBackgroundTone) {
+            "LIGHT" -> false
+            "DARK" -> true
+            else -> rememberEffectiveDark(prefs.darkMode)
+        },
+    )
 
     // 「底部导航栏一起透明」不再只限课表：只要有背景（课表壁纸或统一背景）就生效
     val anyBackground = (wallpaperActive && wallpaper != null) ||
@@ -402,8 +401,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         // ①～③ 壁纸图层：铺满整屏，包括顶部栏和底部导航栏的下面
         if (wallpaperActive && wallpaper != null) {
             WallpaperLayers(image = wallpaper, prefs = prefs)
-        }
-        if (appBgActive && appBackground != null) {
+        } else if (appBgActive && appBackground != null) {
             // 与课表壁纸同一套图层：浓淡 / 模糊 / 底色浓度都可调
             PhotoBackgroundLayers(
                 image = appBackground,
@@ -427,6 +425,12 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.TODAY.route,
+                    // 默认转场是 700ms 的淡入淡出，tab 之间来回切显得拖沓；
+                    // 收到 130ms：够看清是"换页"，又不挡手。
+                    enterTransition = { fadeIn(tween(130)) },
+                    exitTransition = { fadeOut(tween(110)) },
+                    popEnterTransition = { fadeIn(tween(130)) },
+                    popExitTransition = { fadeOut(tween(110)) },
                 ) {
                 composable(Destination.TODAY.route) {
                     TodayScreen(

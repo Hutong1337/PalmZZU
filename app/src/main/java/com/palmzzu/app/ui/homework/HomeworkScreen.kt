@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -169,6 +170,9 @@ fun HomeworkScreen(
     var loadProgress by remember { mutableIntStateOf(0) }
     var pageError by remember { mutableStateOf<String?>(null) }
     var showTargetDialog by remember { mutableStateOf(false) }
+    var showTargetsSettings by remember { mutableStateOf(false) }
+    // 用「跳转作业页」主动跳过去之后，返回先回平台首页，而不是直接回欢迎页
+    var jumpedToTarget by remember { mutableStateOf(false) }
     // 雨课堂不走内嵌 WebView 设置页（它的移动版在 Dialog 里是白屏），
     // 改成"在主页面走到课程页 → 把当前页设为默认"。
     var showSaveTarget by remember { mutableStateOf(false) }
@@ -314,6 +318,13 @@ fun HomeworkScreen(
                 showPlatformDialog -> showPlatformDialog = false
                 // ② 网页里还能退 → 先退一页（进课程、翻作业这类页内跳转）
                 webView.canGoBack() -> webView.goBack()
+                // ③ 刚用「跳转作业页」跳过来（雨课堂是单页应用，没有历史）→ 回平台首页
+                jumpedToTarget -> {
+                    jumpedToTarget = false
+                    // 清掉历史再回首页：否则下一次返回会又跳回刚才那门课
+                    webView.clearHistory()
+                    webView.loadUrl(url)
+                }
                 // ③ 网页退到底 / 单页应用没有历史 → 回作业系统欢迎页
                 platformChosen -> platformChosen = false
                 // ④ 已经在欢迎页 → 回首页
@@ -360,23 +371,38 @@ fun HomeworkScreen(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("默认作业页") },
+                                text = { Text("作业页设置") },
                                 leadingIcon = {
                                     Icon(Icons.Filled.Bookmark, contentDescription = null)
                                 },
                                 onClick = {
                                     menuOpen = false
-                                    if (platform == HomeworkPlatform.YUKETANG) {
-                                        // 雨课堂课程页标题是班级名，课程名只在列表卡片上：
-                                        // 打开弹窗前把点卡片时记下的名字读出来
-                                        webView.evaluateJavascript(JS_READ_COURSE_CLICK) { raw ->
-                                            raw?.trim('"')?.trim()
-                                                ?.takeIf { it.isNotBlank() }
-                                                ?.let { courseHint = it }
-                                            showSaveTarget = true
-                                        }
+                                    showTargetsSettings = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("跳转作业页") },
+                                leadingIcon = {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    val target = targetForPlatform
+                                    if (target == null || target.isPlatformHome) {
+                                        toast("还没有设置作业页，先在「作业页设置」里保存")
                                     } else {
-                                        showTargetDialog = true
+                                        jumpedToTarget = true
+                                        if (platform == HomeworkPlatform.YUKETANG) {
+                                            // 单页应用：地址恒为列表页，靠课程名点开
+                                            webView.evaluateJavascript(jsOpenCourse(target.courseName)) { raw ->
+                                                toast(
+                                                    if (raw?.contains("ok") == true) "正在打开：${target.courseName}"
+                                                    else "没在列表里找到「${target.courseName}」，先回到课程列表再试",
+                                                )
+                                            }
+                                        } else {
+                                            webView.loadUrl(target.url)
+                                        }
                                     }
                                 },
                             )
@@ -591,7 +617,7 @@ fun HomeworkScreen(
                     scope.launch {
                         AppGraph.homeworkTargetStore.save(platform, candidate)
                         showTargetDialog = false
-                        toast("已设为默认：$name")
+                        toast("已保存作业页：$name")
                     }
                 }
             },
@@ -599,7 +625,7 @@ fun HomeworkScreen(
                 scope.launch {
                     AppGraph.homeworkTargetStore.clear(platform)
                     showTargetDialog = false
-                    toast("已清除默认作业页")
+                    toast("已清除作业页")
                 }
             },
         )
@@ -630,7 +656,7 @@ fun HomeworkScreen(
                     scope.launch {
                         AppGraph.homeworkTargetStore.save(platform, candidate)
                         showSaveTarget = false
-                        toast("已设为默认：$name")
+                        toast("已保存作业页：$name")
                     }
                 }
             },
@@ -638,9 +664,36 @@ fun HomeworkScreen(
                 scope.launch {
                     AppGraph.homeworkTargetStore.clear(platform)
                     showSaveTarget = false
-                    toast("已清除默认作业页")
+                    toast("已清除作业页")
                 }
             },
+        )
+    }
+
+    if (showTargetsSettings) {
+        HomeworkTargetsDialog(
+            targets = targets,
+            platform = platform,
+            onClear = { which ->
+                scope.launch {
+                    AppGraph.homeworkTargetStore.clear(which)
+                    toast("已清除 ${which.label} 的作业页")
+                }
+            },
+            onSaveCurrent = {
+                showTargetsSettings = false
+                if (platform == HomeworkPlatform.YUKETANG) {
+                    webView.evaluateJavascript(JS_READ_COURSE_CLICK) { raw ->
+                        raw?.trim('"')?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { courseHint = it }
+                        showSaveTarget = true
+                    }
+                } else {
+                    showTargetDialog = true
+                }
+            },
+            onDismiss = { showTargetsSettings = false },
         )
     }
 
