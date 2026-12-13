@@ -8,7 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
 [![Tests](https://img.shields.io/badge/unit%20tests-855-brightgreen?style=flat)](#构建)
 
-> ⚠️ 本项目是**免费开源公益的个人项目，无盈利目的**（非官方，与郑州大学官方无关）。
+> ⚠️ 本项目是我个人开发的**独立公益项目，坚持免费开源，所有实际功能均不会收费，仅开放自愿赞助窗口**（非官方，与郑州大学官方无关）。
 > 接口来自公开网页的协议整理与社区项目经验，**随时可能失效或被学校调整**。
 
 ## 关于本项目（二次创作声明）

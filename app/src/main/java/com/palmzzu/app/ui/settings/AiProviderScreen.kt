@@ -118,6 +118,14 @@ fun AiProviderScreen(
                             "已保存 ${ui.provider.label} 的 API Key",
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        // 只给不可逆指纹：能认出"是哪一把"，又不会把 Key 露出来
+                        ui.keyFingerprint?.let { fingerprint ->
+                            Text(
+                                "指纹 $fingerprint",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Button(
                             onClick = vm::clearKey,
                             modifier = Modifier

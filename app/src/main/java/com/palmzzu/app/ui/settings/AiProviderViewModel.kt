@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.data.ai.AiEndpoint
+import com.palmzzu.app.data.ai.AiKeyFingerprint
 import com.palmzzu.app.data.ai.AiProvider
 import com.palmzzu.app.data.ai.AiProviderConfig
 import com.palmzzu.app.data.ai.AiSummaryClient
@@ -20,6 +21,8 @@ data class AiSettingsUi(
     /** 只存用户这次新输入的 Key；留空表示沿用已保存的 Key */
     val keyInput: String = "",
     val hasKey: Boolean = false,
+    /** Key 的不可逆指纹，用来区分"存的是哪一把"，不含 Key 片段 */
+    val keyFingerprint: String? = null,
     val showKey: Boolean = false,
     val testing: Boolean = false,
     /** 本轮配置是否通过了连接测试；没通过不允许保存 */
@@ -44,6 +47,7 @@ class AiProviderViewModel : ViewModel() {
                 baseUrl = config.baseUrl,
                 model = config.model,
                 hasKey = config.configured,
+                keyFingerprint = AiKeyFingerprint.of(config.apiKey),
             )
         },
     )
@@ -90,6 +94,7 @@ class AiProviderViewModel : ViewModel() {
             it.copy(
                 keyInput = "",
                 hasKey = store.config.value.configured,
+                keyFingerprint = AiKeyFingerprint.of(store.config.value.apiKey),
                 // 成功：交给成功弹窗；失败：小字写清原因
                 message = if (saved) null else "保存失败：系统密钥存储不可用",
                 messageIsError = !saved,
@@ -107,6 +112,7 @@ class AiProviderViewModel : ViewModel() {
             it.copy(
                 keyInput = "",
                 hasKey = store.config.value.configured,
+                keyFingerprint = AiKeyFingerprint.of(store.config.value.apiKey),
                 message = if (cleared) "已清除 API Key" else "清除失败：系统密钥存储不可用",
                 messageIsError = !cleared,
             )
