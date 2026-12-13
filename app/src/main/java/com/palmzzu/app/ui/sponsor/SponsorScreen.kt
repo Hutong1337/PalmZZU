@@ -287,10 +287,10 @@ private fun TierCard() {
             modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            SectionTitle("三档支持（爱发电按月）")
+            SectionTitle("三档支持")
             TierRow(
                 price = "¥6.66",
-                tagline = "交个朋友",
+                tagline = "请胡同喝一杯奶茶",
                 perks = listOf("国内镜像更新，告别 GitHub 尴尬网速", "赞助者标识"),
             )
             TierDivider()
@@ -306,8 +306,8 @@ private fun TierCard() {
                 perks = listOf("含 ¥6.66 档全部内容", "富哥专属（详见爱发电页面）"),
             )
             Text(
-                text = "爱发电按月计费是平台约束；兑换到 App 后，赞助者标识与国内镜像有效期 4 年，" +
-                    "不受月度计费影响。档位内容以爱发电页面为准，请确认金额再支付。",
+                text = "兑换到 App 后，赞助者标识与国内镜像有效期 4 年。" +
+                    "档位内容以爱发电页面为准，请确认金额再支付。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -328,11 +328,6 @@ private fun TierRow(price: String, tagline: String, perks: List<String>) {
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = "/ 月",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Column(
