@@ -51,6 +51,16 @@ class AppUpdateTest {
         assertEquals(-1, AppUpdate.compareVersions("0.32.9-rc2", "0.33.0-rc1"))
     }
 
+    @Test
+    fun `特殊进制版本号_仍按数字段递增`() {
+        // 发版规则见 docs/process/发版规范.md：次 0-9、修订 10-19
+        assertEquals(1, AppUpdate.compareVersions("1.2.10", "1.1.19"))
+        assertEquals(1, AppUpdate.compareVersions("1.3.10", "1.2.19"))
+        assertEquals(1, AppUpdate.compareVersions("2.0.10", "1.9.19"))
+        assertEquals(1, AppUpdate.compareVersions("10.0.10", "9.9.19"))
+        assertTrue(AppUpdate.shouldShowDot("1.1.19", "1.2.10", muted = null))
+    }
+
     // ── shouldShowDot：红点状态机 ───────────────────────────────────────
 
     @Test

@@ -3,7 +3,7 @@
 # PalmZZU 发版脚本
 #
 # 用法：
-#   ./scripts/release.sh 0.38.0
+#   ./scripts/release.sh 1.2.10
 #
 # 自动完成：前置检查 → 单测 + lint → 构建 release → 打 tag + push → 建 Release + 传发行资产（APK / LICENSE / NOTICE）。
 # 规则详见 docs/process/发版规范.md。
@@ -26,7 +26,7 @@ export PYTHONIOENCODING=utf-8
 # ── 参数与路径 ──────────────────────────────────────────────
 VERSION_NAME="${1:-}"
 if [[ -z "$VERSION_NAME" ]]; then
-  echo "用法: ./scripts/release.sh <versionName>  例如 0.38.0" >&2
+  echo "用法: ./scripts/release.sh <versionName>  例如 1.2.10" >&2
   exit 1
 fi
 TAG_NAME="v${VERSION_NAME}"
@@ -45,7 +45,7 @@ LICENSE_SRC="LICENSE"
 NOTICE_SRC="NOTICE"
 
 # 本机可复用已缓存的 Gradle（避免 wrapper 重新下载发行包）：
-#   GRADLE_BIN="/path/to/gradle" ./scripts/release.sh 0.39.0
+#   GRADLE_BIN="/path/to/gradle" ./scripts/release.sh 1.2.10
 GRADLE_BIN="${GRADLE_BIN:-./gradlew}"
 log()  { printf '\033[1;34m[release]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[release]\033[0m %s\n' "$*"; }
@@ -70,7 +70,13 @@ if [[ "$CUR_BRANCH" != "main" ]]; then
   read -r _
 fi
 
-# 0.3 版本号单调递增校验（防回退/跳号）
+# 0.3 版本名特殊进制：主.次(0-9).修订(10-19)
+# 1.1.19 的下一版是 1.2.10；规则见 docs/process/发版规范.md
+if ! [[ "$VERSION_NAME" =~ ^[0-9]+\.[0-9]\.1[0-9]$ ]]; then
+  die "版本名 '$VERSION_NAME' 不符合规则：主.次(0-9).修订(10-19)，例如 1.2.10"
+fi
+
+# 0.4 versionCode 单调递增校验（防回退/跳号）
 cur_vc="$(grep -oE 'versionCode\s*=\s*[0-9]+' app/build.gradle.kts | grep -oE '[0-9]+')"
 cur_vn="$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | grep -oE '"[^"]+"' | tr -d '"')"
 if [[ "$cur_vn" != "$VERSION_NAME" ]]; then
