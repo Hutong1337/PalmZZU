@@ -52,7 +52,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import com.palmzzu.app.ui.components.GlassCard
@@ -62,8 +61,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.palmzzu.app.ui.components.AuiCoursePalette
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
+import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
@@ -128,7 +131,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 private val CELL_HEIGHT = 54.dp
-private val UNIT_COL_WIDTH = 56.dp
+private val UNIT_COL_WIDTH = 40.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,14 +156,15 @@ fun ScheduleScreen(
         // 壁纸画在外壳层，这里必须透明，否则页面自己的底色会把壁纸盖掉
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            AuiTopBar(
                 // 左上角不显示"课表"二字，直接放学期切换；研究生视图显示研究生学期名
-                title = {
+                titleContent = {
                     if (state.gradMode) {
                         Text(
                             text = state.gmsSemester?.displayName ?: "研究生课表",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = AuiType.PageTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     } else {
                         SemesterButton(state.selectedSemester) { showSemesters = true }
@@ -170,16 +174,24 @@ fun ScheduleScreen(
                     if (!state.gradMode) {
                         // 未登录时课表不渲染，补录日程也就没有落点 —— 直接带去登录，
                         // 免得打开一个保存后也看不见的编辑框。
-                        IconButton(onClick = { if (state.loggedIn) vm.openPlanEditor() else onOpenLogin() }) {
-                            Icon(Icons.Filled.Add, contentDescription = "添加日程")
-                        }
+                        AuiTopBarAction(
+                            icon = Icons.Filled.Add,
+                            contentDescription = "添加日程",
+                            onClick = {
+                                if (state.loggedIn) vm.openPlanEditor() else onOpenLogin()
+                            },
+                        )
                     } else {
                         // 研究生视图的出口：本科生误点「我是研究生」入口后要靠它回到自己的课表。
-                        IconButton(onClick = vm::useUndergradSchedule) {
-                            Icon(Icons.Filled.School, contentDescription = "切回本科生课表")
-                        }
+                        AuiTopBarAction(
+                            icon = Icons.Filled.School,
+                            contentDescription = "切回本科生课表",
+                            onClick = vm::useUndergradSchedule,
+                        )
                     }
-                    IconButton(
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "刷新课表",
                         onClick = {
                             when {
                                 // 研究生课表走独立会话：未登录统一认证也能刷新
@@ -188,13 +200,13 @@ fun ScheduleScreen(
                                 else -> vm.refresh()
                             }
                         },
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新课表")
-                    }
+                    )
                     // 顶栏只留一个设置入口：教学周、显示、背景、入学年、课程总览都在里面
-                    IconButton(onClick = onOpenDisplaySettings) {
-                        Icon(Icons.Filled.Tune, contentDescription = "课程表设置")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Tune,
+                        contentDescription = "课程表设置",
+                        onClick = onOpenDisplaySettings,
+                    )
                 },
             )
         },
@@ -610,11 +622,17 @@ private fun SemesterButton(semester: Semester?, onClick: () -> Unit) {
     ) {
         Text(
             text = semester?.displayName ?: "选择学期",
-            style = MaterialTheme.typography.titleMedium,
+            style = AuiType.PageTitle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
-        Icon(Icons.Filled.ArrowDropDown, contentDescription = "切换学期")
+        Icon(
+            Icons.Filled.ArrowDropDown,
+            contentDescription = "切换学期",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(AuiSize.IconAction),
+        )
     }
 }
 
@@ -647,7 +665,7 @@ private fun WeekHeader(
                 // 也刻意不再显示「9/7 起」：用户觉得表头上挂基准日太啰嗦，基准改到设置页里看。
                 Text(
                     text = "第 $week 周 / 共 $total 周",
-                    style = MaterialTheme.typography.titleMedium.copy(shadow = shadow),
+                    style = AuiType.RowTitle.copy(shadow = shadow),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -880,7 +898,12 @@ internal fun ScheduleGrid(
             }
         }
 
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = DOCK_CLEARANCE),
+        ) {
             val gridLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
             Row(
                 modifier = Modifier.fillMaxWidth().drawBehind {
@@ -1014,7 +1037,7 @@ private fun DayColumn(
     /** 次节课光圈颜色（用户挑的显式色，不跟主题/强调色漂移） */
     nextRingColor: Color = Color.Unspecified,
 ) {
-    val corner = RoundedCornerShape(6.dp)
+    val corner = RoundedCornerShape(9.dp)
     val blocks = remember(sessions, day, conflictChoices, nestedMode, scopeKey) {
         scheduleBlocks(
             sessions.filter { it.weekday == day },
@@ -1095,6 +1118,13 @@ private fun CourseBlock(
     onLongClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
+    val courseColors = if (placeholder || session.source == SOURCE_PLAN ||
+        prefs.colorMode == CourseColorMode.SINGLE
+    ) {
+        null
+    } else {
+        AuiCoursePalette.colors(session.courseCode, dark)
+    }
     val bg = when {
         // 冲突是状态，独立于课程代码与单色偏好；只在未选择显示课程时突出。
         placeholder -> MaterialTheme.colorScheme.errorContainer
@@ -1103,7 +1133,13 @@ private fun CourseBlock(
         session.source == SOURCE_PLAN ->
             planBlockColor(session.color, dark)
         prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.secondaryContainer
-        else -> courseColor(session.courseCode, dark)
+        else -> courseColors?.background ?: MaterialTheme.colorScheme.surface
+    }
+    val contentColor = when {
+        placeholder -> MaterialTheme.colorScheme.onErrorContainer
+        session.source == SOURCE_PLAN -> MaterialTheme.colorScheme.onSurface
+        prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> courseColors?.content ?: MaterialTheme.colorScheme.onSurface
     }
     // 「正在上的课」描边（借鉴 Sked 的 liveCourseOutline）；否则按设置画实线/虚线/不画。
     // 「次节课光圈」复用同一套描边样式（同圆角、同宽度），只是换成用户挑的颜色；
@@ -1129,6 +1165,13 @@ private fun CourseBlock(
             .fillMaxWidth()
             .height(height)
             .background(bg, corner)
+            .then(
+                if (live) {
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f), corner)
+                } else {
+                    Modifier
+                },
+            )
             // 裁剪到圆角：块内子元素（右上角「实·冲」角标、右下角课内安排章）都贴着边，
             // 不裁会在圆角处露出方角
             .clip(corner)
@@ -1206,7 +1249,8 @@ private fun CourseBlock(
                     maxLines = if (span >= 2) 4 else 3,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Medium,
+                    color = contentColor,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 val secondary = buildList {
                     // 本科格子按作者的设计只放地点（教师名长、格子小，详情页能看到）。
@@ -1250,7 +1294,7 @@ private fun CourseBlock(
                         maxLines = maxLines,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = contentColor.copy(alpha = 0.72f),
                     )
                 }
             }
@@ -1280,11 +1324,7 @@ private fun CourseBlock(
      *
      * 位置放**右下角**：左下角贴节次列、右上角被「实·冲」角标占着。
      *
-     * 配色（第 7 版）：取**这门课自己的色相**压深/提亮（见 [nestedBadgeColors]），
-     * 不再用中性的 `onSurface`。第 6 版用 `onSurface α0.88` 做"反色章"——对比度
-     * 确实拉满了（~9–13:1），但浅色主题下 `onSurface` 接近纯黑，在一格浅粉彩
-     * 的课块上就是一块突兀的死黑，用户反馈"颜色不好看"。改成同色系之后，
-     * 章与课块同族、看起来是"这门课的一部分"，不同课不同色，还能顺带区分是哪节课。
+     * 配色：徽标取课程色板的内容色，文字用 surface，保持与课块同族且对比稳定。
      */
     @Composable
     private fun NestedPlanBadge(
@@ -1299,7 +1339,8 @@ private fun CourseBlock(
         if (plans.isEmpty()) return
         val count = plans.size
         val description = "查看这节的 $count 条课内安排"
-        val (badgeColor, textColor) = nestedBadgeColors(courseCode, dark)
+        val badgeColor = AuiCoursePalette.colors(courseCode, dark).content
+        val textColor = MaterialTheme.colorScheme.surface
         val badge = Modifier
             .clip(if (count == 1) CircleShape else RoundedCornerShape(4.dp))
             .background(badgeColor)
@@ -1327,32 +1368,6 @@ private fun CourseBlock(
             }
         }
     }
-
-    /**
-     * 课内安排徽标的取色：**跟着这门课的色相走**，只压深/提亮，不换色相。
-     *
-     * 课块本身是 `courseColor()` 算的 `hsl(hue, 0.55, 0.88)`（浅色主题，极浅粉彩）
-     * 或 `hsl(hue, 0.35, 0.26)`（深色主题）。徽标取同一个 `hue`：
-     * - 浅色主题：`hsl(hue, 0.45, 0.30)` —— 同色相的深色版，压在浅粉彩块上既清楚
-     *   又不突兀，像"这门课的深色小标签"；
-     * - 深色主题：`hsl(hue, 0.40, 0.74)` —— 同色相的浅色版，在深彩块上提亮。
-     *
-     * 明度是**算出来的，不是拍的**：浅色档取 0.30 而不是更大的值，是因为黄色系
-     * (hue≈60) 在浅色主题下最难拉对比——`L=0.34` 时块/章只有 3.73（低于 WCAG AA
-     * 的 4.5），压到 0.30 后全色相最差 4.59、章/字最差 5.03。深色档最差 4.87 / 7.64。
-     *
-     * 字色不取 `surface`/`onSurface`，是刻意的：章的颜色只由**课程色相 + 深浅主题**
-     * 决定，不能因为用户切了单色模式或强制深浅就变成另一套色，否则章和块会一深一浅。
-     */
-    private fun nestedBadgeColors(courseCode: String, dark: Boolean): Pair<Color, Color> {
-        val hue = (((courseCode.hashCode() % 360) + 360) % 360).toFloat()
-        return if (dark) {
-            Color.hsl(hue, 0.40f, 0.74f) to Color.hsl(hue, 0.45f, 0.12f)
-        } else {
-            Color.hsl(hue, 0.45f, 0.30f) to Color.hsl(hue, 0.30f, 0.97f)
-        }
-    }
-
 
 /** 副行的种类：教师 / 地点（地点才享受换行与缩写待遇） */
 private object SlotText {
@@ -1499,16 +1514,6 @@ private fun isLiveNow(
     val start = runCatching { LocalTime.parse(startText) }.getOrNull() ?: return false
     val end = runCatching { LocalTime.parse(endText) }.getOrNull() ?: return false
     return !now.isBefore(start) && !now.isAfter(end)
-}
-
-/** 按课程代码取色：色相由哈希决定，明度按深浅色模式调整，保证文字始终可读 */
-private fun courseColor(code: String, dark: Boolean): Color {
-    val hue = (((code.hashCode() % 360) + 360) % 360).toFloat()
-    return if (dark) {
-        Color.hsl(hue, 0.35f, 0.26f)
-    } else {
-        Color.hsl(hue, 0.55f, 0.88f)
-    }
 }
 
 /**

@@ -1,6 +1,7 @@
 package com.palmzzu.app.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -38,10 +39,11 @@ import com.palmzzu.app.ui.theme.PalmZZUTheme
  */
 @Composable
 fun AuiTopBar(
-    title: String,
     modifier: Modifier = Modifier,
+    title: String? = null,
     onBack: (() -> Unit)? = null,
     transparent: Boolean = true,
+    titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -77,16 +79,24 @@ fun AuiTopBar(
                     )
                 }
             }
-            Text(
-                text = title,
-                style = AuiType.PageTitle,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = if (onBack != null) 2.dp else 0.dp),
-            )
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (titleContent != null) {
+                    titleContent()
+                } else {
+                    Text(
+                        text = title.orEmpty(),
+                        style = AuiType.PageTitle,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             actions()
         }
     }
