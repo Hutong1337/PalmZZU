@@ -5,7 +5,7 @@
 # 用法：
 #   ./scripts/release.sh 0.38.0
 #
-# 自动完成：前置检查 → 单测 + lint → 构建 release → 打 tag + push → 建 Release + 传 APK。
+# 自动完成：前置检查 → 单测 + lint → 构建 release → 打 tag + push → 建 Release + 传发行资产（APK / LICENSE / NOTICE）。
 # 规则详见 docs/process/发版规范.md。
 #
 # 前置约定（脚本会校验，不满足就停）：
@@ -40,6 +40,9 @@ OWNER_REPO="Hutong1337/PalmZZU"
 TOKEN_FILE="${PALMZZU_TOKEN_FILE:-C:/Work/palmzzu_token.txt}"
 APK_SRC="app/build/outputs/apk/release/app-release.apk"
 APK_NAME="PalmZZU-${VERSION_NAME}.apk"
+# MIT 要求许可与版权声明随副本包含；这两份随 Release 一同分发，不进 APK。
+LICENSE_SRC="LICENSE"
+NOTICE_SRC="NOTICE"
 
 # 本机可复用已缓存的 Gradle（避免 wrapper 重新下载发行包）：
 #   GRADLE_BIN="/path/to/gradle" ./scripts/release.sh 0.39.0
@@ -55,6 +58,10 @@ log "0/6 前置检查"
 if ! git diff --quiet || ! git diff --cached --quiet; then
   die "工作区有未提交改动，请先 commit（版本号应在已提交状态）"
 fi
+
+# 0.1b 许可文件齐备（放在打 tag 之前校验，避免 tag 已推却发版失败）
+[[ -f "$LICENSE_SRC" ]] || die "缺少 $LICENSE_SRC —— 发行物必须随附许可全文"
+[[ -f "$NOTICE_SRC" ]]  || die "缺少 $NOTICE_SRC —— 发行物必须随附第三方归属声明"
 
 # 0.2 当前在 main
 CUR_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
@@ -116,8 +123,8 @@ push_retry() {
 push_retry origin main || die "push main 失败"
 push_retry origin "$TAG_NAME" || die "push tag 失败"
 
-# ── 4. 建 Release + 传 APK ───────────────────────────────────
-log "5/6 建 GitHub Release 并上传 APK"
+# ── 4. 建 Release + 传发行资产 ───────────────────────────────
+log "5/6 建 GitHub Release 并上传发行资产"
 [[ -f "$TOKEN_FILE" ]] || die "未找到 PAT：$TOKEN_FILE（需 Contents write 权限）"
 TOKEN="$(tr -d '\r\n' < "$TOKEN_FILE")"
 
@@ -244,27 +251,40 @@ if "**本次更新**" in local and "**本次更新**" not in remote:
     sys.exit(1)
 PYEOF
 
-log "6/6 上传 APK（含 state=uploaded 校验）"
-upload_resp="$(curl -s -w '\n%{http_code}' -X POST \
-  "https://uploads.github.com/repos/${OWNER_REPO}/releases/${release_id}/assets?name=${APK_NAME}" \
-  -H "Authorization: token ${TOKEN}" \
-  -H "Content-Type: application/vnd.android.package-archive" \
-  -H "Accept: application/vnd.github+json" \
-  --data-binary "@${APK_SRC}")"
+log "6/6 上传发行资产（含 state=uploaded 校验）"
 
-http_code="$(echo "$upload_resp" | tail -1)"
-body_json="$(echo "$upload_resp" | sed '$d')"
+# 每个资产都走同一套校验，避免「只建了 starter 空占位、下载 404」的老问题。
+upload_asset() {
+  local src="$1" name="$2" ctype="$3"
+  [[ -f "$src" ]] || die "待上传资产不存在：$src"
 
-# 关键校验：必须 state=uploaded 且带 digest（历史上 state=starter 是空占位、下载 404）
-state="$(echo "$body_json" | python -c 'import sys,json; d=json.load(sys.stdin); print(d.get("state",""))' 2>/dev/null || echo "")"
-digest="$(echo "$body_json" | python -c 'import sys,json; d=json.load(sys.stdin); print(d.get("digest") or "")' 2>/dev/null || echo "")"
+  local resp code body state digest
+  resp="$(curl -s -w '\n%{http_code}' -X POST \
+    "https://uploads.github.com/repos/${OWNER_REPO}/releases/${release_id}/assets?name=${name}" \
+    -H "Authorization: token ${TOKEN}" \
+    -H "Content-Type: ${ctype}" \
+    -H "Accept: application/vnd.github+json" \
+    --data-binary "@${src}")"
+  code="$(echo "$resp" | tail -1)"
+  body="$(echo "$resp" | sed '$d')"
 
-if [[ "$http_code" != "201" || "$state" != "uploaded" || -z "$digest" ]]; then
-  echo "上传返回: HTTP $http_code, state=$state, digest=$digest" >&2
-  echo "$body_json" >&2
-  die "APK 上传未真正成功（判据：HTTP 201 + state=uploaded + 带 digest）。请删除 Release 里的空占位资产后重试。"
-fi
+  state="$(echo "$body" | python -c 'import sys,json; d=json.load(sys.stdin); print(d.get("state",""))' 2>/dev/null || echo "")"
+  digest="$(echo "$body" | python -c 'import sys,json; d=json.load(sys.stdin); print(d.get("digest") or "")' 2>/dev/null || echo "")"
+
+  if [[ "$code" != "201" || "$state" != "uploaded" || -z "$digest" ]]; then
+    echo "上传返回: HTTP $code, state=$state, digest=$digest" >&2
+    echo "$body" >&2
+    die "资产 ${name} 上传未真正成功（判据：HTTP 201 + state=uploaded + 带 digest）。请删除 Release 里的空占位资产后重试。"
+  fi
+  log "已上传 ${name}"
+}
+
+upload_asset "$APK_SRC"     "$APK_NAME" "application/vnd.android.package-archive"
+upload_asset "$LICENSE_SRC" "LICENSE"   "text/plain"
+upload_asset "$NOTICE_SRC"  "NOTICE"    "text/plain"
 
 log "完成 ✅"
 log "Release 页: https://github.com/${OWNER_REPO}/releases/tag/${TAG_NAME}"
 log "下载链接: https://github.com/${OWNER_REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+log "许可文件: https://github.com/${OWNER_REPO}/releases/download/${TAG_NAME}/LICENSE"
+log "归属声明: https://github.com/${OWNER_REPO}/releases/download/${TAG_NAME}/NOTICE"
