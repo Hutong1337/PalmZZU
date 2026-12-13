@@ -53,8 +53,17 @@ android {
     buildTypes {
         debug {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("palmzzu")
+            // 本地赞助测试包：gradle ... -PsponsorTest=true
+            // 打开后 App 视为赞助者，且更新检查直接抓 CNB 清单（跳过 GitHub 探测），
+            // 用来验证镜像链路。默认 false；release 恒 false，绝不影响正式包。
+            buildConfigField(
+                "boolean",
+                "FORCE_SPONSOR",
+                ((findProperty("sponsorTest") as String?)?.toBoolean() ?: false).toString(),
+            )
         }
         release {
+            buildConfigField("boolean", "FORCE_SPONSOR", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

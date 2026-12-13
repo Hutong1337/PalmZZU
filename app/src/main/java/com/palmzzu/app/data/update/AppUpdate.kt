@@ -2,6 +2,7 @@ package com.palmzzu.app.data.update
 
 import android.content.Context
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.BuildConfig
 import com.palmzzu.app.domain.AppRelease
 import com.palmzzu.app.domain.UpdateDownloadPhase
 import com.palmzzu.app.domain.UpdateDownloadState
@@ -71,6 +72,9 @@ object UpdateCenter {
     private suspend fun sponsorActive(): Boolean =
         runCatching { AppGraph.sponsorStore.isSponsor() }.getOrDefault(false)
 
+    /** 本地赞助测试包（`-PsponsorTest=true`）直接读 CNB 清单；发布构建恒为 false */
+    private val preferCnbForTest: Boolean = BuildConfig.FORCE_SPONSOR
+
     private val _release = MutableStateFlow<AppRelease?>(null)
 
     /** 最近一次成功拉到的远端 release；null = 还没查到过（不等于没有新版） */
@@ -127,7 +131,10 @@ object UpdateCenter {
             }.getOrDefault(true)
             if (!enabled) return@launch
 
-            val result = UpdateClient.fetch(isSponsor = sponsorActive()) ?: return@launch
+            val result = UpdateClient.fetch(
+                isSponsor = sponsorActive(),
+                preferCnb = preferCnbForTest,
+            ) ?: return@launch
             _release.value = result
             // 只记成功：失败不写时间戳（仍是诊断信息，不再用于节流）
             runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
@@ -158,7 +165,10 @@ object UpdateCenter {
     fun checkExplicit() {
         scope.launch {
             _phase.value = UpdatePhase.Checking
-            val result = UpdateClient.fetch(isSponsor = sponsorActive())
+            val result = UpdateClient.fetch(
+                isSponsor = sponsorActive(),
+                preferCnb = preferCnbForTest,
+            )
             if (result != null) {
                 _release.value = result
                 runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }

@@ -40,9 +40,16 @@ object UpdateClient {
      * [isSponsor] 决定默认源：**false → 只用 GitHub**（默认路径）；
      * **true → 下载默认走 CNB 镜像**，GitHub 不可达时探测也回落镜像清单。
      *
+     * [preferCnb] 仅本地赞助测试包（`-PsponsorTest=true`）使用：跳过 GitHub 探测、
+     * 直接读镜像清单，好让 CNB 链路在没有 GitHub Release 的阶段也能被验证。
+     *
      * 网络失败/非 2xx/解析失败都返回 null（调用方保持静默）。
      */
-    suspend fun fetch(isSponsor: Boolean): AppRelease? = withContext(Dispatchers.IO) {
+    suspend fun fetch(isSponsor: Boolean, preferCnb: Boolean = false): AppRelease? = withContext(Dispatchers.IO) {
+        if (preferCnb && UpdateEndpoints.CNB_ENABLED) {
+            val cnb = runCatching { fetchCnbManifest() }.getOrNull()
+            if (cnb != null) return@withContext cnb
+        }
         val github = runCatching { fetchGithub() }.getOrNull()
         if (github != null) {
             return@withContext if (isSponsor) github.withCnbMirror() else github

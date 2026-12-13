@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.palmzzu.app.BuildConfig
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -69,6 +70,8 @@ class SponsorStore(context: Context) {
     }
 
     private fun isActive(raw: String?): Boolean {
+        // 本地测试包（-PsponsorTest=true）视为赞助者；release 恒 false
+        if (BuildConfig.FORCE_SPONSOR) return true
         val date = parse(raw) ?: return false
         // 到期当天仍算有效：避免用户在当地时间零点后突然失去权益
         return !date.isBefore(LocalDate.now())
