@@ -2,11 +2,17 @@ package com.palmzzu.app.data.sponsor
 
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.RedeemResult
+import com.palmzzu.app.domain.ThemePreset
+import java.time.Duration
+import java.time.LocalDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -44,7 +50,20 @@ object SponsorCenter {
     /** 最近一次兑换结果；null = 本次进入后再没试过 */
     val lastResult: StateFlow<RedeemResult?> = _lastResult
 
-    /** 读一次本地状态。关于页进入时调；失败按"非赞助者"处理，绝不误显示标识 */
+    init {
+        // 赞助状态一变（兑换、清除）立刻同步；每天零点再算一次，跨天到期能立即回落
+        scope.launch {
+            AppGraph.sponsorStore.isSponsorFlow.collect { active -> apply(active) }
+        }
+        scope.launch {
+            while (true) {
+                delay(msUntilNextMidnight())
+                read()
+            }
+        }
+    }
+
+    /** 读一次本地状态。开屏/关于页进入时调；失败按"非赞助者"处理，绝不误显示标识 */
     fun refresh() {
         scope.launch { read() }
     }
@@ -76,8 +95,31 @@ object SponsorCenter {
     }
 
     private suspend fun read() {
-        val active = runCatching { AppGraph.sponsorStore.isSponsor() }.getOrDefault(false)
+        apply(runCatching { AppGraph.sponsorStore.isSponsor() }.getOrDefault(false))
+    }
+
+    private suspend fun apply(active: Boolean) {
         _isSponsor.value = active
         _until.value = if (active) runCatching { AppGraph.sponsorStore.until() }.getOrNull() else null
+        if (!active) revokeThemeIfNeeded()
+    }
+
+    /**
+     * 赞助失效后「掌灯」主题必须立即不可用。
+     *
+     * Store 里记的是枚举名，光在界面上隐藏入口不够——旧偏好会继续生效。
+     * 这里把选择清回默认，让 App、桌面小组件（它们直接读 prefs）一起回落。
+     */
+    private suspend fun revokeThemeIfNeeded() {
+        val preset = runCatching { AppGraph.uiPrefsStore.flow.first().themePreset }.getOrNull()
+        if (preset == ThemePreset.LAMP) {
+            runCatching { AppGraph.uiPrefsStore.setThemePreset(ThemePreset.DYNAMIC) }
+        }
+    }
+
+    private fun msUntilNextMidnight(): Long {
+        val now = LocalDateTime.now()
+        val next = now.toLocalDate().plusDays(1).atStartOfDay()
+        return Duration.between(now, next).toMillis().coerceAtLeast(1_000L)
     }
 }

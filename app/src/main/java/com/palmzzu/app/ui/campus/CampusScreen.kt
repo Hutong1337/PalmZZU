@@ -2,8 +2,10 @@ package com.palmzzu.app.ui.campus
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +60,7 @@ import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.DescriptionText
 import com.palmzzu.app.ui.components.LocalShowDescriptions
+import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import kotlinx.coroutines.launch
 
@@ -106,6 +109,7 @@ fun CampusScreen(
     val scope = rememberCoroutineScope()
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
+    val sponsorActive by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -188,9 +192,14 @@ fun CampusScreen(
                 Entry(Icons.Filled.Info, "关于", "数据来源、隐私与致谢", onOpenAbout)
                 Entry(
                     Icons.Filled.Favorite,
-                    "我要赞助",
-                    "自愿赞助 · 不影响任何功能",
+                    if (sponsorActive) "赞助者中心" else "我要赞助",
+                    if (sponsorActive) {
+                        "感谢你点亮它 · 专属主题与国内镜像"
+                    } else {
+                        "自愿赞助 · 不影响任何功能"
+                    },
                     onOpenSponsor,
+                    trailingBadge = sponsorActive,
                 )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则如实说清「会不会自动查」。
                 Entry(
@@ -241,6 +250,8 @@ private fun Entry(
     alwaysShowSubtitle: Boolean = false,
     /** 「有新东西」角标：图标右上角一枚小圆点（检测更新用） */
     badge: Boolean = false,
+    /** 尾部「赞助者」徽标（赞助者中心入口用） */
+    trailingBadge: Boolean = false,
 ) {
     val enabled = onClick != null
     // 描述性副标题受开关控制；关掉时整个 supportingContent 为 null，
@@ -284,11 +295,17 @@ private fun Entry(
             }
         },
         trailingContent = {
-            Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.outline,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (trailingBadge) SponsorBadge()
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                )
+            }
         },
         modifier = if (enabled) Modifier.clickable(onClick = onClick!!) else Modifier,
     )

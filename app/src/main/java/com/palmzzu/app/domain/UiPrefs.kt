@@ -76,6 +76,9 @@ enum class ThemePreset(val seedArgb: Int?) {
     AMBER(0xFFE8710A.toInt()),
     PINK(0xFFD81B60.toInt()),
     GRAPHITE(0xFF546E7A.toInt()),
+
+    /** 赞助者专属「掌灯」：非赞助者不展示入口，到期自动回落到 [DYNAMIC] */
+    LAMP(0xFF00696E.toInt()),
 }
 
 data class UiPrefs(

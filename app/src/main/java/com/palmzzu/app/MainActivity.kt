@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.palmzzu.app.data.prefs.DarkMode
 import com.palmzzu.app.data.prefs.UiPrefs
+import com.palmzzu.app.domain.ThemePreset
 import com.palmzzu.app.reminder.ClassReminderScheduler
 import com.palmzzu.app.ui.nav.AppNav
 import com.palmzzu.app.ui.nav.AppRoutes
@@ -64,13 +65,24 @@ class MainActivity : ComponentActivity() {
 
         consumeWidgetRoute(intent)
 
+        // 赞助状态影响「掌灯」主题是否可用：开屏先读一次，过期立即回落
+        lifecycleScope.launch { AppGraph.sponsorCenter.refresh() }
+
         setContent {
             // 配色与深浅色是全局设置，直接在这里喂给主题（改完立刻全应用生效）
             val prefs by AppGraph.uiPrefsStore.flow
                 .collectAsStateWithLifecycle(initialValue = UiPrefs())
+            val sponsorActive by AppGraph.sponsorCenter.isSponsor
+                .collectAsStateWithLifecycle(initialValue = false)
+            // 渲染层兜底：赞助失效后即使偏好里还留着 LAMP，也立刻按默认主题画
+            val effectivePreset = if (prefs.themePreset == ThemePreset.LAMP && !sponsorActive) {
+                ThemePreset.DYNAMIC
+            } else {
+                prefs.themePreset
+            }
             PalmZZUTheme(
                 darkMode = prefs.darkMode,
-                preset = prefs.themePreset,
+                preset = effectivePreset,
                 darkContrast = prefs.darkContrast,
                 darkTinted = prefs.darkTinted,
                 // 开了统一背景就让页面底色透明，否则二级页面会把背景盖住

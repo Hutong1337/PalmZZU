@@ -52,6 +52,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,6 +99,7 @@ private fun ThemePreset.label(): String = when (this) {
     ThemePreset.AMBER -> "琥珀"
     ThemePreset.PINK -> "玫红"
     ThemePreset.GRAPHITE -> "石墨"
+    ThemePreset.LAMP -> "掌灯（赞助者）"
 }
 
 private fun DarkMode.label(): String = when (this) {
@@ -205,6 +207,18 @@ fun AppearanceScreen(
     val prefs by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // 「掌灯」是赞助者专属：非赞助者完全不显示这一行；赞助到期由 SponsorCenter 回落并清掉选择
+    val isSponsor by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { AppGraph.sponsorCenter.refresh() }
+    val visiblePresets = remember(isSponsor) {
+        ThemePreset.entries.filter { it != ThemePreset.LAMP || isSponsor }
+    }
+    val selectedPreset = if (prefs.themePreset == ThemePreset.LAMP && !isSponsor) {
+        ThemePreset.DYNAMIC
+    } else {
+        prefs.themePreset
+    }
     val scheduleBg = rememberScheduleBackground(
         context = context,
         path = prefs.backgroundPath,
@@ -310,10 +324,10 @@ fun AppearanceScreen(
                 Column(Modifier.padding(vertical = 4.dp)) {
                     // 预览跟随「生效深浅」，对比度/保留颜色也随之联动，所见即所得
                     val previewDark = rememberEffectiveDark(prefs.darkMode)
-                    ThemePreset.entries.forEach { preset ->
+                    visiblePresets.forEach { preset ->
                         PresetRow(
                             preset = preset,
-                            selected = prefs.themePreset == preset,
+                            selected = selectedPreset == preset,
                             dark = previewDark,
                             darkContrast = prefs.darkContrast,
                             darkTinted = prefs.darkTinted,
