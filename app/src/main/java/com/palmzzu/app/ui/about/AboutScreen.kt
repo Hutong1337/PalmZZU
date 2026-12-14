@@ -1,6 +1,9 @@
 package com.palmzzu.app.ui.about
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,11 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +53,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.palmzzu.app.R
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.BuildConfig
 import com.palmzzu.app.ui.components.GlassCard
 
@@ -56,6 +67,9 @@ private val REPO_URL = com.palmzzu.app.core.UpdateEndpoints.REPO_URL
 
 /** 作者主页 */
 private const val AUTHOR_URL = "https://github.com/Hutong1337"
+private const val BILIBILI_URL = "https://space.bilibili.com/395454198"
+private const val TIKTOK_URL =
+    "https://www.douyin.com/user/MS4wLjABAAAAeeORFIW_TiY6C8TeSMsEvlsdGZjTJxzrNgbv3TsulBtwMOlBnWv8exAHahHwVoEo"
 
 /**
  * 「关于」页：保留**App 是什么 / 开源与致谢 / 版本号**三块。
@@ -69,6 +83,7 @@ fun AboutScreen(onBack: () -> Unit) {
     val uriHandler = LocalUriHandler.current
     var menuOpen by remember { mutableStateOf(false) }
     var info by remember { mutableStateOf<AboutInfo?>(null) }
+    var authorDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -163,12 +178,73 @@ fun AboutScreen(onBack: () -> Unit) {
                         uriHandler,
                     )
                     LinkRow("第三方归属声明（NOTICE）", "$REPO_URL/blob/main/NOTICE", uriHandler)
-                    LinkRow("作者主页（GitHub）", AUTHOR_URL, uriHandler)
+                    Text(
+                        text = "作者主页",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { authorDialog = true }
+                            .padding(horizontal = 2.dp, vertical = 5.dp),
+                    )
                 }
             }
 
             Spacer(Modifier.height(8.dp))
             Spacer(Modifier.height(16.dp))
+        }
+    }
+
+    if (authorDialog) {
+        Dialog(
+            onDismissRequest = { authorDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            AuiGlassPanel(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = 340.dp)
+                    .fillMaxWidth(),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("作者主页", style = AuiType.CardTitle, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { authorDialog = false }) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "关闭",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                AuthorOption(
+                    iconRes = R.drawable.ic_github,
+                    label = "GitHub",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    authorDialog = false
+                    uriHandler.openUri(AUTHOR_URL)
+                }
+                AuthorOption(
+                    iconRes = R.drawable.ic_bilibili,
+                    label = "Bilibili",
+                    tint = Color(0xFFFB7299),
+                ) {
+                    authorDialog = false
+                    uriHandler.openUri(BILIBILI_URL)
+                }
+                AuthorOption(
+                    iconRes = R.drawable.ic_tiktok,
+                    label = "Tiktok",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    authorDialog = false
+                    uriHandler.openUri(TIKTOK_URL)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { authorDialog = false }) { Text("取消") }
+                }
+            }
         }
     }
 
@@ -226,6 +302,44 @@ private enum class AboutInfo(val title: String, val bullets: List<String>) {
             "资讯：学校官网公开栏目；AI 摘要走你自己配置的服务商。",
         ),
     ),
+}
+
+/** 作者主页里的一行：品牌图标 + 平台名 */
+@Composable
+private fun AuthorOption(
+    iconRes: Int,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(tint.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(start = 12.dp),
+        )
+    }
 }
 
 /**
