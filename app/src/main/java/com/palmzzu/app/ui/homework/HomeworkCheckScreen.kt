@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +38,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -198,13 +202,9 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
             Color.Transparent
         },
         topBar = {
-            TopAppBar(
-                title = { Text("检查一下") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "检查一下",
+                onBack = onBack,
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
@@ -219,7 +219,7 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
         ) {
             Text(
                 "点图片直接拍照，拍完可以核对；AI 会先把题目读成文字，再判断过程对不对。",
-                style = MaterialTheme.typography.bodySmall,
+                style = AuiType.Body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp),
             )
@@ -243,7 +243,10 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
 
             Button(
                 onClick = ::startCheck,
-                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(AuiRadius.Button),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = AuiSize.Touch),
                 enabled = question != null && answer != null && stage == Stage.IDLE,
             ) {
                 Text(
@@ -256,7 +259,7 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
             }
             Text(
                 "AI 只检查照片里看得清的步骤；结论仅供参考，提交前请自己确认。",
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),

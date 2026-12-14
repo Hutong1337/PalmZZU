@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -57,8 +58,11 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -337,29 +341,28 @@ fun HomeworkScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                title = { Text("作业系统") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "作业系统",
+                onBack = onBack,
                 actions = {
                     // 还没选平台时不显示这两个入口：欢迎页上它们没有意义，
                     // 也免得用户在还没加载网页时点开菜单。
-                    if (!platformChosen) return@TopAppBar
+                    if (!platformChosen) return@AuiTopBar
                     // 平台切换：以前是网页上方一整条 chip，占掉约 40dp 的作答高度；
                     // 收成顶栏按钮后点开弹窗选，网页能从更靠上的位置开始。
-                    IconButton(onClick = { showPlatformDialog = true }) {
-                        Icon(Icons.Filled.SwapHoriz, contentDescription = "切换平台")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.SwapHoriz,
+                        contentDescription = "切换平台",
+                        onClick = { showPlatformDialog = true },
+                    )
                     // 原右上角四个图标只留一个入口（位置就是原来「刷新」那一格）：
                     // 「检查一下」改成了悬浮球，其余三个收进这里。
                     Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多功能")
-                        }
+                        AuiTopBarAction(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "更多功能",
+                            onClick = { menuOpen = true },
+                        )
                         DropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
@@ -956,23 +959,25 @@ private fun WelcomePanel(onPick: () -> Unit) {
     ) {
         Text(
             "欢迎进入作业系统",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
+            style = AuiType.Hero,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             "一站式解决频繁切换平台的作业困境",
-            style = MaterialTheme.typography.bodySmall,
+            style = AuiType.Body,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = onPick,
-            modifier = Modifier.height(48.dp),
+            shape = RoundedCornerShape(AuiRadius.Button),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = AuiSize.Touch),
         ) {
-            Text("选择平台", style = MaterialTheme.typography.titleSmall)
+            Text("选择平台", style = AuiType.Button)
         }
     }
     }
