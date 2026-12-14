@@ -136,7 +136,7 @@ fun AuiDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Box {
+                        Box(contentAlignment = Alignment.Center) {
                             if (selected && !lamp) {
                                 Box(
                                     Modifier
