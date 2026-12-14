@@ -50,7 +50,7 @@ import com.palmzzu.app.ui.components.RelativeTime
 
 private val SheetMaxHeight = 600.dp
 
-/** 详情页的「AI 提炼」弹层：缓存、生成中、失败、未配置都在这里收口。 */
+/** 详情页的「AI 提炼」弹层，统一处理缓存、生成中、失败和未配置几种状态。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NewsAiDetailSheet(

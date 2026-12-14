@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * 赞助状态的进程内门面：关于页显示标识、兑付流程都在这里收口。
+ * 赞助状态的进程内入口：关于页显示标识、订单兑付都走这里。
  *
  * 为什么要有这一层：`SponsorStore` 是 data.prefs 的实现细节，ui 不许直接 import
  * （见 `tools/check-architecture.sh` 的 ui 规则）。ui 只通过 `AppGraph.sponsorCenter`

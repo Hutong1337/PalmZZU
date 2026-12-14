@@ -8,7 +8,7 @@ import org.junit.Test
 /** Release 正文清洗：弹窗里只留用户能感知的要点 */
 class ReleaseNotesTest {
 
-    /** 与真实 release 正文同构：CHANGELOG 链接 + 加粗要点 + 工程口径尾行 */
+    /** 旧版 release 正文样例：CHANGELOG 链接 + 加粗要点 + 工程口径尾行 */
     private val body = """
         详细更新说明见 [CHANGELOG.md](https://github.com/Hutong1337/PalmZZU/blob/main/CHANGELOG.md)。
 

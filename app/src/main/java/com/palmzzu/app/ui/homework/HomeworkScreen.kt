@@ -967,7 +967,7 @@ private fun WelcomePanel(onPick: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "一站式解决频繁切换平台的作业困境",
+            "雨课堂与学习通都在这里，不用来回切换",
             style = AuiType.Body,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

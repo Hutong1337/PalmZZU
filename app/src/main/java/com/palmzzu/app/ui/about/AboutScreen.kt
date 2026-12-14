@@ -155,7 +155,7 @@ fun AboutScreen(onBack: () -> Unit) {
                     Text("开源与致谢", style = AuiType.CardTitle)
                     Text(
                         text = "本项目基于 3beuml/ZZUPocket（MIT）二次创作，在原作者工作的基础上加入" +
-                            "针对性功能；接口协议参考/对齐了以下社区项目：",
+                            "针对性功能；接口协议参考了以下社区项目：",
                         style = AuiType.Body,
                     )
                     LinkRow("3beuml/ZZUPocket（MIT，上游）", "https://github.com/3beuml/ZZUPocket", uriHandler)
@@ -280,7 +280,8 @@ private enum class AboutInfo(val title: String, val bullets: List<String>) {
             "密码只在本机加密保存（AES-256-GCM + 系统 Keystore），用于教务前置网关的自动认证；" +
                 "不上传服务器、不进入云备份，退出登录即清除。统一身份认证的令牌同样只加密存本机。",
             "课表、专注记录、电费采样等数据只存在本机数据库，不上传任何服务器。" +
-                "唯一会主动发出的，是你在「我要赞助 → 兑换订单号」里提交的那串订单号——用于换取赞助者标识与国内镜像入口。",
+                "唯一会主动发出的是你在「我要赞助 → 兑换订单号」里提交的订单号，" +
+                "用来换取赞助者标识和国内镜像入口。",
             "退出登录会清除本机令牌；卸载 App 会一并清掉所有本地数据。",
             "只读接口：不做电费充值、不做校园卡转账、不做自动抢座。",
         ),

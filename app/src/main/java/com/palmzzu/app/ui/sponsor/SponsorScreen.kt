@@ -427,7 +427,7 @@ private fun TierCard() {
             TierRow(
                 price = "¥6.66",
                 tagline = "请胡同喝一杯奶茶",
-                perks = listOf("国内镜像更新，告别 GitHub 尴尬网速", "赞助者标识"),
+                perks = listOf("国内镜像更新，GitHub 慢时也能下载", "赞助者标识"),
             )
             TierDivider()
             TierRow(
