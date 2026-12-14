@@ -2,6 +2,8 @@ package com.palmzzu.app.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -18,7 +20,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiFilterChip
+import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -40,7 +43,7 @@ import kotlinx.coroutines.launch
  * "改了没变化"比多一次重画更伤。所有项都是显示层偏好：原始课表数据不动，
  * 关掉的地点/时刻随时可以再打开。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun WidgetSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -56,13 +59,9 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("小组件设置") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "小组件设置",
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -142,8 +141,9 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 ListItem(
                     headlineContent = { Text("字号") },
                     supportingContent = {
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.padding(top = 6.dp),
                         ) {
                             listOf(
@@ -153,10 +153,10 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                                 WidgetSchedule.NEXT_CLASS_COMPACT_TIERS[2].label to "标准",
                                 WidgetSchedule.NEXT_CLASS_COMPACT_TIERS[3].label to "矮盒",
                             ).forEach { (value, label) ->
-                                FilterChip(
+                                AuiFilterChip(
+                                    text = label,
                                     selected = prefs.widgetFontTier == value,
                                     onClick = { set { AppGraph.uiPrefsStore.setWidgetFontTier(value) } },
-                                    label = { Text(label) },
                                 )
                             }
                         }

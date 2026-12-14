@@ -50,7 +50,8 @@ import com.palmzzu.app.ui.components.HintText
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiColorSwatchGrid
+import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -250,13 +251,9 @@ fun AppearanceScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("外观设置") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "外观设置",
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -321,20 +318,23 @@ fun AppearanceScreen(
             Text("配色", style = MaterialTheme.typography.titleSmall)
 
             GlassCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(vertical = 4.dp)) {
-                    // 预览跟随「生效深浅」，对比度/保留颜色也随之联动，所见即所得
-                    val previewDark = rememberEffectiveDark(prefs.darkMode)
-                    visiblePresets.forEach { preset ->
-                        PresetRow(
-                            preset = preset,
-                            selected = selectedPreset == preset,
-                            dark = previewDark,
-                            darkContrast = prefs.darkContrast,
-                            darkTinted = prefs.darkTinted,
-                            onClick = { vm.setPreset(preset) },
-                        )
-                    }
-                }
+                val dynamicColor = MaterialTheme.colorScheme.primary
+                AuiColorSwatchGrid(
+                    items = visiblePresets,
+                    selected = selectedPreset,
+                    onSelect = { vm.setPreset(it) },
+                    label = { preset ->
+                        when (preset) {
+                            ThemePreset.DYNAMIC -> "跟随壁纸"
+                            ThemePreset.LAMP -> "掌灯"
+                            else -> preset.label()
+                        }
+                    },
+                    color = { preset ->
+                        preset.seedArgb?.let { Color(it) } ?: dynamicColor
+                    },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
             }
 
             Text("显示", style = MaterialTheme.typography.titleSmall)

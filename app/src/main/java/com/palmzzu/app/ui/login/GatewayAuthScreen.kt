@@ -29,7 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,13 +134,9 @@ fun GatewayAuthScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("网关认证") },
-                navigationIcon = {
-                    IconButton(onClick = goBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "网关认证",
+                onBack = goBack,
             )
         },
     ) { padding ->
@@ -267,13 +263,9 @@ fun GatewayAuthScreen(
         }
         Scaffold(
             topBar = {
-                TopAppBar(
-                    title = { Text("完成学校统一身份验证") },
-                    navigationIcon = {
-                        IconButton(onClick = { showWebView = false }) {
-                            Icon(Icons.Filled.Close, contentDescription = "关闭")
-                        }
-                    },
+                AuiTopBar(
+                    title = "完成学校统一身份验证",
+                    onBack = { showWebView = false },
                 )
             },
         ) { wpadding ->
