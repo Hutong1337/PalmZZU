@@ -41,7 +41,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -196,17 +198,15 @@ fun FocusStatsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = { Text("学习统计") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "学习统计",
+                onBack = onBack,
                 actions = {
-                    IconButton(onClick = { showExportDialog = true }) {
-                        Icon(Icons.Filled.FileDownload, contentDescription = "导出 CSV")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.FileDownload,
+                        contentDescription = "导出 CSV",
+                        onClick = { showExportDialog = true },
+                    )
                 },
             )
         },
@@ -231,7 +231,7 @@ fun FocusStatsScreen(
                         } else {
                             "净学习 · ${period.label}"
                         },
-                        style = MaterialTheme.typography.titleSmall,
+                        style = AuiType.CardTitle,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     PeriodTabs(period) { period = it }
@@ -258,7 +258,7 @@ fun FocusStatsScreen(
                 Column(Modifier.padding(vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "学习热力图",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = AuiType.CardTitle,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )

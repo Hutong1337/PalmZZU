@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,7 +49,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -71,9 +71,15 @@ import com.palmzzu.app.domain.news.NewsFeedFilter
 import com.palmzzu.app.domain.news.NewsSection
 import com.palmzzu.app.domain.news.NewsSortMode
 import com.palmzzu.app.domain.news.NewsTopic
+import com.palmzzu.app.ui.components.AuiChip
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.RelativeTime
+import com.palmzzu.app.ui.components.StatusPill
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
+import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /** 列表页只依赖这份不可变快照，可直接由 StateFlow 收集后传入。 */
@@ -163,26 +169,23 @@ fun NewsScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = {
+            AuiTopBar(
+                titleContent = {
                     Column {
-                        Text("资讯雷达")
+                        Text("资讯雷达", style = AuiType.PageTitle)
                         Text(
                             text = "校园官网 · 公开资讯",
-                            style = MaterialTheme.typography.labelSmall,
+                            style = AuiType.Micro,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    }
-                },
+                onBack = onBack,
                 actions = {
-                    TextButton(onClick = onAiOverview) {
+                    TextButton(
+                        onClick = onAiOverview,
+                        modifier = Modifier.defaultMinSize(minHeight = AuiSize.Touch),
+                    ) {
                         if (aiOverview.loading) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
@@ -192,15 +195,19 @@ fun NewsScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("AI 速览")
+                            Text("AI 速览", style = AuiType.Meta)
                         }
                     }
-                    IconButton(onClick = onRefresh, enabled = !state.refreshing) {
-                        if (state.refreshing) {
+                    if (state.refreshing) {
+                        Box(Modifier.size(AuiSize.Touch), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
                         }
+                    } else {
+                        AuiTopBarAction(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            onClick = onRefresh,
+                        )
                     }
                 },
             )
@@ -338,26 +345,18 @@ private fun NewsFilterBar(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        OutlinedButton(
+        AuiChip(
+            text = "筛选",
+            selected = filterActive,
             onClick = onOpenFilters,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-            colors = if (filterActive) {
-                ButtonDefaults.outlinedButtonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            leading = {
+                Icon(
+                    Icons.Filled.Tune,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
                 )
-            } else {
-                ButtonDefaults.outlinedButtonColors()
             },
-        ) {
-            Icon(
-                Icons.Filled.Tune,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text("筛选", style = MaterialTheme.typography.labelLarge)
-        }
+        )
         Spacer(Modifier.weight(1f))
         val status = when {
             refreshing && lastUpdated != null -> "更新中…"
@@ -368,7 +367,7 @@ private fun NewsFilterBar(
         if (status.isNotEmpty()) {
             Text(
                 text = status,
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -577,18 +576,7 @@ private fun NewsArticleCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        text = "匹配 ${article.matchScore.coerceIn(0, 100)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                    )
-                }
+                StatusPill("匹配 ${article.matchScore.coerceIn(0, 100)}")
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = listOf(
@@ -596,7 +584,7 @@ private fun NewsArticleCard(
                         article.publisher.ifBlank { article.section.label },
                         article.publishedAt,
                     ).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -604,14 +592,13 @@ private fun NewsArticleCard(
             }
             Text(
                 text = article.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = AuiType.CardTitle,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = article.excerpt.ifBlank { "打开查看官网原文与本地要点" },
-                style = MaterialTheme.typography.bodyMedium,
+                style = AuiType.Body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,

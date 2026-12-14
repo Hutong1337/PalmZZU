@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,7 +38,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.palmzzu.app.domain.news.NewsArticle
 import com.palmzzu.app.domain.news.NewsCategory
 import com.palmzzu.app.domain.news.NewsSection
@@ -96,13 +100,9 @@ fun NewsDetailScreen(
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(
-                title = { Text("资讯详情") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "资讯详情",
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -117,8 +117,7 @@ fun NewsDetailScreen(
         ) {
             Text(
                 text = article.title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
+                style = AuiType.Hero.copy(fontSize = 20.sp, lineHeight = 26.sp),
             )
             Text(
                 text = listOf(
@@ -127,7 +126,7 @@ fun NewsDetailScreen(
                     article.publishedAt,
                     article.category.label,
                 ).filter { it.isNotBlank() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(
@@ -137,12 +136,16 @@ fun NewsDetailScreen(
                 Button(
                     onClick = { onOpenOriginal(article.url) },
                     enabled = article.url.isNotBlank(),
+                    shape = RoundedCornerShape(com.palmzzu.app.ui.theme.AuiRadius.Button),
+                    modifier = Modifier.defaultMinSize(minHeight = AuiSize.Touch),
                 ) {
-                    Text("打开官网原文")
+                    Text("打开官网原文", style = AuiType.Button)
                 }
                 OutlinedButton(
                     onClick = onOpenAi,
                     enabled = canOpenAiDetail(loading, article.body),
+                    shape = RoundedCornerShape(com.palmzzu.app.ui.theme.AuiRadius.Button),
+                    modifier = Modifier.defaultMinSize(minHeight = AuiSize.Touch),
                 ) {
                     if (aiLoading) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -154,13 +157,13 @@ fun NewsDetailScreen(
                         )
                     }
                     Spacer(Modifier.width(6.dp))
-                    Text("AI 提炼")
+                    Text("AI 提炼", style = AuiType.Button)
                 }
             }
             if (loading && article.body.isBlank()) {
                 Text(
                     text = "正文加载中，完成后才能生成 AI 提炼",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -233,7 +236,7 @@ fun NewsDetailScreen(
                     ) {
                         Text(
                             text = "本地要点",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = AuiType.CardTitle,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         article.eventDate?.takeIf { it.isNotBlank() }?.let {
@@ -246,12 +249,12 @@ fun NewsDetailScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "•",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = AuiType.Body,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
                                     text = point,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = AuiType.Body,
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -310,13 +313,13 @@ private fun DetailInfo(label: String, value: String) {
     Row {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AuiType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(72.dp),
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AuiType.Body,
             modifier = Modifier.weight(1f),
         )
     }
@@ -342,18 +345,18 @@ private fun ArticleBody(
             paragraphs.isNotEmpty() -> paragraphs.forEach { paragraph ->
                 Text(
                     text = paragraph,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = AuiType.Body,
                 )
             }
             loading -> Unit
             hasError -> Text(
                 text = "可点击「打开官网原文」阅读完整内容。",
-                style = MaterialTheme.typography.bodyMedium,
+                style = AuiType.Body,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> Text(
                 text = article.excerpt.ifBlank { "暂未获取到正文，可打开官网原文查看。" },
-                style = MaterialTheme.typography.bodyLarge,
+                style = AuiType.Body,
             )
         }
     }
