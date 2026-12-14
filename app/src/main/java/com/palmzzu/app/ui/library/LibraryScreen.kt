@@ -305,12 +305,12 @@ fun LibraryScreen(
         // 预检通常 <1s（校内）/ 2.5s 超时（校外），给个轻提示就行
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color(0xFF2F6BDF))
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "正在检查图书馆系统可达性…",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF49454F),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -326,13 +326,13 @@ fun LibraryScreen(
                 Text(
                     "图书馆预约系统目前无法访问",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFF1C1B1F),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     "它只对**校园网内**开放（校外访问被学校网络边界拦截，这是学校侧限制）。\n" +
                         "请连接校园网后重试；如果已在校园网内，可能是网络波动。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF49454F),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 10.dp),
                 )
@@ -342,10 +342,6 @@ fun LibraryScreen(
                             netCheck = NetCheck.CHECKING
                             forceStart = false
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF2F6BDF),
-                            contentColor = Color.White,
-                        ),
                     ) { Text("重新检查") }
                     TextButton(onClick = { forceStart = true }) { Text("仍要尝试打开") }
                 }

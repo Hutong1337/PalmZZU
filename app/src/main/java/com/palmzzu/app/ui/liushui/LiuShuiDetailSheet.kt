@@ -80,7 +80,7 @@ internal fun LiuShuiDetailSheet(
                     if (txn.refundCents > 0) "（已退 ¥" + formatMoney(txn.refundCents) + "）" else "",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (txn.direction < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                color = if (txn.direction < 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.height(12.dp))
 
