@@ -24,6 +24,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -286,6 +290,21 @@ internal fun OverspendSection(
  * 「节俭 / 正常 / 超支」用三套容器色，深色模式下会自动换成对应的深色容器，
  * 不写死颜色，保证和「外观」设置里的强调色、明暗、对比度一起走。
  */
+private val AMOUNT_REGEX = Regex("¥[\\d,]+(?:\\.[\\d]+)?")
+
+private fun highlightAmounts(text: String, color: androidx.compose.ui.graphics.Color) =
+    buildAnnotatedString {
+        var last = 0
+        AMOUNT_REGEX.findAll(text).forEach { m ->
+            append(text.substring(last, m.range.first))
+            withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold)) {
+                append(m.value)
+            }
+            last = m.range.last + 1
+        }
+        append(text.substring(last))
+    }
+
 @Composable
 internal fun PeriodReviewCard(review: PeriodReview) {
     val verdictColor = when (review.verdict) {
@@ -293,7 +312,14 @@ internal fun PeriodReviewCard(review: PeriodReview) {
         BudgetVerdict.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
         BudgetVerdict.OVERSPENT -> MaterialTheme.colorScheme.error
     }
-    AuiGlassPanel(modifier = Modifier.fillMaxWidth()) {
+    AuiGlassPanel(
+        modifier = Modifier.fillMaxWidth(),
+        container = if (review.verdict == BudgetVerdict.OVERSPENT) {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            null
+        },
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 review.title,
@@ -314,7 +340,15 @@ internal fun PeriodReviewCard(review: PeriodReview) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.height(8.dp))
-        Text(review.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text = if (review.verdict == BudgetVerdict.OVERSPENT) {
+                highlightAmounts(review.summary, MaterialTheme.colorScheme.error)
+            } else {
+                AnnotatedString(review.summary)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
         review.suggestions.forEach { line ->
             Spacer(Modifier.height(6.dp))
             Text(

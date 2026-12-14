@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.MeetingRoom
@@ -50,6 +53,7 @@ import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.LocalLampTheme
 import com.palmzzu.app.ui.components.StatusPill
 import com.palmzzu.app.ui.components.numberStyle
 import com.palmzzu.app.ui.theme.AuiRadius
@@ -352,6 +356,10 @@ private fun ElectricityCard(
     onOpenLogin: () -> Unit,
     onOpen: () -> Unit,
 ) {
+    if (!LocalLampTheme.current) {
+        LegacyElectricityCard(state, onRefresh, onOpenLogin, onOpen)
+        return
+    }
     val allEmpty = state.light.kwh == null && state.ac.kwh == null
 
     GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
@@ -537,6 +545,131 @@ private fun ElectricityHeadline(
                 style = AuiType.Amount,
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+}
+
+@Composable
+private fun LegacyElectricityCard(
+    state: TodayUiState,
+    onRefresh: () -> Unit,
+    onOpenLogin: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val allEmpty = state.light.kwh == null && state.ac.kwh == null
+    GlassCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.size(8.dp))
+                Text("宿舍电量", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                if (state.loading) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                } else {
+                    IconButton(onClick = onRefresh) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
+                    }
+                }
+            }
+
+            if (allEmpty && state.light.error == null && state.ac.error == null) {
+                Text(
+                    if (state.loggedIn) "还没有读数，点右上角刷新试试" else "登录后查看",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (!state.loggedIn) {
+                    OutlinedButton(onClick = onOpenLogin) { Text("去登录") }
+                }
+            } else {
+                val single = (state.light.roomId.isNotBlank() && state.ac.roomId.isBlank()) ||
+                    (state.light.roomId.isBlank() && state.ac.roomId.isNotBlank())
+                if (single) {
+                    val meter = state.light.takeIf { it.roomId.isNotBlank() } ?: state.ac
+                    LegacyMeterRow(icon = Icons.Filled.Bolt, label = "电量", meter = meter)
+                } else {
+                    LegacyMeterRow(icon = Icons.Filled.Lightbulb, label = "照明", meter = state.light)
+                    LegacyMeterRow(icon = Icons.Filled.AcUnit, label = "空调", meter = state.ac)
+                }
+
+                if (state.roomHint.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = state.roomHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        val newest = listOfNotNull(state.light.fetchedAt, state.ac.fetchedAt).maxOrNull()
+                        val oldest = listOfNotNull(state.light.fetchedAt, state.ac.fetchedAt).minOrNull()
+                        val label = when {
+                            newest == null -> "尚无数据"
+                            oldest == null || newest == oldest -> "数据截至 ${TIME_FMT.format(Date(newest))}"
+                            else -> "数据截至 ${TIME_FMT.format(Date(oldest))} ~ ${TIME_FMT.format(Date(newest))}"
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.stale) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (state.trendTotalKwh > 0.0) {
+                    HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    MiniTrend(state.trend)
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "近 7 天合计 ${formatKwh(state.trendTotalKwh)} 度 · 约 ¥${formatKwh(state.trendCost)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+
+                listOfNotNull(state.light.error, state.ac.error).distinct().forEach {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegacyMeterRow(icon: ImageVector, label: String, meter: MeterUi) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.width(48.dp))
+        if (meter.kwh == null) {
+            Text(
+                text = if (meter.error != null) "查询失败" else "—",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(text = "${formatKwh(meter.kwh)} 度", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.width(8.dp))
+            if (meter.kwh < 0) {
+                Text("已欠费", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            } else if (meter.kwh < EnergyStats.LOW_KWH) {
+                Text("电量偏低", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            }
         }
     }
 }

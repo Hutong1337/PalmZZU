@@ -34,6 +34,8 @@ fun AuiGlassPanel(
     modifier: Modifier = Modifier,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     contentPadding: Dp = 18.dp,
+    /** 非空时用该色作卡面底色（如超支的浅红/红），仍保留描边与微光 */
+    container: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -71,10 +73,11 @@ fun AuiGlassPanel(
             )
             .padding(1.dp),
     ) {
+        val fillColor = container ?: scheme.surface
         Box(
             Modifier
                 .clip(shape)
-                .background(scheme.surface.copy(alpha = fillAlpha)),
+                .background(fillColor.copy(alpha = if (container != null) maxOf(0.92f, fillAlpha) else fillAlpha)),
         ) {
             Box(
                 Modifier

@@ -3,6 +3,7 @@ package com.palmzzu.app.ui.liushui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.DirectionsSubway
+import androidx.compose.material.icons.filled.MedicalServices
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.ShoppingBag
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.Button
@@ -60,6 +69,7 @@ import com.palmzzu.app.ui.components.AuiListRow
 import com.palmzzu.app.ui.components.AuiNumber
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.LocalLampTheme
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.numberStyle
@@ -1014,6 +1024,10 @@ private fun TransactionList(
     onToggle: (LiuShuiTxn) -> Unit,
     onEdit: (LiuShuiTxn) -> Unit,
 ) {
+    if (LocalLampTheme.current) {
+        LampTransactionList(txns, limit, selecting, selectedIds, onToggle, onEdit)
+        return
+    }
     val zone = ZoneId.systemDefault()
     val dayFormat = DateTimeFormatter.ofPattern("M月d日 EEEE")
     var lastDay: LocalDate? = null
@@ -1047,6 +1061,127 @@ private fun TransactionList(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun LampTransactionList(
+    txns: List<LiuShuiTxn>,
+    limit: Int,
+    selecting: Boolean,
+    selectedIds: Set<String>,
+    onToggle: (LiuShuiTxn) -> Unit,
+    onEdit: (LiuShuiTxn) -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    Column {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                txns.take(limit).forEachIndexed { index, txn ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        )
+                    }
+                    LampTxnRow(
+                        txn = txn,
+                        zone = zone,
+                        selecting = selecting,
+                        selected = txn.id in selectedIds,
+                        onToggle = { onToggle(txn) },
+                        onEdit = { onEdit(txn) },
+                    )
+                }
+            }
+        }
+        if (txns.size > limit) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "只显示最近 $limit 笔，其余仍在库里。",
+                style = AuiType.Meta,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LampTxnRow(
+    txn: LiuShuiTxn,
+    zone: ZoneId,
+    selecting: Boolean,
+    selected: Boolean,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
+    val time = lampTimeLabel(txn.ts, zone)
+    val source = LiuShuiRules.sourceLabel(txn.source)
+    val subtitle = listOfNotNull(source.takeIf { it.isNotBlank() }, time).joinToString(" · ")
+    val amountColor = if (txn.direction > 0) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val sign = if (txn.direction < 0) "−" else if (txn.direction > 0) "+" else ""
+    val category = if (txn.counted && txn.direction < 0) LiuShuiRules.effectiveCategory(txn) else null
+    val icon = if (txn.direction > 0) Icons.Filled.AttachMoney else categoryIcon(category)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { if (selecting) onToggle() else onEdit() }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (selecting) {
+            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+        }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = AuiType.RowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(subtitle, style = AuiType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        Text(
+            sign + formatMoney(txn.amountCents),
+            style = numberStyle(AuiType.RowTitle),
+            color = amountColor,
+        )
+    }
+}
+
+private fun categoryIcon(category: SpendingCategory?): androidx.compose.ui.graphics.vector.ImageVector =
+    when (category) {
+        SpendingCategory.FOOD -> Icons.Filled.Restaurant
+        SpendingCategory.COMMUTE -> Icons.Filled.DirectionsSubway
+        SpendingCategory.SHOPPING -> Icons.Filled.ShoppingBag
+        SpendingCategory.DAILY -> Icons.Filled.ShoppingCart
+        SpendingCategory.MEDICAL -> Icons.Filled.MedicalServices
+        SpendingCategory.UTILITIES -> Icons.Filled.WaterDrop
+        else -> Icons.Filled.Payments
+    }
+
+private fun lampTimeLabel(ts: Long, zone: ZoneId): String {
+    val time = Instant.ofEpochMilli(ts).atZone(zone)
+    val today = LocalDate.now(zone)
+    return when (time.toLocalDate()) {
+        today -> time.format(DateTimeFormatter.ofPattern("HH:mm"))
+        today.minusDays(1) -> "昨天 " + time.format(DateTimeFormatter.ofPattern("HH:mm"))
+        else -> time.format(DateTimeFormatter.ofPattern("M月d日"))
     }
 }
 

@@ -80,16 +80,41 @@ fun AuiDock(
         color = if (lamp) containerColor else scheme.surface,
         shadowElevation = if (lamp) shadowElevation else 1.dp,
         border = BorderStroke(
-            0.5.dp,
-            Brush.verticalGradient(
-                listOf(
-                    Color.White.copy(alpha = if (isDark) 0.10f else 0.25f),
-                    scheme.outlineVariant.copy(alpha = 0.6f),
-                    scheme.outlineVariant.copy(alpha = 0.6f),
-                ),
-            ),
+            if (lamp) 1.dp else 0.5.dp,
+            if (lamp) {
+                Brush.verticalGradient(
+                    listOf(
+                        scheme.primary.copy(alpha = 0.55f),
+                        scheme.primary.copy(alpha = 0.10f),
+                        scheme.outlineVariant,
+                    ),
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.10f else 0.25f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
+                    ),
+                )
+            },
         ),
     ) {
+        Box(Modifier.fillMaxSize()) {
+        if (lamp) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.10f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -150,6 +175,7 @@ fun AuiDock(
                     }
                 }
             }
+        }
         }
     }
 }
