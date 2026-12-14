@@ -1,24 +1,17 @@
 package com.palmzzu.app.ui.components
 
-import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiRadius
@@ -66,31 +59,9 @@ fun GlassCard(
     // 阴影不用 Modifier.shadow：它在半透明卡面下会渗进内侧一圈，硬边把中间衬成"白块"；
     // 这里自绘一张模糊圆角块，只向卡片外扩散，保留立体感又不吃卡面。
     val lamp = LocalLampTheme.current
-    val density = LocalDensity.current
-    val shadowPaint = remember(isDark, density) {
-        Paint().apply {
-            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.10f)
-            asFrameworkPaint().maskFilter =
-                BlurMaskFilter(with(density) { 6.dp.toPx() }, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
     Box(
         modifier = modifier
-            .then(
-                if (lamp) {
-                    Modifier.drawBehind {
-                        val r = AuiRadius.Card.toPx()
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawRoundRect(
-                                -1.dp.toPx(), 2.dp.toPx(), size.width + 1.dp.toPx(), size.height + 4.dp.toPx(),
-                                r, r, shadowPaint.asFrameworkPaint(),
-                            )
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            )
+            .then(if (lamp) Modifier.auiSoftShadow(AuiRadius.Card, isDark) else Modifier)
             .clip(shape)
             .background(fill, shape)
             .border(

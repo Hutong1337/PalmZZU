@@ -1,25 +1,19 @@
 package com.palmzzu.app.ui.components
 
-import android.graphics.BlurMaskFilter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -42,25 +36,9 @@ fun AuiGlassPanel(
     val isDark = scheme.background.luminance() < 0.5f
     val alpha = LocalCardAlpha.current.coerceIn(0.35f, 1f)
     val fillAlpha = maxOf(0.92f, alpha)
-    val density = LocalDensity.current
-    val shadowPaint = remember(isDark, density) {
-        Paint().apply {
-            color = Color.Black.copy(alpha = if (isDark) 0.34f else 0.10f)
-            asFrameworkPaint().maskFilter =
-                BlurMaskFilter(with(density) { 6.dp.toPx() }, BlurMaskFilter.Blur.NORMAL)
-        }
-    }
     Box(
         modifier = modifier
-            .drawBehind {
-                val r = 20.dp.toPx()
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawRoundRect(
-                        -1.dp.toPx(), 2.dp.toPx(), size.width + 1.dp.toPx(), size.height + 4.dp.toPx(),
-                        r, r, shadowPaint.asFrameworkPaint(),
-                    )
-                }
-            }
+            .auiSoftShadow(20.dp, isDark)
             .clip(shape)
             .background(
                 Brush.linearGradient(
@@ -76,6 +54,7 @@ fun AuiGlassPanel(
         val fillColor = container ?: scheme.surface
         Box(
             Modifier
+                .fillMaxWidth()
                 .clip(shape)
                 .background(fillColor.copy(alpha = if (container != null) maxOf(0.92f, fillAlpha) else fillAlpha)),
         ) {
