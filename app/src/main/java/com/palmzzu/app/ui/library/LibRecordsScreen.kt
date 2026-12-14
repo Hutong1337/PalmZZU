@@ -26,7 +26,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -136,17 +137,15 @@ fun LibRecordsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("我的预约记录") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "我的预约记录",
+                onBack = onBack,
                 actions = {
-                    IconButton(onClick = { vm.refresh() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "刷新",
+                        onClick = { vm.refresh() },
+                    )
                 },
             )
         },

@@ -27,7 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import com.palmzzu.app.ui.components.GlassCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,13 +87,9 @@ fun CourseOverviewScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("本学期课程与日程") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "本学期课程与日程",
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -106,7 +103,7 @@ fun CourseOverviewScreen(
                     if (manual.isNotEmpty()) append(" · 手动补录 ${manual.size} 门")
                     if (state.plans.isNotEmpty()) append(" · 日程 ${state.plans.size} 条")
                 },
-                style = MaterialTheme.typography.titleSmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -317,8 +314,7 @@ private fun CourseCard(course: Course, badge: String? = null, onClick: () -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = course.nameZh,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
+                    style = AuiType.CardTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -327,7 +323,7 @@ private fun CourseCard(course: Course, badge: String? = null, onClick: () -> Uni
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = badge,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = AuiType.Micro,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .border(

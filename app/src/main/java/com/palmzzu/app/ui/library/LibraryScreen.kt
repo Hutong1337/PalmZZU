@@ -38,7 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -478,22 +479,22 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("图书馆") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "图书馆",
+                onBack = onBack,
                 actions = {
                     if (onOpenRecords != null) {
-                        IconButton(onClick = onOpenRecords) {
-                            Icon(Icons.Filled.EventNote, contentDescription = "我的预约记录")
-                        }
+                        AuiTopBarAction(
+                            icon = Icons.Filled.EventNote,
+                            contentDescription = "我的预约记录",
+                            onClick = onOpenRecords,
+                        )
                     }
-                    IconButton(onClick = { restart() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新")
-                    }
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "刷新",
+                        onClick = { restart() },
+                    )
                 },
             )
         },

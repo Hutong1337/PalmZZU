@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -24,9 +26,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.LampMark
+import com.palmzzu.app.ui.components.numberStyle
+import com.palmzzu.app.ui.theme.AuiRadius
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,18 +72,16 @@ fun AboutScreen(onBack: () -> Unit) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("关于") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "关于",
+                onBack = onBack,
                 actions = {
                     Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多")
-                        }
+                        AuiTopBarAction(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = "更多",
+                            onClick = { menuOpen = true },
+                        )
                         DropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
@@ -100,29 +109,46 @@ fun AboutScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                ),
+                shape = RoundedCornerShape(AuiRadius.Card),
+                color = MaterialTheme.colorScheme.primaryContainer,
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("PalmZZU", style = MaterialTheme.typography.titleMedium)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LampMark()
+                    Text(
+                        "PalmZZU",
+                        style = AuiType.PageTitle.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                     Text(
                         text = "把学校分散的网页系统（课表、教室占用、电费、校园卡、图书馆座位）" +
                             "整理成一个原生 Android App。",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AuiType.Meta,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                        style = numberStyle(AuiType.Micro),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
                     )
                 }
             }
 
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("开源与致谢", style = MaterialTheme.typography.titleSmall)
+                    Text("开源与致谢", style = AuiType.CardTitle)
                     Text(
                         text = "本项目基于 3beuml/ZZUPocket（MIT）二次创作，在原作者工作的基础上加入" +
                             "针对性功能；接口协议参考/对齐了以下社区项目：",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AuiType.Body,
                     )
                     LinkRow("3beuml/ZZUPocket（MIT，上游）", "https://github.com/3beuml/ZZUPocket", uriHandler)
                     LinkRow("Illustar0/ZZU.Py（MIT）", "https://github.com/Illustar0/ZZU.Py", uriHandler)
@@ -141,12 +167,8 @@ fun AboutScreen(onBack: () -> Unit) {
                 }
             }
 
-            Text(
-                text = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
-            )
+            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(16.dp))
         }
     }
 
