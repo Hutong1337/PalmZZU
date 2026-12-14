@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
  *
  * 版式取舍：
  *  · 用 [Dialog] 而不是 AlertDialog —— 后者在平板上会被拉成一整条，
- *    而这里最宽只给 360dp，内容按「标题 / 版本 / 要点 / 状态 / 按钮」纵向排；
+ *    而这里最宽只给 280dp，内容按「标题 / 版本 / 要点 / 状态 / 按钮」纵向排；
  *  · 正文只放**用户能感知的更新内容**：release 正文里的 CHANGELOG 链接、单测数量、
  *    Room 迁移这类工程口径由 [ReleaseNotes] 过滤掉，不往弹窗里塞；
  *  · 状态文案说人话：「正在准备安装包」而不是「校验哈希与签名」。
@@ -118,9 +118,9 @@ internal fun AppUpdateDialog(
         Surface(
             modifier = Modifier
                 .padding(horizontal = 20.dp)
-                .widthIn(max = 360.dp)
+                .widthIn(max = 280.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             shadowElevation = 12.dp,

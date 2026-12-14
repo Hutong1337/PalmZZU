@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.liushui
 
+import com.palmzzu.app.ui.components.AuiBottomSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,11 +19,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,14 +54,13 @@ internal fun LiuShuiDetailSheet(
     onSave: (source: String, note: String, manualCategory: String?) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val autoCategory = LiuShuiRules.autoCategory(txn.counterpart, txn.goods, txn.type, txn.note)
     var source by remember(txn.id) { mutableStateOf(txn.userSource) }
     var note by remember(txn.id) { mutableStateOf(txn.note) }
     var manual by remember(txn.id) { mutableStateOf(LiuShuiRules.parseManual(txn.manualCategory)) }
     var confirmingDelete by remember(txn.id) { mutableStateOf(false) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    AuiBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
