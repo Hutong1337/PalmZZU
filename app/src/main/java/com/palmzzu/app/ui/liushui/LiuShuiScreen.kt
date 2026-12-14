@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.palmzzu.app.ui.components.AuiListRow
 import com.palmzzu.app.ui.components.AuiNumber
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.LocalLampTheme
@@ -347,44 +348,51 @@ fun LiuShuiScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            Row(
+            AuiGlassPanel(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = 14.dp,
+                container = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
-                FilterDropdown(
-                    label = "时间",
-                    options = TimeScope.entries.map { it.label },
-                    selectedIndex = timeScope.ordinal,
-                    onSelect = { timeScope = TimeScope.entries[it] },
-                    modifier = Modifier.weight(1f),
-                )
-                FilterDropdown(
-                    label = "分类",
-                    options = listOf("全部") + SpendingCategory.entries.map { it.label },
-                    selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
-                    onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterDropdown(
-                    label = "收支",
-                    options = FlowFilter.entries.map { it.label },
-                    selectedIndex = flowFilter.ordinal,
-                    onSelect = { flowFilter = FlowFilter.entries[it] },
-                    modifier = Modifier.weight(1f),
-                )
-                FilterDropdown(
-                    label = "来源",
-                    options = SourceFilter.entries.map { it.label },
-                    selectedIndex = sourceFilter.ordinal,
-                    onSelect = { sourceFilter = SourceFilter.entries[it] },
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterDropdown(
+                        label = "时间",
+                        options = TimeScope.entries.map { it.label },
+                        selectedIndex = timeScope.ordinal,
+                        onSelect = { timeScope = TimeScope.entries[it] },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterDropdown(
+                        label = "分类",
+                        options = listOf("全部") + SpendingCategory.entries.map { it.label },
+                        selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
+                        onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterDropdown(
+                        label = "收支",
+                        options = FlowFilter.entries.map { it.label },
+                        selectedIndex = flowFilter.ordinal,
+                        onSelect = { flowFilter = FlowFilter.entries[it] },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterDropdown(
+                        label = "来源",
+                        options = SourceFilter.entries.map { it.label },
+                        selectedIndex = sourceFilter.ordinal,
+                        onSelect = { sourceFilter = SourceFilter.entries[it] },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
             }
 
             Spacer(Modifier.height(16.dp))
