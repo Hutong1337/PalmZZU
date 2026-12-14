@@ -37,7 +37,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,26 +102,30 @@ fun ElectricityScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("电费") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "电费",
+                onBack = onBack,
                 actions = {
-                    IconButton(onClick = { showRooms = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "设置宿舍房间")
-                    }
-                    IconButton(onClick = { showPrice = true }) {
-                        Icon(Icons.Filled.Bolt, contentDescription = "电价设置")
-                    }
-                    IconButton(onClick = vm::refresh) {
-                        if (state.loading) {
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Settings,
+                        contentDescription = "设置宿舍房间",
+                        onClick = { showRooms = true },
+                    )
+                    AuiTopBarAction(
+                        icon = Icons.Filled.Bolt,
+                        contentDescription = "电价设置",
+                        onClick = { showPrice = true },
+                    )
+                    if (state.loading) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
                         }
+                    } else {
+                        AuiTopBarAction(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            onClick = vm::refresh,
+                        )
                     }
                 },
             )

@@ -52,7 +52,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiChip
+import com.palmzzu.app.ui.components.AuiFilterChip
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -121,20 +125,20 @@ fun RoomScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("教室占用") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "教室占用",
+                onBack = onBack,
                 actions = {
-                    IconButton(onClick = vm::refresh) {
-                        if (state.loading) {
+                    if (state.loading) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
                         }
+                    } else {
+                        AuiTopBarAction(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            onClick = vm::refresh,
+                        )
                     }
                 },
             )
@@ -154,7 +158,7 @@ fun RoomScreen(
                     // weight(fill=false)：空间富余时只占内容宽；紧张时**先收缩这一项**，
                     // 保住后面的「筛选」按钮不被挤成竖排（#11②，大字体机型实测）
                     Modifier
-                        .weight(1f, fill = false)
+                        .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { vm.openDatePicker() }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -170,7 +174,7 @@ fun RoomScreen(
                     Text(
                         text = state.date.format(ROOM_DATE_FMT) +
                             if (state.date == LocalDate.now()) "（今天）" else "",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = AuiType.RowTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -178,15 +182,27 @@ fun RoomScreen(
                 IconButton(onClick = { vm.shiftDate(1) }, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Filled.ChevronRight, contentDescription = "后一天", Modifier.size(20.dp))
                 }
-                Spacer(Modifier.weight(1f))
-                OutlinedButton(onClick = vm::openFilter) {
-                    Icon(Icons.Filled.FilterList, contentDescription = null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        if (state.selectedBuildings.isEmpty()) "筛选" else "筛选·${state.selectedBuildings.size}",
-                        maxLines = 1,
-                    )
-                }
+                AuiChip(
+                    text = if (state.selectedBuildings.isEmpty()) {
+                        "筛选"
+                    } else {
+                        "筛选·${state.selectedBuildings.size}"
+                    },
+                    selected = state.selectedBuildings.isNotEmpty(),
+                    onClick = vm::openFilter,
+                    leading = {
+                        Icon(
+                            Icons.Filled.FilterList,
+                            contentDescription = null,
+                            tint = if (state.selectedBuildings.isNotEmpty()) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
             }
 
             // ── 第二行：节次筛选（横向可滚）+ 汇总 ──────────────────────
@@ -196,17 +212,17 @@ fun RoomScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 item {
-                    FilterChip(
+                    AuiFilterChip(
+                        text = "全部",
                         selected = state.selectedUnits.isEmpty(),
                         onClick = vm::clearUnits,
-                        label = { Text("全部") },
                     )
                 }
                 items(state.periods.map { it.indexNo }) { no ->
-                    FilterChip(
+                    AuiFilterChip(
+                        text = "$no",
                         selected = no in state.selectedUnits,
                         onClick = { vm.toggleUnit(no) },
-                        label = { Text("$no") },
                     )
                 }
                 item {
@@ -225,7 +241,7 @@ fun RoomScreen(
                     state.lastFetchedAt?.let { append(" · 数据截至 ").append(RelativeTime.timeOfDay(it)) }
                     if (state.notice != null) append(" · 点此刷新")
                 },
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Micro,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
                     .fillMaxWidth()

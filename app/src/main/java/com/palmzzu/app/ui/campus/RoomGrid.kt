@@ -2,6 +2,7 @@ package com.palmzzu.app.ui.campus
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.AuiType
 import androidx.compose.ui.unit.sp
 import com.palmzzu.app.domain.Period
 import com.palmzzu.app.domain.RoomRow
@@ -135,8 +137,9 @@ internal fun RoomRowView(
     currentUnit: Int,
     onLongPress: () -> Unit,
 ) {
-    val occupiedColor = MaterialTheme.colorScheme.primary
-    val emptyColor = MaterialTheme.colorScheme.surfaceVariant
+    val occupiedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val emptyColor = MaterialTheme.colorScheme.surface
+    val hairline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     val highlight = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
     val cells = if (room.occupied.size >= unitMarks.size) {
         room.occupied
@@ -149,7 +152,7 @@ internal fun RoomRowView(
     ) {
         Text(
             text = room.code,
-            style = MaterialTheme.typography.bodySmall,
+            style = AuiType.Micro,
             maxLines = 1,
             modifier = Modifier
                 .width(CODE_COL_WIDTH.dp)
@@ -157,20 +160,27 @@ internal fun RoomRowView(
         )
         cells.forEachIndexed { index, occupied ->
             // 两节连排 = 窄虚线；上/下午/晚上 = 宽实线
-            unitMarks.getOrNull(index)?.let { UnitDividerMark(height = 20.dp, kind = it) }
-            Box(Modifier.weight(1f).height(20.dp).padding(horizontal = 1.dp)) {
+            unitMarks.getOrNull(index)?.let { UnitDividerMark(height = 32.dp, kind = it) }
+            Box(Modifier.weight(1f).height(32.dp).padding(horizontal = 1.dp)) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (occupied) occupiedColor else emptyColor),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (occupied) occupiedColor else emptyColor)
+                        .then(
+                            if (occupied) {
+                                Modifier
+                            } else {
+                                Modifier.border(0.5.dp, hairline, RoundedCornerShape(8.dp))
+                            },
+                        ),
                 )
                 // 当前节次那一列盖一层浅色，扫一眼就知道"现在"
                 if (index == currentUnit - 1) {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(highlight),
                     )
                 }

@@ -40,7 +40,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import com.palmzzu.app.ui.components.AuiNumber
+import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiTopBarAction
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.numberStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,20 +80,20 @@ fun CardScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("校园卡") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
+            AuiTopBar(
+                title = "校园卡",
+                onBack = onBack,
                 actions = {
-                    IconButton(onClick = vm::refresh) {
-                        if (state.loading) {
+                    if (state.loading) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新")
                         }
+                    } else {
+                        AuiTopBarAction(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = "刷新",
+                            onClick = vm::refresh,
+                        )
                     }
                 },
             )
@@ -103,18 +108,17 @@ fun CardScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = "校园卡余额",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = AuiType.Meta,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(
-                            text = state.balance?.let { "¥ %.2f".format(it) } ?: "—",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.SemiBold,
+                        AuiNumber(
+                            value = state.balance?.let { "¥ %.2f".format(it) } ?: "—",
+                            style = AuiType.Amount,
                         )
                         state.balanceAt?.let {
                             Text(
                                 text = "更新于 ${RelativeTime.ago(it)}",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = AuiType.Meta,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -138,7 +142,7 @@ fun CardScreen(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "周 · 月 · 年",
-                            style = MaterialTheme.typography.titleSmall,
+                            style = AuiType.CardTitle,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         PeriodRow("本周", state.summary.week)
@@ -155,7 +159,7 @@ fun CardScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = "钱花在哪了",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = AuiType.CardTitle,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             val maxSpend = state.summary.byMerchant.maxOf { it.totals.spend }
@@ -537,7 +541,7 @@ private fun BigStat(label: String, value: String, hint: String, modifier: Modifi
 
 @Composable
 private fun TransactionRow(record: CardTransaction, onClick: () -> Unit) {
-    val spendColor = MaterialTheme.colorScheme.error
+    val spendColor = MaterialTheme.colorScheme.onSurface
     val incomeColor = MaterialTheme.colorScheme.primary
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp),
@@ -546,19 +550,19 @@ private fun TransactionRow(record: CardTransaction, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = record.merchantName.ifBlank { record.summary },
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
+                style = AuiType.RowTitle,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = record.dateText + if (record.isRefund) " · 退款" else "",
-                style = MaterialTheme.typography.labelSmall,
+                style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(
             text = CardStats.signedMoney(record.amount),
-            style = MaterialTheme.typography.titleMedium,
+            style = numberStyle(AuiType.RowTitle),
             color = if (record.isSpend) spendColor else incomeColor,
         )
     }
@@ -572,9 +576,9 @@ private fun TransactionDetail(record: CardTransaction) {
     ) {
         Text(
             text = CardStats.signedMoney(record.amount) + " 元",
-            style = MaterialTheme.typography.headlineSmall,
+            style = numberStyle(AuiType.Amount),
             color = if (record.isSpend) {
-                MaterialTheme.colorScheme.error
+                MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.primary
             },
@@ -598,10 +602,10 @@ private fun DetailLine(label: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AuiType.Meta,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(72.dp),
         )
-        Text(text = value, style = MaterialTheme.typography.bodyMedium)
+        Text(text = value, style = AuiType.Body)
     }
 }
