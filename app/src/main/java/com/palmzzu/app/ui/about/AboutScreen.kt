@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
@@ -42,7 +41,6 @@ import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.LampMark
 import com.palmzzu.app.ui.components.numberStyle
-import com.palmzzu.app.ui.theme.AuiRadius
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -124,15 +122,9 @@ fun AboutScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(AuiRadius.Card),
-                color = MaterialTheme.colorScheme.primaryContainer,
-            ) {
+            AuiGlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 22.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -140,19 +132,19 @@ fun AboutScreen(onBack: () -> Unit) {
                     Text(
                         "PalmZZU",
                         style = AuiType.PageTitle.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = "把学校分散的网页系统（课表、教室占用、电费、校园卡、图书馆座位）" +
                             "整理成一个原生 Android App。",
                         style = AuiType.Meta,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         text = "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
                         style = numberStyle(AuiType.Micro),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                     )
                 }
             }
