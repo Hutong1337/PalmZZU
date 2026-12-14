@@ -607,7 +607,7 @@ private fun SponsorRedeemDialog(onDismiss: () -> Unit) {
                     RedeemSuccessBadge()
                 } else {
                     Text(
-                        text = "订单号在爱发电「我的 → 赞助记录」里查看。订单号等同凭据，请勿公开。",
+                        text = "订单号在爱发电「我发电的 → 对应作者 → 查看订单」里获取，发给开发者录入后即可兑换（一般 24 小时内）。订单号等同凭据，请勿公开。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -728,7 +728,8 @@ private fun RedeemSuccessBadge() {
 
 private fun describe(result: RedeemResult): String = when (result) {
     is RedeemResult.Ok -> "已确认，有效期至 ${result.until}。"
-    RedeemResult.NotFound -> "未找到该订单号。刚赞助的话，请等一两分钟再试。"
+    RedeemResult.NotFound -> "未找到该订单号。刚赞助的话请稍后再试；超过 24 小时仍未成功，请联系开发者。"
+    RedeemResult.AlreadyUsed -> "该订单号已兑付，不能重复使用。如需重新激活（例如重装了 App），请联系开发者重置。"
     RedeemResult.InvalidInput -> "订单号看起来不完整，请检查后重试。"
     RedeemResult.Network -> "网络或服务暂不可用，请稍后再试。"
     RedeemResult.NotEnabled -> "该功能尚未开放。"

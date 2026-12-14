@@ -14,6 +14,9 @@ sealed interface RedeemResult {
     /** 订单号不存在，或对应的赞助已过期 */
     data object NotFound : RedeemResult
 
+    /** 订单号已兑付过：一次性凭据已被使用，不能再兑换 */
+    data object AlreadyUsed : RedeemResult
+
     /** 本地就能判出的无效输入（太短、全是空格） */
     data object InvalidInput : RedeemResult
 

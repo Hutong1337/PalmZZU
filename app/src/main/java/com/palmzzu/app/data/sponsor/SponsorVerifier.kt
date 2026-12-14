@@ -81,6 +81,7 @@ object SponsorVerifier {
         return when (httpCode) {
             400 -> RedeemResult.InvalidInput
             404 -> RedeemResult.NotFound
+            409 -> RedeemResult.AlreadyUsed
             else -> RedeemResult.Network
         }
     }
