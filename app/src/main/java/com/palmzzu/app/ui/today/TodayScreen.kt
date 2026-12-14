@@ -48,6 +48,7 @@ import com.palmzzu.app.ui.components.AuiNumber
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.StatusPill
 import com.palmzzu.app.ui.components.numberStyle
@@ -315,24 +316,17 @@ private fun SnapshotStateList<Pair<String, Boolean>>.move(from: Int, to: Int) {
 
 @Composable
 private fun LoginPromptCard(onOpenLogin: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(AuiRadius.Card),
-        color = MaterialTheme.colorScheme.primaryContainer,
-    ) {
-        Column(
-            Modifier.padding(AuiSpacing.Card),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    AuiGlassPanel(modifier = Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "未登录",
                 style = AuiType.CardTitle,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 "登录后可以查看电费、校园卡、课表与图书馆。",
                 style = AuiType.Body,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(
                 onClick = onOpenLogin,
@@ -539,7 +533,7 @@ private fun ElectricityHeadline(
         } else {
             AuiNumber(
                 value = formatKwh(meter.kwh),
-                suffix = "kWh 可用",
+                suffix = "kWh",
                 style = AuiType.Amount,
                 color = MaterialTheme.colorScheme.primary,
             )

@@ -46,6 +46,7 @@ import com.palmzzu.app.domain.BudgetPeriod
 import com.palmzzu.app.domain.BudgetStatus
 import com.palmzzu.app.domain.BudgetVerdict
 import com.palmzzu.app.domain.PeriodReview
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.numberStyle
@@ -287,45 +288,40 @@ internal fun OverspendSection(
  */
 @Composable
 internal fun PeriodReviewCard(review: PeriodReview) {
-    val (bg, fg) = when (review.verdict) {
-        BudgetVerdict.FRUGAL -> MaterialTheme.colorScheme.secondaryContainer to
-            MaterialTheme.colorScheme.onSecondaryContainer
-        BudgetVerdict.NORMAL -> MaterialTheme.colorScheme.surfaceContainerHigh to
-            MaterialTheme.colorScheme.onSurface
-        BudgetVerdict.OVERSPENT -> MaterialTheme.colorScheme.errorContainer to
-            MaterialTheme.colorScheme.onErrorContainer
+    val verdictColor = when (review.verdict) {
+        BudgetVerdict.FRUGAL -> MaterialTheme.colorScheme.secondary
+        BudgetVerdict.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
+        BudgetVerdict.OVERSPENT -> MaterialTheme.colorScheme.error
     }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = bg),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    review.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = fg,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    review.verdict.label,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                )
-            }
+    AuiGlassPanel(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "${review.start} ~ ${review.endInclusive} · ${review.count} 笔",
-                style = MaterialTheme.typography.bodySmall,
-                color = fg.copy(alpha = 0.75f),
+                review.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(8.dp))
-            Text(review.summary, style = MaterialTheme.typography.bodyMedium, color = fg)
-            review.suggestions.forEach { line ->
-                Spacer(Modifier.height(6.dp))
-                Text("· $line", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.85f))
-            }
+            Text(
+                review.verdict.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = verdictColor,
+            )
+        }
+        Text(
+            "${review.start} ~ ${review.endInclusive} · ${review.count} 笔",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(review.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        review.suggestions.forEach { line ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "· $line",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

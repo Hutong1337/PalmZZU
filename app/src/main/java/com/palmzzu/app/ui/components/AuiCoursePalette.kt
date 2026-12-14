@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,55 +19,26 @@ data class AuiCourseColors(
     val content: Color,
 )
 
-private enum class AuiCourseTone {
-    PRIMARY,
-    SECONDARY,
-    TERTIARY,
-    PRIMARY_CONTAINER,
-    SECONDARY_CONTAINER,
-    TERTIARY_CONTAINER,
-}
-
 /**
- * 课程块配色：6 组主题派生色，按课程代码稳定取色。
+ * 课程块配色：按课程代码稳定取色，写死深/浅两套，不跟随主题强调色。
  *
- * 不写死 HSL；浅色用低透明主色/容器，深色提高 alpha 并改用 onX 内容色，
- * 保证课程块在任意预设与深浅模式下都有对比。
+ * 沿用 1.1.x 的 HSL 规则：浅色 hsl(hue, 0.55, 0.88) 的粉彩块 + 深字，
+ * 深色 hsl(hue, 0.35, 0.26) 的深彩块 + 浅字。换主题只影响页面底色，
+ * 课块颜色恒定，相邻课程更容易分辨。
  */
 object AuiCoursePalette {
     @Composable
     fun colors(code: String, dark: Boolean): AuiCourseColors {
-        val scheme = MaterialTheme.colorScheme
-        val tone = AuiCourseTone.entries[
-            ((code.hashCode() % AuiCourseTone.entries.size) + AuiCourseTone.entries.size) %
-                AuiCourseTone.entries.size
-        ]
-        val tint = if (dark) 0.26f else 0.14f
-        val containerAlpha = if (dark) 0.55f else 0.72f
-        return when (tone) {
-            AuiCourseTone.PRIMARY -> AuiCourseColors(
-                background = scheme.primary.copy(alpha = tint),
-                content = scheme.primary,
+        val hue = (((code.hashCode() % 360) + 360) % 360).toFloat()
+        return if (dark) {
+            AuiCourseColors(
+                background = Color.hsl(hue, 0.35f, 0.26f),
+                content = Color(0xFFF1EDF4),
             )
-            AuiCourseTone.SECONDARY -> AuiCourseColors(
-                background = scheme.secondary.copy(alpha = tint),
-                content = scheme.secondary,
-            )
-            AuiCourseTone.TERTIARY -> AuiCourseColors(
-                background = scheme.tertiary.copy(alpha = tint),
-                content = scheme.tertiary,
-            )
-            AuiCourseTone.PRIMARY_CONTAINER -> AuiCourseColors(
-                background = scheme.primaryContainer.copy(alpha = containerAlpha),
-                content = scheme.onPrimaryContainer,
-            )
-            AuiCourseTone.SECONDARY_CONTAINER -> AuiCourseColors(
-                background = scheme.secondaryContainer.copy(alpha = containerAlpha),
-                content = scheme.onSecondaryContainer,
-            )
-            AuiCourseTone.TERTIARY_CONTAINER -> AuiCourseColors(
-                background = scheme.tertiaryContainer.copy(alpha = containerAlpha),
-                content = scheme.onTertiaryContainer,
+        } else {
+            AuiCourseColors(
+                background = Color.hsl(hue, 0.55f, 0.88f),
+                content = Color(0xFF1C1B1F),
             )
         }
     }

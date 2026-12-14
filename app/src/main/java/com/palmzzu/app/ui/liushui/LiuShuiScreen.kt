@@ -250,16 +250,16 @@ fun LiuShuiScreen(
             ) {
                 Row(
                     modifier = Modifier
-                        .height(AuiSize.Touch)
-                        .padding(start = 14.dp, end = 16.dp),
+                        .height(44.dp)
+                        .padding(start = 12.dp, end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Filled.Add,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                     Text("记一笔", style = AuiType.Button)
                 }
             }

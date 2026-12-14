@@ -103,6 +103,7 @@ import com.palmzzu.app.ui.components.AuiDock
 import com.palmzzu.app.ui.components.AuiDockItem
 import com.palmzzu.app.ui.components.LocalAppBackground
 import com.palmzzu.app.ui.components.LocalCardAlpha
+import com.palmzzu.app.ui.components.LocalLampTheme
 import com.palmzzu.app.ui.components.PhotoBackgroundLayers
 import com.palmzzu.app.ui.liushui.LiuShuiDetailStyle
 import com.palmzzu.app.ui.liushui.LocalLiuShuiDetail
@@ -375,11 +376,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
         }
     }
 
+    // 掌灯视觉层：只有赞助者且选择了「掌灯」才启用；到期自动回落到默认。
+    val sponsorActive by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
+    val lampTheme = prefs.themeStyle == com.palmzzu.app.domain.ThemeStyle.LAMP && sponsorActive
+
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。
     CompositionLocalProvider(
         LocalShowDescriptions provides prefs.showDescriptions,
         LocalCardAlpha provides prefs.cardAlpha,
+        LocalLampTheme provides lampTheme,
         LocalAppBackground provides if (appBgActive && appBackground != null) {
             AppBackgroundSpec(
                 image = appBackground!!,

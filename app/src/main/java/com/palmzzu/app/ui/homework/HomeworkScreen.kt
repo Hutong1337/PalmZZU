@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,6 +59,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
@@ -95,6 +97,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.viewinterop.AndroidView
@@ -996,22 +999,27 @@ private fun PlatformPickerDialog(
 ) {
     val host = runCatching { Uri.parse(currentUrl).host }.getOrNull()
     val onYuketang = WebLinkPolicy.isYuketangHost(host)
-    AlertDialog(
+    Dialog(
         // 首次进入：返回手势退出页面；点外部不关（避免误触后停在空白页）
         onDismissRequest = { if (dismissible) onDismiss() else onExit() },
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = dismissible,
+            usePlatformDefaultWidth = false,
         ),
-        title = {
+    ) {
+        AuiGlassPanel(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 340.dp)
+                .fillMaxWidth(),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("选择平台", modifier = Modifier.weight(1f))
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Filled.Close, contentDescription = "关闭")
                 }
             }
-        },
-        text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 PlatformOption(
                     logoRes = R.drawable.logo_yuketang,
@@ -1028,11 +1036,13 @@ private fun PlatformPickerDialog(
                     onClick = { onPick(CHAOXING_HOME) },
                 )
             }
-        },
-        confirmButton = {
-            if (dismissible) TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
+            if (dismissible) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1049,7 +1059,7 @@ private fun PlatformOption(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),

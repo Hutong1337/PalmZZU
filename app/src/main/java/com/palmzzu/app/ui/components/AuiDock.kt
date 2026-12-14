@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -22,7 +23,11 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +73,37 @@ fun AuiDock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
+    if (!LocalLampTheme.current) {
+        NavigationBar(
+            modifier = modifier,
+            containerColor = scheme.surface,
+            tonalElevation = 3.dp,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = index == selectedIndex
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelect(index) },
+                    icon = {
+                        BadgedBox(badge = { if (item.badge) Badge() }) {
+                            Icon(
+                                imageVector = if (selected) item.icon else item.outlinedIcon,
+                                contentDescription = item.contentDescription,
+                            )
+                        }
+                    },
+                    label = {
+                        if (showLabels) {
+                            Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
+                    alwaysShowLabel = showLabels,
+                )
+            }
+        }
+        return
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()

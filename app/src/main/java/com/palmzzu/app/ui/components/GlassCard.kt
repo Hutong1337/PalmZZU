@@ -65,6 +65,7 @@ fun GlassCard(
     // 底色继续用 Box 手绘（Surface 带透明度时会叠 elevation 染色）。
     // 阴影不用 Modifier.shadow：它在半透明卡面下会渗进内侧一圈，硬边把中间衬成"白块"；
     // 这里自绘一张模糊圆角块，只向卡片外扩散，保留立体感又不吃卡面。
+    val lamp = LocalLampTheme.current
     val density = LocalDensity.current
     val shadowPaint = remember(isDark, density) {
         Paint().apply {
@@ -75,15 +76,21 @@ fun GlassCard(
     }
     Box(
         modifier = modifier
-            .drawBehind {
-                val r = AuiRadius.Card.toPx()
-                drawIntoCanvas { canvas ->
-                    canvas.nativeCanvas.drawRoundRect(
-                        -1.dp.toPx(), 2.dp.toPx(), size.width + 1.dp.toPx(), size.height + 4.dp.toPx(),
-                        r, r, shadowPaint.asFrameworkPaint(),
-                    )
-                }
-            }
+            .then(
+                if (lamp) {
+                    Modifier.drawBehind {
+                        val r = AuiRadius.Card.toPx()
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawRoundRect(
+                                -1.dp.toPx(), 2.dp.toPx(), size.width + 1.dp.toPx(), size.height + 4.dp.toPx(),
+                                r, r, shadowPaint.asFrameworkPaint(),
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(fill, shape)
             .border(

@@ -67,6 +67,13 @@ enum class DockThirdSlot {
  * 其余每一项都是**一个种子色**，由 Material 3 算法（HCT）算出整套浅/深配色，
  * 所以颜色之间的关系是"原生那套"，而不是随手挑的色。
  */
+enum class ThemeStyle {
+    /** 原版视觉：不启用掌灯设计层 */
+    DEFAULT,
+    /** 掌灯：AUI 全量视觉（仅赞助者可选） */
+    LAMP,
+}
+
 enum class ThemePreset(val seedArgb: Int?) {
     DYNAMIC(null),
     PURPLE(0xFF6750A4.toInt()),
@@ -124,6 +131,8 @@ data class UiPrefs(
     val backgroundVersion: Int = 0,
     /** 全应用配色预设（默认跟随系统壁纸动态取色） */
     val themePreset: ThemePreset = ThemePreset.DYNAMIC,
+    /** 视觉主题：默认 = 原版；掌灯 = AUI（仅赞助者可选，到期回落默认） */
+    val themeStyle: ThemeStyle = ThemeStyle.DEFAULT,
     /** 深浅色（默认跟随系统） */
     val darkMode: DarkMode = DarkMode.SYSTEM,
     /** 深色对比度（只在深色下生效，默认标准 = 系统原生观感） */

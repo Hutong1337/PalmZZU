@@ -68,6 +68,9 @@ class UiPrefsStore(context: Context) {
             backgroundVersion = p[KEY_BG_VERSION] ?: 0,
             themePreset = p[KEY_THEME_PRESET]?.let { runCatching { ThemePreset.valueOf(it) }.getOrNull() }
                 ?: ThemePreset.DYNAMIC,
+            themeStyle = p[KEY_THEME_STYLE]?.let {
+                runCatching { com.palmzzu.app.domain.ThemeStyle.valueOf(it) }.getOrNull()
+            } ?: com.palmzzu.app.domain.ThemeStyle.DEFAULT,
             darkMode = p[KEY_DARK_MODE]?.let { runCatching { DarkMode.valueOf(it) }.getOrNull() }
                 ?: DarkMode.SYSTEM,
             darkContrast = p[KEY_DARK_CONTRAST]?.let { runCatching { DarkContrast.valueOf(it) }.getOrNull() }
@@ -206,6 +209,9 @@ class UiPrefsStore(context: Context) {
     suspend fun setWallpaperNavBar(v: Boolean) = store.edit { p -> p[KEY_BG_NAVBAR] = v }
 
     suspend fun setThemePreset(v: ThemePreset) = store.edit { p -> p[KEY_THEME_PRESET] = v.name }
+
+    suspend fun setThemeStyle(v: com.palmzzu.app.domain.ThemeStyle) =
+        store.edit { p -> p[KEY_THEME_STYLE] = v.name }
 
     /**
      * 绑定/清除一节课教室的导航点。
@@ -426,6 +432,7 @@ class UiPrefsStore(context: Context) {
         val KEY_ENERGY_PRICE = floatPreferencesKey("energy_price_per_kwh")
         val KEY_BG_VERSION = intPreferencesKey("grid_bg_version")
         val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+        val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
         val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
         val KEY_DARK_CONTRAST = stringPreferencesKey("dark_contrast")
         val KEY_DARK_TINTED = booleanPreferencesKey("dark_tinted")

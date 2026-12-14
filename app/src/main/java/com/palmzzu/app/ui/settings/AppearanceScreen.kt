@@ -72,6 +72,7 @@ import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.DarkContrast
 import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.ThemePreset
+import com.palmzzu.app.domain.ThemeStyle
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.ui.components.RoundSlider
 import com.palmzzu.app.ui.schedule.ScheduleBackground
@@ -128,6 +129,10 @@ class AppearanceViewModel : ViewModel() {
 
     fun setPreset(preset: ThemePreset) {
         viewModelScope.launch { store.setThemePreset(preset) }
+    }
+
+    fun setThemeStyle(style: ThemeStyle) {
+        viewModelScope.launch { store.setThemeStyle(style) }
     }
 
     fun setDarkMode(mode: DarkMode) {
@@ -265,6 +270,35 @@ fun AppearanceScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Text(
+                text = "主题",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = prefs.themeStyle == ThemeStyle.DEFAULT,
+                    onClick = { vm.setThemeStyle(ThemeStyle.DEFAULT) },
+                    label = { Text("默认") },
+                )
+                if (isSponsor) {
+                    FilterChip(
+                        selected = prefs.themeStyle == ThemeStyle.LAMP,
+                        onClick = { vm.setThemeStyle(ThemeStyle.LAMP) },
+                        label = { Text("掌灯") },
+                    )
+                }
+            }
+            Text(
+                text = if (isSponsor) {
+                    "默认 = 原版视觉；掌灯 = 全 App 的「掌灯」设计"
+                } else {
+                    "「掌灯」主题为赞助者专属；当前为原版视觉"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             Text(
                 text = "深浅色",
                 style = MaterialTheme.typography.titleSmall,

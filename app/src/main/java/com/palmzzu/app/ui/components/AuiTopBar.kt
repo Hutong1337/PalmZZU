@@ -59,7 +59,7 @@ fun AuiTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(AuiSize.TopBar)
+                .height(if (LocalLampTheme.current) AuiSize.TopBar else 56.dp)
                 .padding(
                     start = if (onBack != null) 0.dp else AuiSpacing.Page,
                     end = 4.dp,
@@ -90,7 +90,7 @@ fun AuiTopBar(
                 } else {
                     Text(
                         text = title.orEmpty(),
-                        style = AuiType.PageTitle,
+                        style = if (LocalLampTheme.current) AuiType.PageTitle else MaterialTheme.typography.titleLarge,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
