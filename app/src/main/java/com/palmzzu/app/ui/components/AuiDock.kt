@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -128,23 +130,30 @@ fun AuiDock(
                         .selectable(
                             selected = selected,
                             role = Role.Tab,
+                            // 去掉整格矩形波纹：选中态只保留胶囊，避免两层特效叠加
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
                             onClick = { onSelect(index) },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (selected && !lamp) {
-                                Box(
-                                    Modifier
-                                        .size(width = 48.dp, height = 28.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(scheme.primary.copy(alpha = 0.12f)),
-                                )
-                            }
+                    Box(contentAlignment = Alignment.Center) {
+                        if (selected && !lamp) {
+                            Box(
+                                Modifier
+                                    .size(
+                                        width = 56.dp,
+                                        height = if (showLabels) 46.dp else 30.dp,
+                                    )
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .background(scheme.primary.copy(alpha = 0.12f)),
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (selected) item.icon else item.outlinedIcon,
                                 contentDescription = item.contentDescription,
@@ -161,16 +170,17 @@ fun AuiDock(
                                         .background(scheme.error),
                                 )
                             }
-                        }
-                        if (showLabels) {
-                            Text(
-                                text = item.label,
-                                style = AuiType.Micro,
-                                color = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            }
+                            if (showLabels) {
+                                Text(
+                                    text = item.label,
+                                    style = AuiType.Micro,
+                                    color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
