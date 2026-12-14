@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -132,6 +133,7 @@ fun SponsorScreen(onBack: () -> Unit) {
                     .padding(bottom = if (sponsorActive) 96.dp else 152.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                Spacer(Modifier.height(14.dp))
                 if (sponsorActive) {
                     StaggerEnter(0) { ThanksHero(dark) }
                     StaggerEnter(1) { SignatureCard(sponsorUntil) }

@@ -122,6 +122,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            Spacer(Modifier.height(12.dp))
             AuiGlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
