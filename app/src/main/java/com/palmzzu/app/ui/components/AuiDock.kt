@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -23,11 +22,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,44 +68,17 @@ fun AuiDock(
 ) {
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
-    if (!LocalLampTheme.current) {
-        NavigationBar(
-            modifier = modifier,
-            containerColor = scheme.surface,
-            tonalElevation = 3.dp,
-            windowInsets = WindowInsets(0, 0, 0, 0),
-        ) {
-            items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
-                NavigationBarItem(
-                    selected = selected,
-                    onClick = { onSelect(index) },
-                    icon = {
-                        BadgedBox(badge = { if (item.badge) Badge() }) {
-                            Icon(
-                                imageVector = if (selected) item.icon else item.outlinedIcon,
-                                contentDescription = item.contentDescription,
-                            )
-                        }
-                    },
-                    label = {
-                        if (showLabels) {
-                            Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    alwaysShowLabel = showLabels,
-                )
-            }
-        }
-        return
-    }
+    val lamp = LocalLampTheme.current
+    // 两版共用同一个悬浮圆角胶囊；默认版是实底 + 选中指示胶囊，
+    // 掌灯版沿用半透明容器与 6dp 影（1.2.11 曾把默认换成 M3 NavigationBar，
+    // 通栏方角与原版不符，已回退）。
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .height(AuiSize.Dock),
         shape = RoundedCornerShape(AuiSize.DockRadius),
-        color = containerColor,
-        shadowElevation = shadowElevation,
+        color = if (lamp) containerColor else scheme.surface,
+        shadowElevation = if (lamp) shadowElevation else 1.dp,
         border = BorderStroke(
             0.5.dp,
             Brush.verticalGradient(
@@ -144,6 +112,14 @@ fun AuiDock(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Box {
+                            if (selected && !lamp) {
+                                Box(
+                                    Modifier
+                                        .size(width = 48.dp, height = 28.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(scheme.primary.copy(alpha = 0.12f)),
+                                )
+                            }
                             Icon(
                                 imageVector = if (selected) item.icon else item.outlinedIcon,
                                 contentDescription = item.contentDescription,
