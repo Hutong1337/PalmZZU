@@ -104,7 +104,9 @@ import com.palmzzu.app.ui.components.AuiDockItem
 import com.palmzzu.app.ui.components.LocalAppBackground
 import com.palmzzu.app.ui.components.LocalCardAlpha
 import com.palmzzu.app.ui.components.LocalLampTheme
+import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.PhotoBackgroundLayers
+import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.ui.liushui.LiuShuiDetailStyle
 import com.palmzzu.app.ui.liushui.LocalLiuShuiDetail
 import com.palmzzu.app.ui.theme.rememberAppBackground
@@ -116,6 +118,9 @@ import com.palmzzu.app.ui.campus.ElectricityScreen
 import com.palmzzu.app.ui.campus.RoomScreen
 import com.palmzzu.app.ui.homework.HomeworkCheckScreen
 import com.palmzzu.app.ui.homework.HomeworkScreen
+import com.palmzzu.app.ui.pickup.PickupAddressesScreen
+import com.palmzzu.app.ui.pickup.PickupScreen
+import com.palmzzu.app.ui.xuexitong.XuexitongScreen
 import com.palmzzu.app.ui.library.LibRecordsScreen
 import com.palmzzu.app.ui.library.LibraryScreen
 import com.palmzzu.app.ui.diag.DiagnosticsScreen
@@ -201,6 +206,14 @@ private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
 private const val ROUTE_AI_PROVIDER = "ai_provider"
 private const val ROUTE_CLASS_REMINDER = "class_reminder"
 
+// 学习通通知页与任务打开页（同时被新通知深链通过 EXTRA_ROUTE 用到，统一从 AppRoutes 取）
+private const val ROUTE_XUEXITONG = AppRoutes.XUEXITONG
+private const val ROUTE_XUEXITONG_TASK = AppRoutes.XUEXITONG_TASK
+
+// 快递取件（非 tab 子页）与地址本
+private const val ROUTE_PICKUP = AppRoutes.PICKUP
+private const val ROUTE_PICKUP_ADDRESSES = AppRoutes.PICKUP_ADDRESSES
+
 /** "重新裁剪"时用这个占位值代替相册 URI */
 private const val CROP_SOURCE_SAVED = "saved"
 
@@ -217,6 +230,7 @@ private val DETAIL_EXIT_SHADOW = 24.dp
 
 @Composable
 fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
+    val motionScale = LocalMotionScale.current
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -438,11 +452,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     navController = navController,
                     startDestination = Destination.TODAY.route,
                     // 默认转场是 700ms 的淡入淡出，tab 之间来回切显得拖沓；
-                    // 收到 130ms：够看清是"换页"，又不挡手。
-                    enterTransition = { fadeIn(tween(130)) },
-                    exitTransition = { fadeOut(tween(110)) },
-                    popEnterTransition = { fadeIn(tween(130)) },
-                    popExitTransition = { fadeOut(tween(110)) },
+                    // 收到 130/110ms 并统一走全局 EaseOut。
+                    enterTransition = { fadeIn(motionTween(130, motionScale)) },
+                    exitTransition = { fadeOut(motionTween(110, motionScale)) },
+                    popEnterTransition = { fadeIn(motionTween(130, motionScale)) },
+                    popExitTransition = { fadeOut(motionTween(110, motionScale)) },
                 ) {
                 composable(Destination.TODAY.route) {
                     TodayScreen(
@@ -453,6 +467,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenLibrary = { navController.navigate(ROUTE_LIBRARY) },
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
+                        onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -487,6 +502,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         // 它们各自有常驻入口，路由本身保留（首页卡片、流水卡、桌面组件仍在用）。
                         onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
+                        onOpenXuexitong = { navController.navigate(AppRoutes.XUEXITONG) },
+                        onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
                         onOpenSponsor = { navController.navigate(ROUTE_SPONSOR) },
@@ -618,6 +635,38 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onBack = { switchTab(Destination.TODAY.route) },
                         entryToken = homeworkEntryTick,
                     )
+                }
+                // 学习通通知页（非 tab 子页：更多 → 校园服务进入，或点新通知深链落到这里）
+                composable(ROUTE_XUEXITONG) {
+                    XuexitongScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenHomework = { switchTab(Destination.HOMEWORK.route) },
+                        onOpenTask = { url ->
+                            navController.navigate("xuexitong_task/${Uri.encode(url)}")
+                        },
+                    )
+                }
+                // 通知条目点开任务页：复用现有作业系统 WebView（不新增 Activity）
+                composable(
+                    route = ROUTE_XUEXITONG_TASK,
+                    arguments = listOf(navArgument("url") { type = NavType.StringType }),
+                ) { entry ->
+                    val raw = entry.arguments?.getString("url") ?: return@composable
+                    HomeworkScreen(
+                        onBack = { navController.popBackStack() },
+                        entryToken = 0,
+                        startUrl = Uri.decode(raw),
+                    )
+                }
+                // 快递取件（首页组件卡片 / 更多页入口 / 新到包裹通知深链都落这里）
+                composable(ROUTE_PICKUP) {
+                    PickupScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAddresses = { navController.navigate(ROUTE_PICKUP_ADDRESSES) },
+                    )
+                }
+                composable(ROUTE_PICKUP_ADDRESSES) {
+                    PickupAddressesScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_HOMEWORK_CHECK) {
 
@@ -758,6 +807,7 @@ private fun NewsRadarHost(
     onDetailArticleChange: (NewsArticle?) -> Unit,
     onOpenAiProvider: () -> Unit,
 ) {
+    val motionScale = LocalMotionScale.current
     val vm: NewsViewModel = viewModel()
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
@@ -838,9 +888,9 @@ private fun NewsRadarHost(
         )
         AnimatedVisibility(
             visible = detailArticle != null,
-            enter = fadeIn(tween(180)) +
+            enter = fadeIn(motionTween(180, motionScale)) +
                 slideInVertically(
-                    animationSpec = tween(180),
+                    animationSpec = motionTween(180, motionScale),
                     initialOffsetY = { it / 12 },
                 ),
             // 返回立即露出仍在组合中的列表，避免退场过程与底部导航栏抢帧。
@@ -898,7 +948,7 @@ private fun NewsRadarHost(
                     onBack = {
                         detailAiSheetOpen = false
                         backScope.launch {
-                            detailBackProgress.animateTo(1f, tween(160))
+                            detailBackProgress.animateTo(1f, motionTween(160, motionScale))
                             onDetailArticleChange(null)
                         }
                     },
@@ -955,7 +1005,7 @@ private fun NewsRadarHost(
     PredictiveBackHandler(enabled = detailArticle != null && !detailAiSheetOpen) { events ->
         try {
             events.collect { detailBackProgress.snapTo(it.progress) }
-            detailBackProgress.animateTo(1f, tween(120))
+            detailBackProgress.animateTo(1f, motionTween(120, motionScale))
             onDetailArticleChange(null)
         } catch (e: CancellationException) {
             backScope.launch {

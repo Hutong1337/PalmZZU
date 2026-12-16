@@ -1,5 +1,7 @@
 package com.palmzzu.app.ui.components
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,7 +12,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -37,11 +45,30 @@ fun AuiDialogCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val motionScale = LocalMotionScale.current
+    val reduce = !ValueAnimator.areAnimatorsEnabled() || motionScale <= 0f
+    var appeared by remember { mutableStateOf(reduce) }
+    LaunchedEffect(Unit) { if (!reduce) appeared = true }
+    val scale by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0.96f,
+        animationSpec = motionTween(200, motionScale),
+        label = "dialogScale",
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = motionTween(200, motionScale),
+        label = "dialogAlpha",
+    )
     Surface(
         modifier = modifier
             .padding(horizontal = 24.dp)
             .widthIn(max = 280.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
+            },
         shape = RoundedCornerShape(AuiRadius.Dialog),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 12.dp,

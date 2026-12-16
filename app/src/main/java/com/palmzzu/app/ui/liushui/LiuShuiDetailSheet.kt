@@ -20,8 +20,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,7 @@ internal fun LiuShuiDetailSheet(
     onDismiss: () -> Unit,
     onSave: (source: String, note: String, manualCategory: String?) -> Unit,
     onDelete: () -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     val autoCategory = LiuShuiRules.autoCategory(txn.counterpart, txn.goods, txn.type, txn.note)
     var source by remember(txn.id) { mutableStateOf(txn.userSource) }
@@ -60,7 +63,7 @@ internal fun LiuShuiDetailSheet(
     var manual by remember(txn.id) { mutableStateOf(LiuShuiRules.parseManual(txn.manualCategory)) }
     var confirmingDelete by remember(txn.id) { mutableStateOf(false) }
 
-    AuiBottomSheet(onDismissRequest = onDismiss) {
+    AuiBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()

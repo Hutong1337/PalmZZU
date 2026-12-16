@@ -61,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.palmzzu.app.ui.components.AuiCoursePalette
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
@@ -76,7 +77,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -537,7 +541,20 @@ private fun NestedPlansSheet(
     onAddPlan: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // 按钮触发的关闭也先播退场：hide() 完成后再改父状态（不连点、不瞬消）。
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                sheetState.hide()
+                action()
+            }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -557,7 +574,7 @@ private fun NestedPlansSheet(
             HorizontalDivider(Modifier.padding(vertical = 2.dp))
             block.nested.forEach { plan ->
                 Row(
-                    Modifier.fillMaxWidth().clickable { onOpenPlan(plan) }.padding(vertical = 8.dp),
+                    Modifier.fillMaxWidth().clickable { closeThen { onOpenPlan(plan) } }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("▌", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleMedium)
@@ -575,8 +592,8 @@ private fun NestedPlansSheet(
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onAddPlan, modifier = Modifier.weight(1f)) { Text("＋ 再加一条") }
-                TextButton(onClick = onDismiss) { Text("关闭") }
+                OutlinedButton(onClick = { closeThen(onAddPlan) }, modifier = Modifier.weight(1f)) { Text("＋ 再加一条") }
+                TextButton(onClick = { closeThen(onDismiss) }) { Text("关闭") }
             }
         }
     }
@@ -739,9 +756,16 @@ private fun WeekPager(
     }
     // ② ViewModel 变化（点周次选择、隔天自动回到本周）→ 滚过去。
     //    这是单向的：①不会回写中间态，所以不会再打架。
+    //    相邻周保留滑动动画；跨多周直接落页，避免逐页组合完整课表网格、起停每页 ticker。
     LaunchedEffect(weekIndex, weeks) {
         val idx = weeks.indexOf(weekIndex)
-        if (idx >= 0 && idx != pagerState.currentPage) pagerState.animateScrollToPage(idx)
+        if (idx >= 0 && idx != pagerState.currentPage) {
+            if (abs(idx - pagerState.currentPage) <= 1) {
+                pagerState.animateScrollToPage(idx)
+            } else {
+                pagerState.scrollToPage(idx)
+            }
+        }
     }
 
     HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
@@ -1680,6 +1704,19 @@ internal fun CourseDetailSheet(
     onNestedPlanClick: ((Session) -> Unit)? = null,
 ) {
     var editOpen by remember(course) { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember(course) { mutableStateOf(false) }
+    // 详情里跳到别处（开始记录 / 加课内安排 / 编辑安排）前，先播完弹层退场再改父状态。
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                sheetState.hide()
+                action()
+            }
+        }
+    }
     if (editOpen && onApplyEdits != null) {
         EditDisplayDialog(
             course = course,
@@ -1691,7 +1728,7 @@ internal fun CourseDetailSheet(
             },
         )
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1749,7 +1786,7 @@ internal fun CourseDetailSheet(
             course.openDepartment?.takeIf { it.isNotBlank() }?.let { DetailRow("开课院系", it) }
 
             // 计划 vs 实际：计划 = 每周课表时长，实际 = 这门课累计的番茄钟时长
-            CourseFocusSection(course = course, onStartFocus = onDismiss)
+            CourseFocusSection(course = course, onStartFocus = { closeThen(onDismiss) })
 
             // 课内安排（issue #26）：在这节课里排的事（写作业/自习），和课程一起显示在同一个格子
             if (onAddNestedPlan != null || nestedPlans.isNotEmpty()) {
@@ -1757,7 +1794,7 @@ internal fun CourseDetailSheet(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("这节课的安排", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     if (onAddNestedPlan != null) {
-                        TextButton(onClick = { onAddNestedPlan(course) }) {
+                        TextButton(onClick = { closeThen { onAddNestedPlan(course) } }) {
                             Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("添加课内安排")
@@ -1785,7 +1822,7 @@ internal fun CourseDetailSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (onNestedPlanClick != null) {
-                            TextButton(onClick = { onNestedPlanClick(plan) }) { Text("编辑") }
+                            TextButton(onClick = { closeThen { onNestedPlanClick(plan) } }) { Text("编辑") }
                         }
                     }
                 }
@@ -1911,7 +1948,20 @@ private fun SemesterSheet(
     onPick: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // 选学期后先播退场，再写回选择并移除弹层；手势/返回由 M3 自己 hide 后回调。
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                sheetState.hide()
+                action()
+            }
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Text(
                 "选择学期",
@@ -1930,7 +1980,7 @@ private fun SemesterSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 3.dp)
-                            .clickable { onPick(s.id) },
+                            .clickable { closeThen { onPick(s.id) } },
                     ) {
                         Row(
                             Modifier.fillMaxWidth().padding(14.dp),

@@ -1,6 +1,7 @@
 package com.palmzzu.app.ui.liushui
 
 import com.palmzzu.app.ui.components.AuiBottomSheet
+import com.palmzzu.app.ui.components.rememberTapHaptic
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,12 +23,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,8 +67,10 @@ internal fun LiuShuiAddSheet(
     error: String?,
     onDismiss: () -> Unit,
     onSave: (ManualTxnDraft) -> Unit,
+    sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
 ) {
     val zone = remember { ZoneId.systemDefault() }
+    val tapHaptic = rememberTapHaptic()
 
     var direction by remember { mutableStateOf(-1) }
     var amountText by remember { mutableStateOf("") }
@@ -80,6 +86,9 @@ internal fun LiuShuiAddSheet(
     var timeEdited by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var submitting by remember { mutableStateOf(false) }
+    // 写入失败时父级会回传 error：恢复按钮可点，让用户修正后重试
+    LaunchedEffect(error) { if (error != null) submitting = false }
 
     val amountCents = ManualTxnRules.parseAmountCents(amountText)
     val autoCategory = LiuShuiRules.autoCategory(counterpart, "", "手动记账")
@@ -88,7 +97,7 @@ internal fun LiuShuiAddSheet(
         "%d 月 %d 日 %02d:%02d".format(selectedDate.monthValue, selectedDate.dayOfMonth, it.hour, it.minute)
     } ?: "—"
 
-    AuiBottomSheet(onDismissRequest = onDismiss) {
+    AuiBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -307,11 +316,13 @@ internal fun LiuShuiAddSheet(
                             localError = problem
                         } else {
                             localError = null
+                            submitting = true
+                            tapHaptic()
                             onSave(draft)
                         }
                     }
                 },
-                enabled = amountCents != null && clock != null,
+                enabled = amountCents != null && clock != null && !submitting,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
             ) { Text("保存") }

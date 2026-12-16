@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.today
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.palmzzu.app.ui.components.AuiListRow
 import com.palmzzu.app.ui.components.AuiNumber
 import com.palmzzu.app.ui.components.AuiTopBar
@@ -54,6 +56,9 @@ import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.LocalLampTheme
+import com.palmzzu.app.ui.components.LocalMotionScale
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.pickup.TodayPickupCard
 import com.palmzzu.app.ui.components.StatusPill
 import com.palmzzu.app.ui.components.numberStyle
 import com.palmzzu.app.ui.theme.AuiRadius
@@ -106,6 +111,8 @@ fun TodayScreen(
     onOpenLibrary: () -> Unit = {},
     onOpenRooms: () -> Unit = {},
     onOpenFocus: () -> Unit = {},
+    /** 快递取件（首页组件卡片主入口） */
+    onOpenPickup: () -> Unit = {},
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
 ) {
@@ -181,6 +188,10 @@ fun TodayScreen(
                         // ① 今天的时间轴：上课 / 已完成的专注（课间空档不画，见 TodayTimelineCard 的注释）
                         TodayTimelineCard(state = timeline, onOpenSchedule = onOpenSchedule)
 
+                    TodayModules.TODAY_MODULE_PICKUP ->
+                        // 快递取件组件卡片（待取件计数 + 最近 1–2 条；主入口）
+                        TodayPickupCard(onOpen = onOpenPickup)
+
                     TodayModules.TODAY_MODULE_SCHEDULE ->
                         // ② 今天的日程：自己在课表里加的（没有就不显示这张卡）
                         TodayCustomScheduleCard(
@@ -250,8 +261,21 @@ private fun TodayModuleEditorSheet(
 ) {
     // 本地编辑态：确认时才落盘
     val items = remember(layout) { mutableStateListOf<Pair<String, Boolean>>().apply { addAll(layout) } }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetScope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // 保存按钮：先播退场再提交并关层（父级 onSave 会清 showModuleEditor）。
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            closing = true
+            sheetScope.launch {
+                sheetState.hide()
+                action()
+            }
+        }
+    }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -304,7 +328,11 @@ private fun TodayModuleEditorSheet(
                 }
             }
             Button(
-                onClick = { onSave(items.map { it.first }, items.filter { !it.second }.map { it.first }.toSet()) },
+                onClick = {
+                    val order = items.map { it.first }
+                    val hidden = items.filter { !it.second }.map { it.first }.toSet()
+                    closeThen { onSave(order, hidden) }
+                },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             ) { Text("保存") }
         }
@@ -532,19 +560,31 @@ private fun ElectricityHeadline(
                 )
             }
         }
-        if (meter.kwh == null) {
-            Text(
-                text = if (meter.error != null) "查询失败" else "—",
-                style = AuiType.Amount,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            AuiNumber(
-                value = formatKwh(meter.kwh),
-                suffix = "kWh",
-                style = AuiType.Amount,
-                color = MaterialTheme.colorScheme.primary,
-            )
+        // 只对数字/状态文本本身做 Crossfade：内容 lambda 只读自己的目标值，
+        // 不读外层 meter.kwh，避免过渡期间旧分支拿到新状态而错位。
+        val numberTarget: Pair<String, Boolean> = meter.kwh
+            ?.let { formatKwh(it) to true }
+            ?: ((if (meter.error != null) "查询失败" else "—") to false)
+        val motionScale = LocalMotionScale.current
+        Crossfade(
+            targetState = numberTarget,
+            animationSpec = motionTween(150, motionScale),
+            label = "electricityNumber",
+        ) { target ->
+            if (target.second) {
+                AuiNumber(
+                    value = target.first,
+                    suffix = "kWh",
+                    style = AuiType.Amount,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Text(
+                    text = target.first,
+                    style = AuiType.Amount,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

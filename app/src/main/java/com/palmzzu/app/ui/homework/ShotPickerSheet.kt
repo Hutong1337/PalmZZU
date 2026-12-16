@@ -35,7 +35,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +49,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.FileChooserRequest
@@ -84,6 +89,19 @@ fun ShotPickerSheet(
     },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var closing by remember { mutableStateOf(false) }
+    // 取消/确认都会让父级清掉 request（弹层立刻被移除）：
+    // 先 hide 播完退场，再触发 bridge 的状态机；连点只触发一次。
+    val closeThen: (() -> Unit) -> Unit = { action ->
+        if (!closing) {
+            closing = true
+            scope.launch {
+                sheetState.hide()
+                action()
+            }
+        }
+    }
     ModalBottomSheet(
         onDismissRequest = onCancel,
         sheetState = sheetState,
@@ -146,7 +164,7 @@ fun ShotPickerSheet(
             }
 
             Button(
-                onClick = onConfirm,
+                onClick = { closeThen(onConfirm) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
@@ -163,7 +181,7 @@ fun ShotPickerSheet(
                 }
             }
             TextButton(
-                onClick = onCancel,
+                onClick = { closeThen(onCancel) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 2.dp),

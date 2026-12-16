@@ -2,6 +2,7 @@ package com.palmzzu.app.ui.liushui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,24 +66,32 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.palmzzu.app.ui.components.AuiListRow
 import com.palmzzu.app.ui.components.AuiNumber
 import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.LocalLampTheme
+import com.palmzzu.app.ui.components.LocalMotionScale
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.components.rememberTapHaptic
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.numberStyle
 import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +114,7 @@ import com.palmzzu.app.domain.PeriodReview
 import com.palmzzu.app.domain.SpendingCategory
 import com.palmzzu.app.domain.TimeScope
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -129,6 +139,8 @@ fun LiuShuiScreen(
 ) {
     val context = LocalContext.current
     val txns by vm.txns.collectAsStateWithLifecycle()
+    val motionScale = LocalMotionScale.current
+    val tapHaptic = rememberTapHaptic()
     val summary = LiuShuiViewModel.summarize(txns)
     val limits by vm.limits.collectAsStateWithLifecycle()
     val statuses = remember(txns, limits) { LiuShuiAnalysis.statuses(txns, limits) }
@@ -146,6 +158,10 @@ fun LiuShuiScreen(
     var showSortMenu by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addError by remember { mutableStateOf<String?>(null) }
+    // 弹层关闭要「先 hide 播退场，再清父状态」：状态提升到这里，父级回调里自行收尾。
+    val addSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val detailSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     // 删除管理：showDeleteDialog 是入口弹窗，deleteStage 0=关闭 1=第一次确认 2=第二次确认
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteStage by remember { mutableStateOf(0) }
@@ -434,36 +450,57 @@ fun LiuShuiScreen(
             }
             Spacer(Modifier.height(4.dp))
 
-            if (txns.isEmpty()) {
-                Text(
-                    "还没有流水。用页面底部的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else if (visibleTxns.isEmpty()) {
-                Text(
-                    when {
-                        filtersActive ->
-                            "当前筛选条件下没有流水。可以把时间、分类、收支或来源放宽一档再试。"
-                        sourceFilter == SourceFilter.CARD ->
-                            "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
-                        else ->
-                            "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                TransactionList(
-                    txns = sortedTxns,
-                    limit = 300,
-                    selecting = selectionMode,
-                    selectedIds = selectedIds,
-                    onToggle = { txn ->
-                        selectedIds = if (txn.id in selectedIds) selectedIds - txn.id else selectedIds + txn.id
-                    },
-                    onEdit = { if (!selectionMode) editing = it },
-                )
+            val emptyListText = when {
+                txns.isEmpty() ->
+                    "还没有流水。用页面底部的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。"
+                filtersActive ->
+                    "当前筛选条件下没有流水。可以把时间、分类、收支或来源放宽一档再试。"
+                sourceFilter == SourceFilter.CARD ->
+                    "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
+                else ->
+                    "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
+            }
+            val fadeState = TxnListFadeState(
+                timeScope = timeScope,
+                category = categoryFilter,
+                flow = flowFilter,
+                source = sourceFilter,
+                sort = sortMode,
+                txns = sortedTxns,
+                emptyText = emptyListText,
+            )
+            // 单列表淡入（150ms）：过渡期只组合一份最多 300 行的列表，
+            // 不再像 Crossfade 那样新旧两棵同时存在（最多 600 行）。
+            var firstListFade by remember { mutableStateOf(true) }
+            key(fadeState) {
+                val listAlpha = remember { Animatable(if (firstListFade) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (firstListFade) {
+                        firstListFade = false
+                    } else {
+                        listAlpha.animateTo(1f, motionTween(150, motionScale))
+                    }
+                }
+                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = listAlpha.value }) {
+                    if (fadeState.txns.isEmpty()) {
+                        Text(
+                            fadeState.emptyText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        TransactionList(
+                            txns = fadeState.txns,
+                            limit = 300,
+                            selecting = selectionMode,
+                            selectedIds = selectedIds,
+                            onToggle = { txn ->
+                                selectedIds = if (txn.id in selectedIds) selectedIds - txn.id else selectedIds + txn.id
+                            },
+                            onEdit = { if (!selectionMode) editing = it },
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(16.dp))
@@ -528,15 +565,22 @@ fun LiuShuiScreen(
         }
         editing?.let { txn ->
             LiuShuiDetailSheet(
+                sheetState = detailSheetState,
                 txn = txn,
                 onDismiss = { editing = null },
                 onSave = { source, note, category ->
                     vm.updateDetails(txn.id, source, note, category)
-                    editing = null
+                    scope.launch {
+                        detailSheetState.hide()
+                        editing = null
+                    }
                 },
                 onDelete = {
                     vm.deleteTxn(txn.id)
-                    editing = null
+                    scope.launch {
+                        detailSheetState.hide()
+                        editing = null
+                    }
                 },
             )
         }
@@ -545,6 +589,7 @@ fun LiuShuiScreen(
         }
         if (showAddSheet) {
             LiuShuiAddSheet(
+                sheetState = addSheetState,
                 error = addError,
                 onDismiss = {
                     showAddSheet = false
@@ -553,10 +598,13 @@ fun LiuShuiScreen(
                 onSave = { draft ->
                     vm.addManual(draft) { err ->
                         if (err == null) {
-                            showAddSheet = false
-                            addError = null
-                            // 新记录可能是手动来源，切回「全部显示」，否则会被当前筛选藏起来
-                            sourceFilter = SourceFilter.ALL
+                            scope.launch {
+                                addSheetState.hide()
+                                showAddSheet = false
+                                addError = null
+                                // 新记录可能是手动来源，切回「全部显示」，否则会被当前筛选藏起来
+                                sourceFilter = SourceFilter.ALL
+                            }
                         } else {
                             addError = err
                         }
@@ -628,6 +676,7 @@ fun LiuShuiScreen(
                 text = { Text("确实要删除全部 ${txns.size} 笔流水吗？删除后无法撤销。") },
                 confirmButton = {
                     TextButton(onClick = {
+                        tapHaptic()
                         vm.deleteAll()
                         deleteStage = 0
                         selectionMode = false
@@ -647,6 +696,7 @@ fun LiuShuiScreen(
                 text = { Text("删除后无法恢复。") },
                 confirmButton = {
                     TextButton(onClick = {
+                        tapHaptic()
                         vm.deleteTxns(selectedIds)
                         selectedIds = emptySet()
                         selectionMode = false
@@ -1022,6 +1072,16 @@ private fun SourceChip(
         )
     }
 }
+
+private data class TxnListFadeState(
+    val timeScope: TimeScope,
+    val category: SpendingCategory?,
+    val flow: FlowFilter,
+    val source: SourceFilter,
+    val sort: DetailSort,
+    val txns: List<LiuShuiTxn>,
+    val emptyText: String,
+)
 
 @Composable
 private fun TransactionList(

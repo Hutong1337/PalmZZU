@@ -25,6 +25,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.palmzzu.app.domain.Building
 import com.palmzzu.app.domain.Campus
 import com.palmzzu.app.domain.RoomSnapshotSummary
+import com.palmzzu.app.ui.components.rememberSheetDismiss
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -56,8 +58,10 @@ internal fun FilterSheet(
     onDismiss: () -> Unit,
 ) {
     var picked by remember(selected, buildings) { mutableStateOf(selected) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val closeSheet = rememberSheetDismiss(sheetState, onDismiss)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -70,7 +74,7 @@ internal fun FilterSheet(
             ) {
                 Text("筛选", style = MaterialTheme.typography.titleLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onApply(picked) }, modifier = Modifier.weight(1f)) {
+                    Button(onClick = { onApply(picked); closeSheet() }, modifier = Modifier.weight(1f)) {
                         Text(if (picked.isEmpty()) "应用（全部）" else "应用（${picked.size} 栋）")
                     }
                     OutlinedButton(onClick = { picked = emptySet() }) { Text("清空") }

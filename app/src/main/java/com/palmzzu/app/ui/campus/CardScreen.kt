@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.campus
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.palmzzu.app.ui.components.AuiNumber
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
@@ -62,7 +64,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.domain.CardStats
 import com.palmzzu.app.domain.CardTotals
 import com.palmzzu.app.domain.CardTransaction
+import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.RelativeTime
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.components.rememberSheetDismiss
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -77,6 +82,7 @@ fun CardScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val rows = vm.filtered()
+    val motionScale = LocalMotionScale.current
 
     Scaffold(
         topBar = {
@@ -111,10 +117,16 @@ fun CardScreen(
                             style = AuiType.Meta,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        AuiNumber(
-                            value = state.balance?.let { "¥ %.2f".format(it) } ?: "—",
-                            style = AuiType.Amount,
-                        )
+                        Crossfade(
+                            targetState = state.balance?.let { "¥ %.2f".format(it) },
+                            animationSpec = motionTween(150, motionScale),
+                            label = "cardBalance",
+                        ) { balance ->
+                            AuiNumber(
+                                value = balance ?: "—",
+                                style = AuiType.Amount,
+                            )
+                        }
                         state.balanceAt?.let {
                             Text(
                                 text = "更新于 ${RelativeTime.ago(it)}",
@@ -353,7 +365,9 @@ private fun FilterSheet(
         )
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val closeSheet = rememberSheetDismiss(sheetState, onDismiss)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -469,10 +483,10 @@ private fun FilterSheet(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { apply(); onDismiss() }, modifier = Modifier.weight(1f)) {
+                Button(onClick = { apply(); closeSheet() }, modifier = Modifier.weight(1f)) {
                     Text("应用")
                 }
-                OutlinedButton(onClick = { onReset(); onDismiss() }) { Text("重置") }
+                OutlinedButton(onClick = { onReset(); closeSheet() }) { Text("重置") }
             }
 
             // 影响解读的口径（为什么搜不到最早的记录）不能删，进描述层——默认仍可见，

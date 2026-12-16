@@ -323,7 +323,8 @@ fun RoomScreen(
             saveResult = state.saveResult,
             onSaveDay = vm::saveDay,
             onCampus = vm::setCampus,
-            onApply = { vm.setBuildings(it); vm.closeFilter() },
+            // 只提交楼栋选择；关闭交给弹层按钮先播退场，再通过 onDismiss 清状态。
+            onApply = vm::setBuildings,
             onDismiss = vm::closeFilter,
         )
     }

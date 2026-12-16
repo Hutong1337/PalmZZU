@@ -1,12 +1,9 @@
 package com.palmzzu.app.ui.news
 
+import android.animation.ValueAnimator
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -50,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -59,6 +57,8 @@ import com.palmzzu.app.domain.news.NewsCategory
 import com.palmzzu.app.domain.news.NewsSection
 import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.HintText
+import com.palmzzu.app.ui.components.LocalMotionScale
+import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 import kotlinx.coroutines.delay
 
@@ -87,6 +87,7 @@ fun NewsDetailScreen(
     onOpenOriginal: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val motionScale = LocalMotionScale.current
     // 4 秒还没回来就提示可以读摘要/打开原文，避免看起来像卡死。
     var slow by remember(article.id) { mutableStateOf(false) }
     LaunchedEffect(article.id, loading) {
@@ -170,8 +171,8 @@ fun NewsDetailScreen(
 
             AnimatedVisibility(
                 visible = loading && article.body.isBlank(),
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(140)),
+                enter = fadeIn(motionTween(180, motionScale)),
+                exit = fadeOut(motionTween(140, motionScale)),
             ) {
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column(
@@ -285,24 +286,26 @@ private fun SpacedText(text: String) {
 /** 正文请求期间的轻量骨架，避免标题下方只剩一个转圈。 */
 @Composable
 private fun LoadingParagraphSkeleton() {
-    val transition = rememberInfiniteTransition(label = "news-detail-skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.10f,
-        targetValue = 0.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "news-detail-skeleton-alpha",
+    val motionScale = LocalMotionScale.current
+    val reduce = !ValueAnimator.areAnimatorsEnabled() || motionScale <= 0f
+    var shown by remember { mutableStateOf(reduce) }
+    LaunchedEffect(Unit) { if (!reduce) shown = true }
+    val fade by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = motionTween(150, motionScale),
+        label = "detailSkeletonFade",
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier.graphicsLayer { alpha = fade },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         listOf(1f, 0.94f, 0.72f).forEach { fraction ->
             Box(
                 Modifier
                     .fillMaxWidth(fraction)
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)),
             )
         }
     }

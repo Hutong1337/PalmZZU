@@ -91,11 +91,22 @@ object AppBackground {
     }
 }
 
+/** 已加载背景的来源标记：自定义图（resId = 0）或某一张内置图 */
+private data class LoadedAppBackground(
+    val custom: Boolean,
+    val resId: Int,
+    val image: ImageBitmap,
+)
+
 /**
  * 组合式读取统一背景。
  *
  * - [path] 为 null → 内置图（按深浅/横竖选）；
  * - 自定义图缺失（被清理过）时也回落到内置图，而不是留一块白。
+ *
+ * 状态只按「path + version」记忆：切深浅/转屏时旧的位图先留在屏幕上，
+ * 新图在 IO 解码完成后原地替换，背景层不会先变空再出图（闪断）。
+ * 已经加载出自定义图时，fallbackId 变化（切深浅/转屏）不再重读自定义图。
  */
 @Composable
 fun rememberAppBackground(
@@ -109,15 +120,23 @@ fun rememberAppBackground(
     // 不用 produceState：Lint 的 ProduceStateDoesNotAssignValue 在这个写法上会误报
     // （producer 里确实赋了 value，检测器仍判"未赋值"，直接把 lintDebug 打断）。
     // remember(keys) + LaunchedEffect 等价，且换键时会重建状态。
-    val keys = listOf<Any>(path ?: "", version, fallbackId)
-    val state = remember(keys) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(keys) {
-        state.value = withContext(Dispatchers.IO) {
-            val custom = if (path != null) AppBackground.load(context, version) else null
-            custom ?: decodeResource(context, fallbackId)
+    val imageKey = listOf<Any?>(path, version)
+    val state = remember(imageKey) { mutableStateOf<LoadedAppBackground?>(null) }
+    LaunchedEffect(imageKey, fallbackId) {
+        val current = state.value
+        if (current?.custom == true) return@LaunchedEffect
+        if (path != null) {
+            val custom = withContext(Dispatchers.IO) { AppBackground.load(context, version) }
+            if (custom != null) {
+                state.value = LoadedAppBackground(custom = true, resId = 0, image = custom)
+                return@LaunchedEffect
+            }
         }
+        if (current != null && !current.custom && current.resId == fallbackId) return@LaunchedEffect
+        val fallback = withContext(Dispatchers.IO) { decodeResource(context, fallbackId) } ?: return@LaunchedEffect
+        state.value = LoadedAppBackground(custom = false, resId = fallbackId, image = fallback)
     }
-    return state.value
+    return state.value?.image
 }
 
 private fun decodeResource(context: Context, id: Int): ImageBitmap? = runCatching {

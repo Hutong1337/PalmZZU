@@ -1,5 +1,7 @@
 package com.palmzzu.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,9 +16,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -92,27 +96,36 @@ fun AuiSwitchRow(
 @Composable
 private fun AuiSwitchIndicator(checked: Boolean, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val track = when {
+    val motionScale = LocalMotionScale.current
+    val trackTarget = when {
         !enabled -> scheme.onSurface.copy(alpha = 0.12f)
         checked -> scheme.primary
         else -> scheme.outlineVariant.copy(alpha = 0.6f)
     }
-    val thumb = when {
+    val thumbTarget = when {
         !enabled -> scheme.surface.copy(alpha = 0.7f)
         checked -> scheme.onPrimary
         else -> scheme.surface
     }
+    val progress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = motionTween(160, motionScale),
+        label = "switchThumb",
+    )
+    val track by animateColorAsState(trackTarget, motionTween(140, motionScale), label = "switchTrack")
+    val thumb by animateColorAsState(thumbTarget, motionTween(140, motionScale), label = "switchThumbColor")
     Box(
         modifier = Modifier
             .size(width = 34.dp, height = 20.dp)
             .clip(CircleShape)
-            .background(track)
-            .padding(2.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
+            .background(track),
     ) {
         Box(
             Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 2.dp)
                 .size(16.dp)
+                .graphicsLayer { translationX = 14.dp.toPx() * progress }
                 .clip(CircleShape)
                 .background(thumb),
         )

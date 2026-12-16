@@ -76,8 +76,11 @@ import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.RelativeTime
 import com.palmzzu.app.ui.components.StatusPill
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.components.rememberSheetDismiss
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.PalmZZUTheme
@@ -122,6 +125,7 @@ fun NewsScreen(
     modifier: Modifier = Modifier,
 ) {
     var showFilters by remember { mutableStateOf(false) }
+    val motionScale = LocalMotionScale.current
     // 用户点「有新新闻」后，等新列表真正落位再滚到顶部；先滚会让旧列表锚点
     // 把顶部新卡片顶到屏幕外。
     var scrollToTopWhenApplied by remember { mutableStateOf(false) }
@@ -292,8 +296,10 @@ fun NewsScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp),
-                    enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+                    enter = slideInVertically(motionTween(200, motionScale)) { -it } +
+                        fadeIn(motionTween(200, motionScale)),
+                    exit = slideOutVertically(motionTween(160, motionScale)) { -it } +
+                        fadeOut(motionTween(160, motionScale)),
                 ) {
                     NewNewsPill(
                         count = lastPendingCount,
@@ -387,6 +393,8 @@ private fun NewsFilterSheet(
 ) {
     // 筛选内容比半屏高：直接全展开，避免用户还要再上滑才看得到开关和「完成」。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 「完成」按钮也要播退场：先 hide 再清父状态；手势/遮罩/返回由 M3 自己 hide 后回调。
+    val closeSheet = rememberSheetDismiss(sheetState, onDismiss)
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -479,7 +487,7 @@ private fun NewsFilterSheet(
                 }
             }
             Button(
-                onClick = onDismiss,
+                onClick = closeSheet,
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             ) {
                 Text("完成")

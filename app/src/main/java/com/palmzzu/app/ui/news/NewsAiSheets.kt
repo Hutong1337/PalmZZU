@@ -1,10 +1,7 @@
 package com.palmzzu.app.ui.news
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,16 +34,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.palmzzu.app.data.news.overviewNewCount
 import com.palmzzu.app.domain.news.NewsArticle
+import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.RelativeTime
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.components.rememberSheetDismiss
+import kotlinx.coroutines.launch
 
 private val SheetMaxHeight = 600.dp
 
@@ -67,6 +74,20 @@ internal fun NewsAiDetailSheet(
 ) {
     // 不保留半展开档：返回手势一次就把弹层关掉，再退详情。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 标题栏关闭按钮：先播 hide 退场再清父状态；手势/返回由 M3 自己 hide 后回调 onDismiss。
+    val closeSheet = rememberSheetDismiss(sheetState, onDismiss)
+    // 「去配置 AI 服务」会离开当前页：同样先 hide 再跳转。
+    val scope = rememberCoroutineScope()
+    var settingsClosing by remember { mutableStateOf(false) }
+    val closeToSettings: () -> Unit = {
+        if (!settingsClosing) {
+            settingsClosing = true
+            scope.launch {
+                sheetState.hide()
+                onOpenSettings()
+            }
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -79,7 +100,7 @@ internal fun NewsAiDetailSheet(
             SheetHeader(
                 title = "AI 提炼",
                 status = if (summary != null && at > 0) RelativeTime.ago(at) else null,
-                onDismiss = onDismiss,
+                onDismiss = closeSheet,
             )
             Column(
                 modifier = Modifier
@@ -97,7 +118,7 @@ internal fun NewsAiDetailSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 服务") }
+                        Button(onClick = closeToSettings) { Text("去配置 AI 服务") }
                     }
                     error != null -> {
                         Text(
@@ -180,6 +201,18 @@ internal fun NewsAiOverviewSheet(
 
     // 不保留半展开档：返回手势一次就把弹层关掉。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val closeSheet = rememberSheetDismiss(sheetState, onDismiss)
+    val scope = rememberCoroutineScope()
+    var settingsClosing by remember { mutableStateOf(false) }
+    val closeToSettings: () -> Unit = {
+        if (!settingsClosing) {
+            settingsClosing = true
+            scope.launch {
+                sheetState.hide()
+                onOpenSettings()
+            }
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
@@ -192,7 +225,7 @@ internal fun NewsAiOverviewSheet(
             SheetHeader(
                 title = "AI 速览",
                 status = overviewStatus(overview, newCount, filterStale),
-                onDismiss = onDismiss,
+                onDismiss = closeSheet,
             )
             Column(
                 modifier = Modifier
@@ -209,7 +242,7 @@ internal fun NewsAiOverviewSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = onOpenSettings) { Text("去配置 AI 服务") }
+                        Button(onClick = closeToSettings) { Text("去配置 AI 服务") }
                     }
                     overview.error != null -> {
                         Text(
@@ -336,27 +369,29 @@ private fun ModelChip(model: String) {
     }
 }
 
-/** 生成中的轻量骨架，和详情正文骨架同一套呼吸节奏。 */
+/** 生成中的轻量骨架：静态 0.15 透明度 + 一次 150ms 淡入（不做无限循环）。 */
 @Composable
 private fun AiSheetSkeleton() {
-    val transition = rememberInfiniteTransition(label = "news-ai-skeleton")
-    val alpha by transition.animateFloat(
-        initialValue = 0.10f,
-        targetValue = 0.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(800),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "news-ai-skeleton-alpha",
+    val motionScale = LocalMotionScale.current
+    val reduce = !ValueAnimator.areAnimatorsEnabled() || motionScale <= 0f
+    var shown by remember { mutableStateOf(reduce) }
+    LaunchedEffect(Unit) { if (!reduce) shown = true }
+    val fade by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = motionTween(150, motionScale),
+        label = "aiSheetSkeletonFade",
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier.graphicsLayer { alpha = fade },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         listOf(1f, 0.96f, 0.88f, 0.72f).forEach { fraction ->
             Box(
                 Modifier
                     .fillMaxWidth(fraction)
                     .height(10.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)),
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f)),
             )
         }
     }
