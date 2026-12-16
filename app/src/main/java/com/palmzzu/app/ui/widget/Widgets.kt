@@ -410,10 +410,20 @@ object Widgets {
         val pi = refreshIntent(context)
         runCatching { am.cancel(pi) }
         if (atMillis == null) return
-        val triggerAt = atMillis + 1_000L
-        if (triggerAt <= System.currentTimeMillis() + 5_000L) return
+        val now = System.currentTimeMillis()
+        // 对齐到整分边界：atMillis 由 nowMillis + 整数分钟算出，保留的秒/毫秒要在这里去掉，
+        // 否则边界过后最多晚 59 秒才刷新（上/下课那一刻组件仍显示旧课程）。
+        val boundary = atMillis - (atMillis % 60_000L)
+        val triggerAt = boundary + 1_000L
+        // 边界已在 5 秒内（或已过去）时不能直接放弃——否则只能等下一次 30 分钟定时刷新才纠正。
+        // 改为安排到下一整分再刷新一次。
+        val fireAt = if (triggerAt <= now + 5_000L) {
+            (now / 60_000L + 1) * 60_000L
+        } else {
+            triggerAt
+        }
         runCatching {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi)
         }.onFailure { Log.w(TAG, "定课程边界闹钟失败", it) }
     }
 

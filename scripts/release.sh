@@ -58,6 +58,12 @@ log "0/6 前置检查"
 if ! git diff --quiet || ! git diff --cached --quiet; then
   die "工作区有未提交改动，请先 commit（版本号应在已提交状态）"
 fi
+# 0.1a 未跟踪的源码/构建配置同样算脏：否则发布包与 tag 源码不一致（git diff 看不见 untracked）
+UNTRACKED="$(git ls-files --others --exclude-standard -- app/src app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle.properties gradle scripts)"
+if [[ -n "$UNTRACKED" ]]; then
+  echo "$UNTRACKED" | head -20 >&2
+  die "工作区有未跟踪的源码/配置，请先提交或移走"
+fi
 
 # 0.1b 许可文件齐备（放在打 tag 之前校验，避免 tag 已推却发版失败）
 [[ -f "$LICENSE_SRC" ]] || die "缺少 $LICENSE_SRC —— 发行物必须随附许可全文"
@@ -99,6 +105,8 @@ log "1/6 单测 + lint"
 
 log "2/6 检查 lint 无 error"
 LINT_TXT="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+# 报告缺失时 grep 返回 2，会被 if 当作 false 静默放行 —— 先确认文件存在
+[[ -f "$LINT_TXT" ]] || die "找不到 lint 报告：$LINT_TXT（lintDebug 未产出？请检查 gradle 步骤）"
 if grep -qE "Error:" "$LINT_TXT"; then
   die "lint 存在 error，请先修复："
   grep -E "Error:" "$LINT_TXT" | head -20 >&2

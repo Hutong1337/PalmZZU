@@ -317,8 +317,12 @@ class NewsRepository(
 
     /** 回填同 id 条目（详情的分类/摘要/要点），并同步更新缓存。 */
     suspend fun update(article: NewsArticle) {
-        _articles.value = _articles.value.map { if (it.id == article.id) article else it }
-        pending = pending?.map { if (it.id == article.id) article else it }
+        // 与 refresh/applyPending 持同一把锁：回填与整表应用交错时 pending/_articles 会被旧列表覆盖。
+        // 锁内只做内存 map（无挂起），耗时的写库在锁外。
+        refreshMutex.withLock {
+            _articles.value = _articles.value.map { if (it.id == article.id) article else it }
+            pending = pending?.map { if (it.id == article.id) article else it }
+        }
         // 用当前快照时间而不是 now：单独补一篇详情不该让「更新于」看起来刚刷新过。
         val fetchedAt = _lastUpdated.value ?: System.currentTimeMillis()
         withContext(Dispatchers.IO) {

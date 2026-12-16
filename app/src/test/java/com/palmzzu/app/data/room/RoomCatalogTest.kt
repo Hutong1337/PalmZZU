@@ -282,6 +282,15 @@ class RoomCatalogTest {
     }
 
     @Test
+    fun `suffix 规则的空调 ID 也能反查回照明房号`() {
+        // 荷园2号楼是 suffix 规则（1011/1012/1013 对应 101），不是 prefix8
+        val hit = loadRealAsset().locate("99-87--192-1011")
+        assertTrue("荷园2号楼空调 ID 应能反查到", hit != null)
+        assertEquals("荷园2号楼", hit!!.building.name)
+        assertEquals("101", hit.room)
+    }
+
+    @Test
     fun `无法解析或不存在的 ID 返回 null`() {
         val data = loadRealAsset()
         assertNull(decodeRoomId("abc"))

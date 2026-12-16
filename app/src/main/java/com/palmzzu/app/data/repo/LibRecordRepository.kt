@@ -5,6 +5,7 @@ import com.palmzzu.app.data.db.AppDatabase
 import com.palmzzu.app.data.lib.LibClient
 import com.palmzzu.app.domain.LibRecord
 import com.palmzzu.app.domain.LibRecordsSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -38,16 +39,23 @@ class LibRecordRepository(
             addAll(fetchSeatType(LibClient.TYPE_SEAT_EXAM, "考研座位"))
             addAll(seminar())
         }
+        var renegesFailed = false
         val reneges = buildList {
             runCatching {
                 lib.seatReneges(LibClient.TYPE_SEAT_NORMAL).items.forEach {
                     add(LibRecord.ofSeat(it, "座位违约"))
                 }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                renegesFailed = true
             }
             runCatching {
                 lib.seminarReneges().items.forEach {
                     add(LibRecord.ofSpace(it, "空间违约"))
                 }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                renegesFailed = true
             }
             // 违约接口失败不挡主列表（多数人没有违约记录；字段形态以主接口为准）
         }
@@ -56,7 +64,9 @@ class LibRecordRepository(
             reneges = reneges.sortedByDescending { it.day },
             fetchedAt = System.currentTimeMillis(),
         )
-        saveCache(snap)
+        // 违约接口有失败时保留缓存里旧的一整份违约记录：历史数据不会变，别用残缺/空列表覆盖
+        val keptReneges = if (renegesFailed) cachedSnapshot()?.reneges else null
+        saveCache(if (keptReneges != null) snap.copy(reneges = keptReneges) else snap)
         return snap
     }
 
@@ -70,6 +80,8 @@ class LibRecordRepository(
     suspend fun fetchAllWithCache(): Triple<LibRecordsSnapshot, Boolean, Throwable?> =
         try {
             Triple(fetchAll(), false, null)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             val cached = cachedSnapshot()
             if (cached != null) {

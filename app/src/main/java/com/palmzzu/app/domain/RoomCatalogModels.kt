@@ -108,6 +108,25 @@ data class RoomBuilding(
         }
     }
 
+    /**
+     * 空调房号 → 照明（寝室）房号 的反查。
+     *
+     * 按 [acRoomNumbersFor] 的正向规则（prefix8 / offset / suffix / acOverride）建立，
+     * 不再假设只有 prefix8 —— 荷园 2–9 号楼是 suffix、北校区是 offset。
+     */
+    private val acToLightRoom: Map<String, String> by lazy {
+        LinkedHashMap<String, String>().apply {
+            for (lightRoom in light) {
+                for (acRoom in acRoomNumbersFor(lightRoom)) {
+                    if (acRoom !in this) put(acRoom, lightRoom)
+                }
+            }
+        }
+    }
+
+    /** 空调房号对应的寝室房号；规则覆盖不到时返回 null（调用方回退显示原值）。 */
+    fun lightRoomFor(acRoom: String): String? = acToLightRoom[acRoom]
+
     /** 只取第一个空调户（老调用点/界面默认值用）；没有就 null */
     fun acRoomNumberFor(room: String): String? = acRoomNumbersFor(room).firstOrNull()
 
@@ -175,7 +194,7 @@ data class RoomCatalogData(
             val room = when {
                 building.lightUnit > 0 && parts.unit == building.lightUnit -> parts.room
                 building.acUnit > 0 && parts.unit == building.acUnit ->
-                    parts.room.removePrefix("8").takeIf { it in building.light } ?: parts.room
+                    building.lightRoomFor(parts.room) ?: parts.room
                 else -> continue
             }
             return LocatedRoom(campus, building, room)

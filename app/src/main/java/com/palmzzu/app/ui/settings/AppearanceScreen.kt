@@ -55,8 +55,10 @@ import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +85,8 @@ import com.palmzzu.app.ui.theme.rememberAppColorScheme
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -454,27 +458,26 @@ fun AppearanceScreen(
                         }
 
                         // 浓淡 / 模糊 / 底色浓度：和课表壁纸同一套手感
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "壁纸浓淡",
-                            valueText = "${(prefs.appBgOpacity * 100).roundToInt()}%",
                             value = prefs.appBgOpacity,
                             range = 0.15f..0.95f,
-                            onValueChange = { v -> vm.setAppBgOpacity(v) },
-                            onValueChangeFinished = {},
+                            valueText = { "${(it * 100).roundToInt()}%" },
+                            onCommit = { vm.setAppBgOpacity(it) },
                         )
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "模糊",
-                            valueText = if (prefs.appBgBlur < 0.5f) "清晰" else "${prefs.appBgBlur.roundToInt()}",
                             value = prefs.appBgBlur,
                             range = 0f..20f,
-                            onValueChange = { v -> vm.setAppBgBlur(v) },
+                            valueText = { if (it < 0.5f) "清晰" else "${it.roundToInt()}" },
+                            onCommit = { vm.setAppBgBlur(it) },
                         )
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "底色浓度",
-                            valueText = "${(prefs.appBgScrim * 100).roundToInt()}%",
                             value = prefs.appBgScrim,
                             range = 0f..0.9f,
-                            onValueChange = { v -> vm.setAppBgScrim(v) },
+                            valueText = { "${(it * 100).roundToInt()}%" },
+                            onCommit = { vm.setAppBgScrim(it) },
                         )
                         Text(
                             text = if (prefs.appBackgroundPath != null) {
@@ -500,12 +503,12 @@ fun AppearanceScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    RoundSlider(
+                    LiveRoundSlider(
                         label = "卡片浓度",
-                        valueText = "${(prefs.cardAlpha * 100).roundToInt()}%",
                         value = prefs.cardAlpha,
                         range = 0.35f..1f,
-                        onValueChange = { vm.setCardAlpha(it) },
+                        valueText = { "${(it * 100).roundToInt()}%" },
+                        onCommit = { vm.setCardAlpha(it) },
                     )
 
                     HorizontalDivider(
@@ -548,26 +551,26 @@ fun AppearanceScreen(
                         }
                     }
                     if (scheduleBg != null) {
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "壁纸浓淡",
-                            valueText = "${(prefs.backgroundOpacity * 100).roundToInt()}%",
                             value = prefs.backgroundOpacity,
                             range = 0.15f..0.95f,
-                            onValueChange = { v -> vm.setScheduleBgOpacity(v) },
+                            valueText = { "${(it * 100).roundToInt()}%" },
+                            onCommit = { vm.setScheduleBgOpacity(it) },
                         )
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "模糊",
-                            valueText = if (prefs.backgroundBlur < 0.5f) "清晰" else "${prefs.backgroundBlur.roundToInt()}",
                             value = prefs.backgroundBlur,
                             range = 0f..20f,
-                            onValueChange = { v -> vm.setScheduleBgBlur(v) },
+                            valueText = { if (it < 0.5f) "清晰" else "${it.roundToInt()}" },
+                            onCommit = { vm.setScheduleBgBlur(it) },
                         )
-                        RoundSlider(
+                        LiveRoundSlider(
                             label = "底色浓度",
-                            valueText = "${(prefs.backgroundScrim * 100).roundToInt()}%",
                             value = prefs.backgroundScrim,
                             range = 0f..0.9f,
-                            onValueChange = { v -> vm.setScheduleBgScrim(v) },
+                            valueText = { "${(it * 100).roundToInt()}%" },
+                            onCommit = { vm.setScheduleBgScrim(it) },
                         )
                         TextButton(onClick = { vm.clearScheduleBackground(context) }) {
                             Text("恢复默认壁纸")
@@ -599,12 +602,12 @@ fun AppearanceScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    RoundSlider(
+                    LiveRoundSlider(
                         label = "字号",
-                        valueText = "${(prefs.liushuiFontScale * 100).roundToInt()}%",
                         value = prefs.liushuiFontScale,
                         range = 0.85f..1.35f,
-                        onValueChange = { vm.setLiushuiFontScale(it) },
+                        valueText = { "${(it * 100).roundToInt()}%" },
+                        onCommit = { vm.setLiushuiFontScale(it) },
                     )
                     ToneRow(
                         title = "浅色模式字色",
@@ -742,6 +745,51 @@ private fun EntryRow(
     }
 }
 
+/**
+ * 外观页滑块：拖动期间只更新本地值（即时跟手），120ms 去抖后写一次偏好，松手立即写入。
+ *
+ * 直接用 RoundSlider + onValueChange 写 DataStore 会每帧写盘并触发全应用 flow 回流重组。
+ */
+@Composable
+private fun LiveRoundSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: (Float) -> String,
+    onCommit: (Float) -> Unit,
+) {
+    var live by remember { mutableStateOf(value) }
+    var dragging by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // 外部偏好回流时同步（拖动中不覆盖本地值）
+    LaunchedEffect(value) {
+        if (!dragging) live = value
+    }
+
+    RoundSlider(
+        label = label,
+        valueText = valueText(live),
+        value = live,
+        range = range,
+        onValueChange = { v ->
+            dragging = true
+            live = v
+            pending?.cancel()
+            pending = scope.launch {
+                delay(120)
+                onCommit(v)
+            }
+        },
+        onValueChangeFinished = {
+            dragging = false
+            pending?.cancel()
+            onCommit(live)
+        },
+    )
+}
+
 /** 相册图片按长边 1600 采样解码，别把一整张 5000px 的原图读进内存 */
 private fun decodePickedImage(context: android.content.Context, uri: Uri): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -749,7 +797,14 @@ private fun decodePickedImage(context: android.content.Context, uri: Uri): Bitma
         BitmapFactory.decodeStream(it, null, bounds)
     }
     var sample = 1
-    while (bounds.outWidth / sample > 3200) sample *= 2
+    val w = bounds.outWidth.coerceAtLeast(0)
+    val h = bounds.outHeight.coerceAtLeast(0)
+    // 按长边与总像素同时采样，避免 1080×20000 这类长截图几乎不缩小导致 OOM
+    while (maxOf(w / sample, h / sample) > 2048 ||
+        (w.toLong() / sample) * (h.toLong() / sample) > 4_000_000L
+    ) {
+        sample *= 2
+    }
     val options = BitmapFactory.Options().apply {
         inSampleSize = sample
         inPreferredConfig = Bitmap.Config.ARGB_8888
