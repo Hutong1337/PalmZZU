@@ -39,14 +39,16 @@ import androidx.compose.ui.unit.dp
 object TodayModules {
 
     const val TODAY_MODULE_TIMELINE = "timeline"
+    const val TODAY_MODULE_PICKUP = "pickup"
     const val TODAY_MODULE_SCHEDULE = "customSchedule"
     const val TODAY_MODULE_LIBRARY = "library"
     const val TODAY_MODULE_ROOMS = "rooms"
     const val TODAY_MODULE_ELECTRICITY = "electricity"
 
-    /** 默认顺序（= 0.36.x 的固定版式） */
+    /** 默认顺序（快递取件卡片紧跟时间轴，作为取件码的主入口） */
     val DEFAULT_ORDER = listOf(
         TODAY_MODULE_TIMELINE,
+        TODAY_MODULE_PICKUP,
         TODAY_MODULE_SCHEDULE,
         TODAY_MODULE_LIBRARY,
         TODAY_MODULE_ROOMS,
@@ -56,6 +58,7 @@ object TodayModules {
     /** 展示名（自定义编辑器里用） */
     val LABELS = mapOf(
         TODAY_MODULE_TIMELINE to "今天的时间轴",
+        TODAY_MODULE_PICKUP to "快递取件",
         TODAY_MODULE_SCHEDULE to "今天的日程（空时自动隐藏）",
         TODAY_MODULE_LIBRARY to "图书馆 · 座位预约",
         TODAY_MODULE_ROOMS to "空教室查询",

@@ -49,6 +49,14 @@ import com.palmzzu.app.core.GMS_COOKIE_URL
 data class ScheduleUiState(
     val started: Boolean = false,
     val loading: Boolean = false,
+    /**
+     * 本地库已经读过至少一遍（`renderLocal` 跑完）。
+     *
+     * 课表页据此决定"能不能挂周网格"：以前看 `!loading`，但 bootstrap 会先发一版
+     * 「学期到位、课还没读出来」的状态，网格会先按第 1 周空算一遍、再按本周重算一遍。
+     * 用这个标记就能等数据齐了再挂，进场只组合一次网格。
+     */
+    val loadedOnce: Boolean = false,
     val loggedIn: Boolean = false,
     /**
      * 后台同步进行中（缓存先行模式下"点刷新"不再整页转圈，必须给一个轻反馈，
@@ -374,6 +382,9 @@ class ScheduleViewModel(
      * 界面无限转圈且不给任何错误（issue #2 报告者复现）。用 Job 判断就不会自锁。
      */
     private var gmsJob: kotlinx.coroutines.Job? = null
+
+    /** 自定义日程保存中：冲突确认/保存按钮连续触发时只放行一次，避免写入重复条目 */
+    private var planSaving = false
 
     /** 研究生课表三次请求的总预算；超了就给一句人话，别让界面无限转圈 */
     private val GMS_TIMEOUT_MS = 30_000L
@@ -740,6 +751,7 @@ cacheNoticeNeedsLogin = expired,
             it.copy(
                 started = true,
                 loading = false,
+                loadedOnce = false,
                 syncing = false,
                 refreshing = false,
                 loggedIn = false,
@@ -965,6 +977,7 @@ cacheNoticeNeedsLogin = expired,
         _state.update {
             it.copy(
                 loading = false,
+                loadedOnce = true,
                 selectedSemester = semester,
                 periods = periods,
                 weekIndex = week,
@@ -1094,27 +1107,43 @@ cacheNoticeNeedsLogin = expired,
     /** 保存前先看有没有和上课时间撞车；撞了就等用户确认，不撞直接存 */
     fun savePlan(spec: PlanSpec) {
         val semesterId = _state.value.selectedSemester?.id ?: return
+        if (planSaving) return
+        planSaving = true
         viewModelScope.launch {
-            val conflicts = runCatching { repo.planConflicts(semesterId, spec) }.getOrDefault(emptyList())
-            if (conflicts.isNotEmpty()) {
-                _state.update {
-                    it.copy(
-                        pendingPlan = spec,
-                        pendingConflicts = conflicts.map { s ->
-                            "${ScheduleText.weekdayName(s.weekday)}第 ${s.startUnit}-${s.endUnit} 节《${s.courseName}》"
-                        },
-                    )
+            try {
+                val conflicts = runCatching { repo.planConflicts(semesterId, spec) }.getOrDefault(emptyList())
+                if (conflicts.isNotEmpty()) {
+                    _state.update {
+                        it.copy(
+                            pendingPlan = spec,
+                            pendingConflicts = conflicts.map { s ->
+                                "${ScheduleText.weekdayName(s.weekday)}第 ${s.startUnit}-${s.endUnit} 节《${s.courseName}》"
+                            },
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+                writePlan(spec)
+            } finally {
+                planSaving = false
             }
-            writePlan(spec)
         }
     }
 
     /** 用户确认"仍然保存" */
     fun confirmPendingPlan() {
         val spec = _state.value.pendingPlan ?: return
-        viewModelScope.launch { writePlan(spec) }
+        if (planSaving) return
+        planSaving = true
+        // 立即清掉待提交状态：连续双击确认只写一次
+        _state.update { it.copy(pendingPlan = null, pendingConflicts = emptyList()) }
+        viewModelScope.launch {
+            try {
+                writePlan(spec)
+            } finally {
+                planSaving = false
+            }
+        }
     }
 
     fun dismissPendingPlan() = _state.update { it.copy(pendingPlan = null, pendingConflicts = emptyList()) }

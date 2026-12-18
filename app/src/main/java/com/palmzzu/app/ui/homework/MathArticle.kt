@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,9 +91,21 @@ fun MathArticle(
         1600.dp
     }
 
+    var articleWebView by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            articleWebView?.let {
+                it.stopLoading()
+                it.destroy()
+            }
+            articleWebView = null
+        }
+    }
+
     AndroidView(
         factory = { context ->
             WebView(context).apply {
+                articleWebView = this
                 setBackgroundColor(AndroidColor.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = true

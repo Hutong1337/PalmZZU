@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -43,8 +44,10 @@ fun rememberPhotoCaptureActions(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var cameraTarget by remember { mutableStateOf<File?>(null) }
-    var cameraPackage by remember { mutableStateOf<String?>(null) }
+    // 系统相机期间本应用可能被回收重建：路径/包名要 saveable，否则回调回来照片被丢弃
+    var cameraTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var cameraPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    val cameraTarget: File? = cameraTargetPath?.let { File(it) }
 
     fun releaseCameraAccess(pkg: String?, file: File?) {
         if (pkg == null || file == null) return
@@ -72,7 +75,7 @@ fun rememberPhotoCaptureActions(
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val target = cameraTarget
         val pkg = cameraPackage
-        cameraTarget = null
+        cameraTargetPath = null
         cameraPackage = null
         releaseCameraAccess(pkg, target)
         if (saved && target != null) {
@@ -116,10 +119,10 @@ fun rememberPhotoCaptureActions(
                 Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         }
-        cameraTarget = target
+        cameraTargetPath = target.absolutePath
         cameraPackage = pkg
         runCatching { cameraLauncher.launch(photoUri) }.onFailure {
-            cameraTarget = null
+            cameraTargetPath = null
             cameraPackage = null
             releaseCameraAccess(pkg, target)
             onMessage("相机启动失败，可从相册导入")

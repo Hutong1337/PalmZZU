@@ -180,7 +180,14 @@ class UpdateDownloader(private val context: Context) {
         val call = http.newCall(request)
         activeCall = call
         try {
+            var restartFromZero = false
             call.execute().use { response ->
+                if (response.code == 416 && existing > 0) {
+                    // 断点文件已完整或比远端大（进程在改名前被杀 / 资产被替换）：
+                    // 删掉断点从头下一次，否则这个源会永久卡在 416。
+                    restartFromZero = true
+                    return@use
+                }
                 if (!response.isSuccessful) return false
                 val body = response.body ?: return false
                 // 206 = 服务端接受了 Range；200 = 忽略 Range，必须从 0 重写
@@ -216,6 +223,11 @@ class UpdateDownloader(private val context: Context) {
                 // 有声明大小时做一次完整性检查：短读说明连接被中途掐断，不能让半个包进校验
                 return declaredSize == null || declaredSize <= 0 || part.length() >= declaredSize
             }
+            if (restartFromZero) {
+                part.delete()
+                return fetchTo(part, url, declaredSize, onProgress)
+            }
+            return false
         } catch (e: IOException) {
             return false
         } finally {

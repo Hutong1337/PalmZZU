@@ -131,6 +131,9 @@ class RoomViewModel(
     /** 一次动作里最多自动续几页（防止"筛出来的太少"时无限拉） */
     private var autoFills = 0
 
+    /** 请求代次：切日期/楼栋/校区/刷新都会 +1，过期响应直接丢弃，防止旧数据覆盖新筛选 */
+    private var fetchVersion = 0
+
     init {
         viewModelScope.launch { bootstrap() }
     }
@@ -435,8 +438,8 @@ class RoomViewModel(
         list: List<Building>,
     ): List<Building> = RoomBuildingOrder.sorted(list) { it.nameZh.ifBlank { it.code } }
 
-    /** 拉教室（[reset] = 从第一页开始） */
-    private suspend fun fetch(reset: Boolean) {
+    /** 拉教室（[reset] = 从第一页开始）；[version] 与 fetchVersion 不一致说明已被新筛选取代 */
+    private suspend fun fetch(reset: Boolean, version: Int = ++fetchVersion) {
         val s = _state.value
         Log.i(
             TAG,
@@ -476,6 +479,7 @@ class RoomViewModel(
             page = page,
             pageSize = pageSize,
         )
+        if (version != fetchVersion) return
         Log.i(TAG, "fetch：拿到 ${result.data.size} 间（page=$page/${result.page?.totalPages}）")
         val units = s.periods.map { it.startTime to it.endTime }
         val buildingNames = s.buildings.associate { it.id to it.nameZh }
@@ -509,6 +513,7 @@ class RoomViewModel(
         // "无筛选且真的翻到最后一页"才一次性落库；预取/手动保存走 RoomPrefetch
         // 的分批管线。筛选态永不落库（快照语义 = 该日期+校区的全量占用）。
         if (shouldSaveSnapshotOnBrowse(s.selectedBuildings.isEmpty(), currentPage, totalPages)) {
+            if (version != fetchVersion) return
             runCatching {
                 scheduleRepo.saveRoomSnapshot(
                     date = s.date.toString(),
@@ -517,6 +522,7 @@ class RoomViewModel(
                 )
             }
         }
+        if (version != fetchVersion) return
         val order = s.buildings.map { it.id }
         val groups = rebuildGroups(allRooms, order, s.selectedUnits)
         _state.update {
@@ -540,6 +546,7 @@ class RoomViewModel(
         // 筛出来的太少就自动续页（最多 5 页），省得手动划
         val visible = groups.sumOf { it.second.size }
         if (visible < MIN_VISIBLE && currentPage < totalPages && autoFills < 5) {
+            if (version != fetchVersion) return
             autoFills++
             _state.update { it.copy(loadingMore = true) }
             fetch(reset = false)
@@ -614,6 +621,7 @@ class RoomViewModel(
             Log.w(TAG, "refresh：被 loading 守卫拦下（上一轮未结束）")
             return
         }
+        val version = ++fetchVersion
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             // 字典强刷一次（成功则落盘也更新）。失败**不能吞**：
@@ -623,6 +631,7 @@ class RoomViewModel(
                 repo.campuses(force = true)
                 _state.value.campusId?.let { repo.buildings(it, force = true) }
             }.exceptionOrNull()
+            if (version != fetchVersion) return@launch
             if (dictError != null) Log.w(TAG, "refresh：字典强刷失败", dictError)
             if (_state.value.campusId == null) {
                 val dictErr = dictError ?: IllegalStateException("校区字典未加载")
@@ -640,8 +649,9 @@ class RoomViewModel(
                 }
                 return@launch
             }
-            runCatching { fetch(reset = true) }
+            runCatching { fetch(reset = true, version = version) }
                 .onFailure { e ->
+                    if (version != fetchVersion) return@onFailure
                     // ⚠️ 断网重试时**必须重读本地快照**：进页时若当天快照缺失/抓取失败，
                     // allRooms 是空的，只降级不重读快照的话，"点此重试"永远只会报错——
                     // 明明库里存着快照却捞不出来（2026-11-16 用户实测：校外换流量后
@@ -657,7 +667,7 @@ class RoomViewModel(
                         }
                     }
                 }
-            startPrefetchIfOnline()
+            if (version == fetchVersion) startPrefetchIfOnline()
         }
     }
 
@@ -665,15 +675,17 @@ class RoomViewModel(
     fun loadMore() {
         val s = _state.value
         if (s.loading || s.loadingMore || s.page >= s.totalPages) return
+        val version = ++fetchVersion
         _state.update { it.copy(loadingMore = true) }
         viewModelScope.launch {
-            runCatching { fetch(reset = false) }
-                .onFailure { e -> degradeToCache(e) }
+            runCatching { fetch(reset = false, version = version) }
+                .onFailure { e -> if (version == fetchVersion) degradeToCache(e) }
         }
     }
 
     fun setCampus(id: Long) {
         if (_state.value.campusId == id) return
+        val version = ++fetchVersion
         _state.update {
             it.copy(
                 campusId = id,
@@ -686,13 +698,16 @@ class RoomViewModel(
         viewModelScope.launch {
             // ① **缓存先行**：新校区的本地快照先渲染（毫秒级），联网放后台
             val cachedRendered = runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
+            if (version != fetchVersion) return@launch
             if (cachedRendered) deriveBuildingsFromSnapshot()
             // ② 联网刷新：成功覆盖缓存；失败保留缓存 + 按真实原因提示
             runCatching {
                 val buildings = orderedBuildings(repo.buildings(id))
+                if (version != fetchVersion) return@runCatching
                 _state.update { it.copy(buildings = buildings) }
-                fetch(reset = true)
+                fetch(reset = true, version = version)
             }.onFailure { e ->
+                if (version != fetchVersion) return@onFailure
                 if (!cachedRendered) {
                     // 切校区离线：内存里的行属于旧校区，不能套用；没有快照就明确空态
                     // （别把旧校区的数据留在屏上冒充新校区）。
@@ -770,15 +785,18 @@ class RoomViewModel(
     }
 
     fun setBuildings(ids: Set<Long>) {
+        val version = ++fetchVersion
         _state.update { it.copy(selectedBuildings = ids, loading = true) }
         viewModelScope.launch {
             // ① **缓存先行**：先按新筛选渲染（内存快照优先，读盘兜底）——
             // "已选 N 栋"必须与屏幕内容一致（2026-11-16 用户实测的教训）。
             val cachedRendered = filterInMemoryBySelection() ||
                 runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
+            if (version != fetchVersion) return@launch
             // ② 联网刷新：成功覆盖；失败保留已渲染的筛选结果 + 按原因提示
-            runCatching { fetch(reset = true) }
+            runCatching { fetch(reset = true, version = version) }
                 .onFailure { e ->
+                    if (version != fetchVersion) return@onFailure
                     if (!cachedRendered) {
                         if (!filterInMemoryBySelection() && !renderSnapshotForCurrentState()) {
                             showNoSnapshotNotice("本地快照里没有所选楼栋的数据 · 联网后自动重试")
@@ -791,13 +809,16 @@ class RoomViewModel(
     }
 
     fun setDate(date: LocalDate) {
+        val version = ++fetchVersion
         _state.update { it.copy(date = date, loading = true, showDatePicker = false) }
         viewModelScope.launch {
             // ① **缓存先行**：新日期的本地快照先渲染（毫秒级），联网放后台
             val cachedRendered = runCatching { renderSnapshotForCurrentState() }.getOrDefault(false)
+            if (version != fetchVersion) return@launch
             // ② 联网刷新：成功覆盖；失败保留缓存 + 按真实原因提示
-            runCatching { fetch(reset = true) }
+            runCatching { fetch(reset = true, version = version) }
                 .onFailure { e ->
+                    if (version != fetchVersion) return@onFailure
                     if (!cachedRendered) {
                         // 切日期离线：内存里的行属于**旧日期**，不能套用；没有快照就明确空态
                         // （别把旧日期的数据留在屏上冒充新日期）。

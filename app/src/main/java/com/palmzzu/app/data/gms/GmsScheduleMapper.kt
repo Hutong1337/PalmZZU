@@ -112,7 +112,8 @@ object GmsScheduleMapper {
         val weeks = entries.map { it.weekIndex }.distinct().sorted()
         val first = weeks.firstOrNull() ?: 1
         val last = weeks.lastOrNull() ?: first
-        val currentWeek = anchoredWeek ?: GmsWeekAlign.currentWeekIndex(entries, current)
+        // 只有唯一解才拿来倒推开学日：多周同样说得通时宁可不显示日期，也不整表错位。
+        val currentWeek = anchoredWeek ?: GmsWeekAlign.guess(entries, current).anchoredWeekOrNull()
         return Semester(
             id = GRAD_SEMESTER_ID,
             nameZh = term.text.ifBlank { "研究生课表" },

@@ -101,7 +101,8 @@ class WeekClassesWidget : AppWidgetProvider() {
             }
         }
 
-        private fun build(
+        /** 设置页预览复用同一套真实渲染（`WidgetPreviewBuilder`）；Provider 行为不变 */
+        internal fun build(
             context: Context,
             plan: WidgetSchedule.WidgetWeekPlan,
             colors: WidgetColors,

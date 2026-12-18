@@ -31,19 +31,21 @@ class ScheduleSyncWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val catchUp = inputData.getBoolean(KEY_CATCH_UP, false)
+        var succeeded = false
         val result = try {
             sync()
             markSuccess(applicationContext)
+            succeeded = true
             Result.success()
         } catch (e: Throwable) {
             // 网络抖动、令牌过期都走重试；当天再试几次，不行也不影响下一天。
             Log.i(TAG, "sync failed: ${e.message}")
             Result.retry()
         }
-        // 不管成败都排下一天：漏排一天，这个功能就等于静默失效了。
-        // 注意这里必须用 APPEND_OR_REPLACE 而不是 REPLACE：
-        // 此刻当前任务还在 RUNNING，REPLACE 会把自己取消掉。
-        scheduleNext(applicationContext)
+        // 只有成功才排下一天：失败重试期间也追加会让主链任务单调增长（每天多份完整同步）。
+        // 补同步（catch-up）走独立队列，也不往主链追加。
+        if (succeeded && !catchUp) scheduleNext(applicationContext)
         return result
     }
 
@@ -65,6 +67,7 @@ class ScheduleSyncWorker(
         private const val CATCHUP_NAME = "palmzzu-schedule-sync-catchup"
         private const val PREFS = "schedule_sync"
         private const val KEY_LAST_SUCCESS = "last_success_at"
+        private const val KEY_CATCH_UP = "catch_up"
 
         /** 早上 7 点：早课前，又不至于太早（太早教务还没刷新当天的调整）。 */
         private const val SYNC_HOUR = 7
@@ -111,6 +114,7 @@ class ScheduleSyncWorker(
             if (lastAt != null && !lastAt.isBefore(todaySeven)) return  // 今天已经同步过
 
             val request = OneTimeWorkRequestBuilder<ScheduleSyncWorker>()
+                .setInputData(androidx.work.workDataOf(KEY_CATCH_UP to true))
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)

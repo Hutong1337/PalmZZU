@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,6 +72,15 @@ fun HomeworkTargetDialog(
     var pageTitle by remember { mutableStateOf<String?>(null) }
     var iframeWorkUrl by remember { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef?.let {
+                it.stopLoading()
+                it.destroy()
+            }
+            webViewRef = null
+        }
+    }
     var loading by remember { mutableStateOf(false) }
     var progress by remember { mutableIntStateOf(0) }
     // 课程名：默认取页面标题，允许用户改 —— 雨课堂的标题是班级全名

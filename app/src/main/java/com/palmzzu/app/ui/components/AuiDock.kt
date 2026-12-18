@@ -1,9 +1,12 @@
 package com.palmzzu.app.ui.components
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,12 +30,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -53,10 +58,15 @@ data class AuiDockItem(
     val badge: Boolean = false,
 )
 
+/** 掌灯液态玻璃 dock 总开关：出问题时可单独关掉回到原掌灯 Surface 样式，不动其它代码 */
+private const val LAMP_LIQUID_DOCK_ENABLED = true
+
 /**
  * 悬浮 dock 的视觉层；路由、选中态与切换逻辑仍由 AppNav 负责。
  *
  * 调用方负责 navigationBarsPadding 与左右/底部边距；这里只画胶囊本体。
+ *
+ * 掌灯主题（[LocalLampTheme]）下走 [AuiLiquidDock] 的液态玻璃分支；默认主题保持原样。
  */
 @Composable
 fun AuiDock(
@@ -68,9 +78,26 @@ fun AuiDock(
     containerColor: Color = MaterialTheme.colorScheme.surface.copy(alpha = AuiAlpha.Dock),
     shadowElevation: Dp = 6.dp,
 ) {
+    if (LocalLampTheme.current && LAMP_LIQUID_DOCK_ENABLED) {
+        AuiLiquidDock(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            modifier = modifier,
+            showLabels = showLabels,
+            containerColor = containerColor,
+            shadowElevation = shadowElevation,
+        )
+        return
+    }
+
     val scheme = MaterialTheme.colorScheme
     val isDark = scheme.background.luminance() < 0.5f
     val lamp = LocalLampTheme.current
+    val motionScale = LocalMotionScale.current
+    val tapHaptic = rememberTapHaptic()
+    val pillWidth = 56.dp
+    val pillHeight = if (showLabels) 46.dp else 30.dp
     // 两版共用同一个悬浮圆角胶囊；默认版是实底 + 选中指示胶囊，
     // 掌灯版沿用半透明容器与 6dp 影（1.2.11 曾把默认换成 M3 NavigationBar，
     // 通栏方角与原版不符，已回退）。
@@ -102,7 +129,14 @@ fun AuiDock(
             },
         ),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val safeSelected = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0))
+        val cellWidth = if (items.isNotEmpty()) maxWidth / items.size.toFloat() else 0.dp
+        val pillOffset by animateDpAsState(
+            targetValue = cellWidth * safeSelected.toFloat() + (cellWidth - pillWidth) / 2f,
+            animationSpec = motionTween(180, motionScale),
+            label = "dockPillOffset",
+        )
         if (lamp) {
             Box(
                 Modifier
@@ -117,12 +151,28 @@ fun AuiDock(
                     ),
             )
         }
+        // 选中指示胶囊：绝对尺寸 + 只动偏移，不参与 Row 测量，避免 dock 高度/文字抖动。
+        if (!lamp && items.isNotEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = pillOffset)
+                    .size(width = pillWidth, height = pillHeight)
+                    .clip(RoundedCornerShape(23.dp))
+                    .background(scheme.primary.copy(alpha = 0.12f)),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxSize(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             items.forEachIndexed { index, item ->
                 val selected = index == selectedIndex
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1f,
+                    animationSpec = motionTween(160, motionScale),
+                    label = "dockIconScale",
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -133,32 +183,28 @@ fun AuiDock(
                             // 去掉整格矩形波纹：选中态只保留胶囊，避免两层特效叠加
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
-                            onClick = { onSelect(index) },
+                            onClick = {
+                                if (!selected) tapHaptic()
+                                onSelect(index)
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (selected && !lamp) {
-                            Box(
-                                Modifier
-                                    .size(
-                                        width = 56.dp,
-                                        height = if (showLabels) 46.dp else 30.dp,
-                                    )
-                                    .clip(RoundedCornerShape(23.dp))
-                                    .background(scheme.primary.copy(alpha = 0.12f)),
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (selected) item.icon else item.outlinedIcon,
                                 contentDescription = item.contentDescription,
                                 tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                modifier = Modifier.size(AuiSize.IconAction),
+                                modifier = Modifier
+                                    .size(AuiSize.IconAction)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
                             )
                             if (item.badge) {
                                 Box(
@@ -170,17 +216,16 @@ fun AuiDock(
                                         .background(scheme.error),
                                 )
                             }
-                            }
-                            if (showLabels) {
-                                Text(
-                                    text = item.label,
-                                    style = AuiType.Micro,
-                                    color = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                        }
+                        if (showLabels) {
+                            Text(
+                                text = item.label,
+                                style = AuiType.Micro,
+                                color = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

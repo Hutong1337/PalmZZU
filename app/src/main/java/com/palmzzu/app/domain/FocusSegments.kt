@@ -2,6 +2,7 @@ package com.palmzzu.app.domain
 
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * 学习记录的分段/归组纯函数层（学习记录重构 · 批次 0）。
@@ -120,11 +121,16 @@ object FocusSegments {
         }
 
         for (r in sorted) {
+            // 补录自成单链，且不更新 prev、不打断正在累积的真实段折叠。
+            if (isBackfilled(r)) {
+                chains += FocusChain(listOf(r))
+                continue
+            }
             val p = prev
             val gap = if (p == null) Long.MIN_VALUE else r.startedAt - p.endedAt
             val canFold = p != null &&
                 r.endedAt > 0L && p.endedAt > 0L &&
-                !isBackfilled(r) && !isBackfilled(p) &&
+                !isBackfilled(p) &&
                 FocusStats.dayKey(r.startedAt, zone) == FocusStats.dayKey(p.startedAt, zone) &&
                 gap in 0..maxGapMs
             if (canFold) {
@@ -136,7 +142,7 @@ object FocusSegments {
             prev = r
         }
         flush()
-        return chains
+        return chains.sortedBy { it.records.first().startedAt }
     }
 
     // ── 拆分与合并（D15，批次 4） ─────────────────────────────────────────
@@ -156,8 +162,23 @@ object FocusSegments {
             .roundToInt()
             .coerceIn(0, actual)
         val secondSeconds = actual - firstSeconds
-        val first = record.copy(endedAt = atMs, actualSeconds = firstSeconds)
-        val second = record.copy(id = 0L, startedAt = atMs, actualSeconds = secondSeconds)
+        // 暂停时长同样按墙钟占比摊派，保证两段相加仍等于原值，合并/改时不再翻倍或压小 actual。
+        val paused = record.pausedTotalMs.coerceAtLeast(0L)
+        val firstPaused = (paused * firstWall.toDouble() / wallSpan)
+            .roundToLong()
+            .coerceIn(0L, paused)
+        val secondPaused = paused - firstPaused
+        val first = record.copy(
+            endedAt = atMs,
+            actualSeconds = firstSeconds,
+            pausedTotalMs = firstPaused,
+        )
+        val second = record.copy(
+            id = 0L,
+            startedAt = atMs,
+            actualSeconds = secondSeconds,
+            pausedTotalMs = secondPaused,
+        )
         return first to second
     }
 

@@ -69,6 +69,7 @@ class TodayModulesTest {
                 TodayModules.TODAY_MODULE_TIMELINE,
                 TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_PICKUP,
                 TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_ROOMS,
             ),

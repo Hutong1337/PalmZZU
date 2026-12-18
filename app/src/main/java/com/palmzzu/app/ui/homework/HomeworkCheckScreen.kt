@@ -45,6 +45,7 @@ import com.palmzzu.app.ui.theme.AuiSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +70,7 @@ import com.palmzzu.app.domain.homework.CheckVerdict
 import com.palmzzu.app.domain.homework.RecognizedProblem
 import com.palmzzu.app.domain.homework.Verdict
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** 两个槽位：题目图和手写解答。 */
@@ -108,9 +110,20 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
     var verdict by remember { mutableStateOf<CheckVerdict?>(null) }
     var stage by remember { mutableStateOf(Stage.IDLE) }
     var error by remember { mutableStateOf<String?>(null) }
+    var checkJob by remember { mutableStateOf<Job?>(null) }
+    var checkToken by remember { mutableIntStateOf(0) }
 
     fun toast(text: String) {
         scope.launch { snackbar.showSnackbar(text) }
+    }
+
+    /** 换图时取消在途识别/判题，并让旧请求返回后也无法写回结论 */
+    fun cancelCheck() {
+        checkToken++
+        checkJob?.cancel()
+        checkJob = null
+        if (stage != Stage.IDLE) stage = Stage.IDLE
+        error = null
     }
 
     // 拍完/导入后直接填进当前槽位并收起选择器：少一次「用这张」的点击。
@@ -118,11 +131,13 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
         onSaved = { shot ->
             when (shooting) {
                 Slot.QUESTION -> {
+                    cancelCheck()
                     question = shot
                     recognized = null
                     verdict = null
                 }
                 Slot.ANSWER -> {
+                    cancelCheck()
                     answer = shot
                     verdict = null
                     // 拍照的解答另存一份到相册（提交作业要从相册传）；
@@ -159,23 +174,34 @@ fun HomeworkCheckScreen(onBack: () -> Unit) {
     fun startCheck() {
         val questionShot = question ?: return
         val answerShot = answer ?: return
-        scope.launch {
-            error = null
-            verdict = null
+        if (stage != Stage.IDLE) return
+        val token = ++checkToken
+        error = null
+        verdict = null
+        stage = if (recognized == null) Stage.RECOGNIZING else Stage.CHECKING
+        checkJob = scope.launch {
             try {
                 // 题面识别只做一次：换解答不用重新读题。
                 val problem = recognized ?: run {
-                    stage = Stage.RECOGNIZING
-                    AppGraph.homeworkAiRepository.recognize(questionShot).also { recognized = it }
+                    val fresh = AppGraph.homeworkAiRepository.recognize(questionShot)
+                    if (token != checkToken) return@launch
+                    recognized = fresh
+                    fresh
                 }
+                if (token != checkToken) return@launch
                 stage = Stage.CHECKING
-                verdict = AppGraph.homeworkAiRepository.check(problem, answerShot)
+                val result = AppGraph.homeworkAiRepository.check(problem, answerShot)
+                if (token != checkToken) return@launch
+                verdict = result
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "检查失败，请重试"
+                if (token == checkToken) error = e.message ?: "检查失败，请重试"
             } finally {
-                stage = Stage.IDLE
+                if (token == checkToken) {
+                    stage = Stage.IDLE
+                    checkJob = null
+                }
             }
         }
     }

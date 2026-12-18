@@ -101,16 +101,7 @@ class GmsScheduleSource(
         return gms.fetchWeekTable().bzkb.flatMapIndexed { index, day ->
             // zh 解析不出来才退回下标（保底：至少不会丢课）
             val weekday = weekdayOf(day.zh) ?: (index + 1).coerceIn(1, 7)
-            day.bzkb.mapNotNull { l ->
-                val period = PERIOD_RE.find(l.ZS.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
-                    ?: return@mapNotNull null
-                val name = l.KCMC.trim().ifEmpty { return@mapNotNull null }
-                GradLesson(
-                    weekday = weekday,
-                    period = period,
-                    courseName = name,
-                )
-            }
+            day.bzkb.flatMap { l -> lessonsOf(weekday, l) }
         }
     }
 
@@ -151,6 +142,24 @@ class GmsScheduleSource(
 
         /** 「第7节」→ 7 */
         private val PERIOD_RE = Regex("第\\s*(\\d{1,2})\\s*节")
+
+        /**
+         * 本周课表的一条记录 → 每个节次一条 [GradLesson]。
+         *
+         * ZS 形如「2-17周[连续],第7节,第8节」：一门课连上多节时每个节次都要展开，
+         * 只取第一个会丢节，也会让周次对齐的整周匹配失效。
+         */
+        internal fun lessonsOf(weekday: Int, lesson: GmsClient.WeekLessonDto): List<GradLesson> {
+            val name = lesson.KCMC.trim().ifEmpty { return emptyList() }
+            return PERIOD_RE.findAll(lesson.ZS.orEmpty()).mapNotNull { m ->
+                val period = m.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+                GradLesson(
+                    weekday = weekday,
+                    period = period,
+                    courseName = name,
+                )
+            }.toList()
+        }
 
         /** 星期汉字，下标 +1 就是 weekday（周一=1 … 周日=7） */
         private const val WEEKDAY_CHARS = "一二三四五六日"

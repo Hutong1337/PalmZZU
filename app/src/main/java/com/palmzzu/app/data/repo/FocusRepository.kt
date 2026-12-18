@@ -247,12 +247,17 @@ class FocusRepository(private val db: AppDatabase) {
     suspend fun splitRecord(id: Long, atMs: Long): Pair<FocusRecord, FocusRecord>? {
         val row = sessionDao.byId(id) ?: return null
         val (first, second) = FocusSegments.splitAt(row.toRecord(), atMs) ?: return null
-        val firstRow = row.copy(endedAt = first.endedAt, actualSeconds = first.actualSeconds)
+        val firstRow = row.copy(
+            endedAt = first.endedAt,
+            actualSeconds = first.actualSeconds,
+            pausedTotalMs = first.pausedTotalMs,
+        )
         val secondRow = row.copy(
             id = 0,
             startedAt = second.startedAt,
             endedAt = row.endedAt,
             actualSeconds = second.actualSeconds,
+            pausedTotalMs = second.pausedTotalMs,
             sequenceInDay = 0,
         )
         sessionDao.update(firstRow)

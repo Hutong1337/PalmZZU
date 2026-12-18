@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
      */
     private var widgetRoute by mutableStateOf<String?>(null)
     private var routeToken by mutableStateOf(0)
+    private var pickupHighlightId by mutableStateOf<String?>(null)
 
     /** 回前台重排提醒的限流时间戳：60 秒内多次 onResume 只排一次，省掉重复的全量扫描 */
     private var lastReminderResumeUptime = 0L
@@ -88,7 +89,7 @@ class MainActivity : ComponentActivity() {
                 // 开了统一背景就让页面底色透明，否则二级页面会把背景盖住
                 transparentBackground = prefs.appBackgroundEnabled,
             ) {
-                AppNav(initialRoute = widgetRoute, routeToken = routeToken)
+                AppNav(initialRoute = widgetRoute, routeToken = routeToken, pickupHighlightId = pickupHighlightId)
             }
         }
 
@@ -133,11 +134,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consumeWidgetRoute(intent: Intent?) {
-        val route = intent?.getStringExtra(AppRoutes.EXTRA_ROUTE) ?: return
+        val route = intent?.getStringExtra(AppRoutes.EXTRA_ROUTE)
+        val highlight = intent?.getStringExtra(AppRoutes.EXTRA_PICKUP_HIGHLIGHT)
         // 读完就把 extra 从 Intent 里删掉：这条 Intent 会被系统留着，
         // 重建时不该再取到它（否则每次重建都要跳一次）
-        intent.removeExtra(AppRoutes.EXTRA_ROUTE)
-        widgetRoute = route
-        routeToken++
+        if (route != null) intent.removeExtra(AppRoutes.EXTRA_ROUTE)
+        if (highlight != null) intent.removeExtra(AppRoutes.EXTRA_PICKUP_HIGHLIGHT)
+        if (route != null) {
+            widgetRoute = route
+            pickupHighlightId = highlight
+            routeToken++
+        }
     }
 }

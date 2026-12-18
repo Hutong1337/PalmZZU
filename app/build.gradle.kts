@@ -30,13 +30,13 @@ android {
         applicationId = "com.palmzzu.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 167
+        versionCode = 168
         // 版本号不带 -P6 那种阶段后缀（阶段划分是 docs 的事）；预发行用标准 rc 标记（如 1.3.10-rc1），
         // AppUpdate.compareVersions 对它有专门规则：rc < 同号正式版，正式版发布后已装 rc 的用户能看到红点。
         // versionName 递增按特殊进制（次 0-9、修订 10-19），见 docs/process/发版规范.md。
         // ⚠️ 升级判断只认 versionCode（Android 的规则），versionName 是给人看的；
         // 所以改名号（哪怕是"变小"的数字）都不会影响覆盖安装，每次发版 versionCode 必须 +1。
-        versionName = "1.2.11"
+        versionName = "1.2.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -74,8 +74,21 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("palmzzu")
             } else {
-                logger.lifecycle("⚠️ 未找到 keystore.properties，release 包将使用 debug 签名")
-                signingConfig = signingConfigs.getByName("debug")
+                // 缺密钥时禁止回退 debug 签名：否则发出的正式包与老用户签名不一致、无法覆盖安装。
+                // 只在真的打 release 包时报错，避免影响 CI 的 debug 单测、lint 与 release 单测。
+                val wantsReleaseBuild = gradle.startParameter.taskNames.any { raw ->
+                    val name = raw.substringAfterLast(':')
+                    val builds = name.startsWith("assemble", ignoreCase = true) ||
+                        name.startsWith("bundle", ignoreCase = true) ||
+                        name.startsWith("package", ignoreCase = true)
+                    builds && name.contains("Release", ignoreCase = true)
+                }
+                if (wantsReleaseBuild) {
+                    throw GradleException(
+                        "release 构建缺少签名配置：keystore.properties 或 storeFile 不存在，拒绝回退 debug 签名",
+                    )
+                }
+                logger.lifecycle("⚠️ 未找到 keystore.properties：release 构建将不可用")
             }
         }
     }
@@ -96,7 +109,24 @@ android {
             // 会把「测 ViewModel」这条路的每一行 Log.i 都变成异常。
             // 打开后桩方法返回默认值（Log.i 返回 0），ViewModel 单测才能跑。
             isReturnDefaultValues = true
+            // 全量单测按核数并行（最多 4 个 JVM），缩短单测墙钟时间；测试内容不变。
+            all { it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4) }
         }
+    }
+
+    lint {
+        // 体检瘦身（2026-12-18 用户确认）：关掉两类对本项目无意义又可能耗时的检查
+        //  - 依赖库/插件版本更新提醒：要联网查新版本，本项目离线构建用不上
+        //  - 多语言翻译完整性：本项目只有中文资源
+        disable += setOf(
+            "GradleDependency",
+            "NewerVersionAvailable",
+            "AndroidGradlePluginVersion",
+            "MissingTranslation",
+            "ExtraTranslation",
+            "MissingQuantity",
+            "ImpliedQuantity",
+        )
     }
 
     packaging {
@@ -162,6 +192,9 @@ dependencies {
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.security.crypto)
+
+    // 快递取件：全屏亮码的 Code128 条码 / 二维码生成（纯 JVM，无 Android 依赖）
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

@@ -34,6 +34,7 @@ import com.palmzzu.app.domain.FocusRecord
 import com.palmzzu.app.domain.FocusSegments
 import com.palmzzu.app.domain.FocusStats
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.rememberTapHaptic
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -139,6 +140,7 @@ internal fun FoldedChainRow(
     val totals = remember(chain) { FocusSegments.chainTotals(chain) }
     var expanded by remember(chain) { mutableStateOf(false) }
     val first = chain.records.first()
+    val tapHaptic = rememberTapHaptic()
     val running = chain.records.any { it.endedAt == 0L }
     val span = buildString {
         append(Instant.ofEpochMilli(totals.spanStart).atZone(zone).format(fmt))
@@ -204,7 +206,10 @@ internal fun FoldedChainRow(
                     )
                 }
             } else {
-                IconButton(onClick = { onDelete(first.id) }) {
+                IconButton(onClick = {
+                    tapHaptic()
+                    onDelete(first.id)
+                }) {
                     Icon(
                         Icons.Filled.Delete,
                         contentDescription = "删除这条记录",
@@ -241,7 +246,10 @@ internal fun FoldedChainRow(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = { onDelete(r.id) }) {
+                    IconButton(onClick = {
+                        tapHaptic()
+                        onDelete(r.id)
+                    }) {
                         Icon(
                             Icons.Filled.Delete,
                             contentDescription = "删除这条记录",

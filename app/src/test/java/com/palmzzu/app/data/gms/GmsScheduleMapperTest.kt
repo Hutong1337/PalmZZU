@@ -3,6 +3,7 @@ package com.palmzzu.app.data.gms
 import com.palmzzu.app.domain.DefaultPeriods
 import com.palmzzu.app.domain.Period
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -126,6 +127,22 @@ class GmsScheduleMapperTest {
         assertEquals((10..17).toList(), semester.weekIndices)
         assertEquals(GmsWeekAlign.weekOneMonday(today, 12), semester.startDate)
         assertEquals(12, GmsWeekAlign.currentWeekIndex(entries, current))
+    }
+
+    @Test
+    fun `周次有多周同样匹配时不生成开学日期`() {
+        val today = LocalDate.of(2026, 10, 18)
+        val entries = (1..16).map { week -> entry(week, 1, 1) }
+        val current = listOf(GradLesson(1, 1, "高等数学"))
+        val semester = GmsScheduleMapper.toSemester(
+            GmsClient.TermDto(value = "20261", text = "2026-2027-1", selected = true),
+            entries,
+            current,
+            today,
+        )
+        assertNull(semester.startDate)
+        assertEquals(1, semester.firstWeek)
+        assertEquals(16, semester.lastWeek)
     }
 
     @Test

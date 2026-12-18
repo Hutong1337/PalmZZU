@@ -18,12 +18,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import com.palmzzu.app.ui.components.AuiFilterChip
 import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -48,6 +51,7 @@ import kotlinx.coroutines.launch
 fun WidgetSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
 
     fun set(block: suspend () -> Unit) {
@@ -64,6 +68,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 onBack = onBack,
             )
         },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -73,6 +78,17 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // 顶部：4 个组件的真实预览 + 一键添加到桌面（W1）；下方原有设置项不变
+            WidgetPinSection(
+                prefs = prefs,
+                onUnsupported = {
+                    scope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        snackbarHostState.showSnackbar(WIDGET_PIN_UNSUPPORTED_HINT)
+                    }
+                },
+            )
+
             GroupTitle("通用")
             SettingsCard {
                 ListItem(

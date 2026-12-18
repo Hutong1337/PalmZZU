@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -107,18 +109,16 @@ import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.domain.BudgetVerdict
 import com.palmzzu.app.domain.CategoryTotal
 import com.palmzzu.app.domain.FlowFilter
-import com.palmzzu.app.domain.LiuShuiAnalysis
-import com.palmzzu.app.domain.LiuShuiRules
 import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.PeriodReview
 import com.palmzzu.app.domain.SpendingCategory
 import com.palmzzu.app.domain.TimeScope
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.time.Instant
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * 「流水」主分区。
@@ -141,10 +141,7 @@ fun LiuShuiScreen(
     val txns by vm.txns.collectAsStateWithLifecycle()
     val motionScale = LocalMotionScale.current
     val tapHaptic = rememberTapHaptic()
-    val summary = LiuShuiViewModel.summarize(txns)
     val limits by vm.limits.collectAsStateWithLifecycle()
-    val statuses = remember(txns, limits) { LiuShuiAnalysis.statuses(txns, limits) }
-    val reviews = remember(txns, limits) { LiuShuiAnalysis.completedReviews(txns, limits) }
 
     var showLimitDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LiuShuiTxn?>(null) }
@@ -167,69 +164,50 @@ fun LiuShuiScreen(
     var deleteStage by remember { mutableStateOf(0) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-
-    // 时间 / 分类 / 收支 / 来源四层筛选：列表、汇总、评估都走同一个过滤结果，
-    // 避免出现「列表变了、汇总没变」这种对不上的情况。
-    val zone = ZoneId.systemDefault()
-    val timeWindow = remember(timeScope) { LiuShuiAnalysis.windowOf(timeScope) }
-    val scopedTxns = remember(txns, timeWindow) {
-        LiuShuiAnalysis.filterByWindow(txns, timeWindow, zone)
-    }
-    val categoryTxns = remember(scopedTxns, categoryFilter) {
-        LiuShuiAnalysis.filterByCategory(scopedTxns, categoryFilter)
-    }
-    val flowTxns = remember(categoryTxns, flowFilter) {
-        LiuShuiAnalysis.filterByFlow(categoryTxns, flowFilter)
-    }
-    // 汇总口径 = 时间 + 分类 + 收支三个筛选；来源筛选只作用在明细（1.0.7 起如此），
-    // 否则「只看支付宝」会把顶部汇总变成全时段数字，和「今日 / 本月」对不上。
-    val summaryTxns = flowTxns
-    val visibleTxns = remember(summaryTxns, sourceFilter) {
-        LiuShuiRules.filterBySource(summaryTxns, sourceFilter.source)
-    }
     // 明细排序：默认按时间（最新在上），也可按金额（金额大的在上）
     var sortMode by rememberSaveable { mutableStateOf(DetailSort.TIME) }
-    val sortedTxns = remember(visibleTxns, sortMode) {
-        when (sortMode) {
-            DetailSort.TIME -> visibleTxns.sortedByDescending { it.ts }
-            DetailSort.AMOUNT -> visibleTxns.sortedByDescending { kotlin.math.abs(it.amountCents) }
-        }
-    }
-    val summaryFiltersActive = timeScope != TimeScope.ALL || categoryFilter != null ||
-        flowFilter != FlowFilter.ALL
-    val filtersActive = summaryFiltersActive || sourceFilter != SourceFilter.ALL
-    val filteredExpenseCents = summaryTxns
-        .filter { it.counted && it.ts > 0 && it.direction < 0 }
-        .sumOf { it.amountCents }
-    val filteredIncomeCents = summaryTxns
-        .filter { it.counted && it.ts > 0 && it.direction > 0 }
-        .sumOf { it.amountCents }
-    val filteredCount = summaryTxns.count { it.counted && it.ts > 0 }
-    val categoryTotals = remember(summaryTxns) { LiuShuiAnalysis.categoryTotals(summaryTxns) }
-    val evaluation = remember(summaryTxns, timeScope, categoryFilter, flowFilter, limits) {
-        // 只有「时间维度 + 支出视角」才谈额度评估：收入筛选、单分类筛选下评估没有意义。
-        if (timeScope == TimeScope.ALL || categoryFilter != null || flowFilter == FlowFilter.INCOME) {
-            null
+
+    // 时间 / 分类 / 收支 / 来源筛选、汇总、评估和明细排序统一在后台线程计算。
+    // 切 tab 或界面重组时直接复用 ViewModel 缓存，不在主线程做全表扫描/排序/格式化。
+    val zone = ZoneId.systemDefault()
+    val query = LiuShuiQuery(
+        timeScope = timeScope,
+        categoryFilter = categoryFilter,
+        flowFilter = flowFilter,
+        sourceFilter = sourceFilter,
+        sortMode = sortMode,
+        todayEpochDay = LocalDate.now(zone).toEpochDay(),
+    )
+    var derived by remember { mutableStateOf(vm.cachedDerived(txns, limits, query)) }
+    LaunchedEffect(txns, limits, query) {
+        val cached = vm.cachedDerived(txns, limits, query)
+        if (cached != null) {
+            derived = cached
         } else {
-            timeWindow?.let { (from, to) ->
-                LiuShuiAnalysis.reviewOf(
-                    txns = summaryTxns,
-                    title = timeScope.label,
-                    start = from,
-                    endExclusive = to,
-                    limitCents = when (timeScope) {
-                        TimeScope.TODAY -> limits.dailyCents
-                        TimeScope.THIS_WEEK -> limits.weeklyCents
-                        TimeScope.LAST_WEEK -> limits.weeklyCents
-                        TimeScope.THIS_MONTH -> limits.monthlyCents
-                        TimeScope.LAST_MONTH -> limits.monthlyCents
-                        TimeScope.ALL -> 0L
-                    },
-                    zone = zone,
-                )
+            val computed = withContext(Dispatchers.Default) {
+                LiuShuiDerivedCalculator.compute(txns, limits, query, zone = zone)
             }
+            vm.rememberDerived(txns, limits, query, computed)
+            derived = computed
         }
     }
+    val ui = derived ?: remember(limits, query) {
+        // 预加载尚未完成时的轻量占位，只按空列表构造，不做全表扫描。
+        LiuShuiDerivedCalculator.compute(emptyList(), limits, query, zone = zone)
+    }
+    val summary = ui.summary
+    val statuses = ui.statuses
+    val reviews = ui.reviews
+    val sortedTxns = ui.sortedTxns
+    // 汇总口径 = 时间 + 分类 + 收支三个筛选；来源筛选只作用在明细（1.0.7 起如此），
+    // 否则「只看支付宝」会把顶部汇总变成全时段数字，和「今日 / 本月」对不上。
+    val summaryFiltersActive = ui.summaryFiltersActive
+    val filtersActive = ui.filtersActive
+    val filteredExpenseCents = ui.filteredExpenseCents
+    val filteredIncomeCents = ui.filteredIncomeCents
+    val filteredCount = ui.filteredCount
+    val categoryTotals = ui.categoryTotals
+    val evaluation = ui.evaluation
 
     // 部分文件管理器把 csv/xlsx 报成 text/plain 或 application/octet-stream，
     // 所以 mime 放宽到这几类；选中后再按文件头校验，比"选不中文件"体验好。
@@ -293,247 +271,325 @@ fun LiuShuiScreen(
         },
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
-        Column(
+        val emptyListText = when {
+            txns.isEmpty() ->
+                "还没有流水。用页面底部的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。"
+            filtersActive ->
+                "当前筛选条件下没有流水。可以把时间、分类、收支或来源放宽一档再试。"
+            sourceFilter == SourceFilter.CARD ->
+                "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
+            else ->
+                "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
+        }
+        // 列表切换时仍保留 150ms 淡入，但改为在绘制阶段读取动画值，
+        // 不再通过 key(fadeState) 重建整棵列表，也避免新旧列表同时组合。
+        var firstListFade by remember { mutableStateOf(true) }
+        val listAlpha = remember { Animatable(1f) }
+        LaunchedEffect(ui.rows) {
+            if (firstListFade) {
+                firstListFade = false
+            } else {
+                listAlpha.snapTo(0f)
+                listAlpha.animateTo(1f, motionTween(150, motionScale))
+            }
+        }
+        val lampTheme = LocalLampTheme.current
+        val overspentReviews = if (timeScope == TimeScope.ALL) {
+            reviews.filter { it.verdict == BudgetVerdict.OVERSPENT }
+        } else {
+            emptyList()
+        }
+        val normalReviews = if (timeScope == TimeScope.ALL) {
+            reviews.filter { it.verdict != BudgetVerdict.OVERSPENT }
+        } else {
+            emptyList()
+        }
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
-            Spacer(Modifier.height(8.dp))
+            item(key = "liushui_top_spacer") {
+                Spacer(Modifier.height(8.dp))
+            }
 
             // 筛选汇总卡（m04647 起）挪到「校园卡消费」下方，页面顶部只保留常态汇总。
             if (!summaryFiltersActive) {
-                SummaryCard(summary)
+                item(key = "liushui_summary") {
+                    SummaryCard(summary)
+                }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            BudgetLimitsCard(limits = limits, statuses = statuses, onEdit = { showLimitDialog = true })
+            item(key = "liushui_limits") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(12.dp))
+                    BudgetLimitsCard(limits = limits, statuses = statuses, onEdit = { showLimitDialog = true })
+                }
+            }
 
             // 选了「当日/上周/上月」时，评估已经并进上面的筛选汇总卡，
             // 这里不再重复画上周/上月的回顾卡。
-            if (timeScope == TimeScope.ALL) {
-                // 超支的单独归到「超支提醒」分区里，可以整块收起（默认展开）；
-                // 节俭/正常的仍按单卡平铺，数量少、也不该被藏起来。
-                val overspent = reviews.filter { it.verdict == BudgetVerdict.OVERSPENT }
-                val normal = reviews.filter { it.verdict != BudgetVerdict.OVERSPENT }
-                if (overspent.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    OverspendSection(
-                        reviews = overspent,
-                        collapsed = overspendCollapsed,
-                        onToggle = { overspendCollapsed = !overspendCollapsed },
-                    )
+            // 顶部各卡片拆成独立 Lazy 项：首屏只组合真正可见的卡片，其余滚到附近再组合。
+            if (overspentReviews.isNotEmpty()) {
+                item(key = "liushui_overspend") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(12.dp))
+                        OverspendSection(
+                            reviews = overspentReviews,
+                            collapsed = overspendCollapsed,
+                            onToggle = { overspendCollapsed = !overspendCollapsed },
+                        )
+                    }
                 }
-                normal.forEach { review ->
-                    Spacer(Modifier.height(12.dp))
-                    PeriodReviewCard(review)
+            }
+            normalReviews.forEachIndexed { index, review ->
+                item(key = "liushui_review_$index") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(12.dp))
+                        PeriodReviewCard(review)
+                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-
-            LiuShuiEntryCard(
-                title = "校园卡消费",
-                subtitle = "余额、今日消费与明细 · 原「首页 → 校园卡」",
-                onOpen = onOpenCard,
-            )
+            item(key = "liushui_entry") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(12.dp))
+                    LiuShuiEntryCard(
+                        title = "校园卡消费",
+                        subtitle = "余额、今日消费与明细 · 原「首页 → 校园卡」",
+                        onOpen = onOpenCard,
+                    )
+                }
+            }
 
             if (summaryFiltersActive) {
-                Spacer(Modifier.height(16.dp))
-                FilterSummaryCard(
-                    // 来源筛选只作用于明细，不参与汇总，所以标题里也不带它。
-                    title = filterTitle(timeScope, categoryFilter, flowFilter, SourceFilter.ALL),
-                    expenseCents = filteredExpenseCents,
-                    incomeCents = filteredIncomeCents,
-                    count = filteredCount,
-                    evaluation = evaluation,
-                )
+                item(key = "liushui_filter_summary") {
+                    Column(Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(16.dp))
+                        FilterSummaryCard(
+                            // 来源筛选只作用于明细，不参与汇总，所以标题里也不带它。
+                            title = filterTitle(timeScope, categoryFilter, flowFilter, SourceFilter.ALL),
+                            expenseCents = filteredExpenseCents,
+                            incomeCents = filteredIncomeCents,
+                            count = filteredCount,
+                            evaluation = evaluation,
+                        )
+                    }
+                }
 
                 // 「按时间段查看各分类」：选了当日/上周/上月、又没锁定单个分类时，
                 // 紧跟汇总卡给一张分类合计表（支出、收入分开）。
                 if (timeScope != TimeScope.ALL && categoryFilter == null) {
-                    Spacer(Modifier.height(12.dp))
-                    CategoryTotalsCard(
-                        title = timeScope.label,
-                        totals = categoryTotals,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            AuiGlassPanel(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = 14.dp,
-                container = MaterialTheme.colorScheme.surfaceContainerLow,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterDropdown(
-                        label = "时间",
-                        options = TimeScope.entries.map { it.label },
-                        selectedIndex = timeScope.ordinal,
-                        onSelect = { timeScope = TimeScope.entries[it] },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterDropdown(
-                        label = "分类",
-                        options = listOf("全部") + SpendingCategory.entries.map { it.label },
-                        selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
-                        onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterDropdown(
-                        label = "收支",
-                        options = FlowFilter.entries.map { it.label },
-                        selectedIndex = flowFilter.ordinal,
-                        onSelect = { flowFilter = FlowFilter.entries[it] },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterDropdown(
-                        label = "来源",
-                        options = SourceFilter.entries.map { it.label },
-                        selectedIndex = sourceFilter.ordinal,
-                        onSelect = { sourceFilter = SourceFilter.entries[it] },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "明细",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Box {
-                    IconButton(onClick = { showSortMenu = true }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Sort,
-                            contentDescription = "排序方式",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showSortMenu,
-                        onDismissRequest = { showSortMenu = false },
-                    ) {
-                        DetailSort.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                text = { Text(mode.label) },
-                                leadingIcon = {
-                                    if (sortMode == mode) {
-                                        Icon(Icons.Filled.Check, contentDescription = null)
-                                    }
-                                },
-                                onClick = {
-                                    sortMode = mode
-                                    showSortMenu = false
-                                },
+                    item(key = "liushui_category_totals") {
+                        Column(Modifier.fillMaxWidth()) {
+                            Spacer(Modifier.height(12.dp))
+                            CategoryTotalsCard(
+                                title = timeScope.label,
+                                totals = categoryTotals,
                             )
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
 
-            val emptyListText = when {
-                txns.isEmpty() ->
-                    "还没有流水。用页面底部的「支付宝（CSV）」或「微信（XLSX）」导入一份账单，或点右下角「记一笔」手动记录。"
-                filtersActive ->
-                    "当前筛选条件下没有流水。可以把时间、分类、收支或来源放宽一档再试。"
-                sourceFilter == SourceFilter.CARD ->
-                    "「仅校园卡」还没有流水。校园卡流水要等校园卡账单接入后才会出现在这里。"
-                else ->
-                    "「${sourceFilter.label}」还没有流水。可能这份账单还没导入，或者导出时选的不是这个渠道。"
-            }
-            val fadeState = TxnListFadeState(
-                timeScope = timeScope,
-                category = categoryFilter,
-                flow = flowFilter,
-                source = sourceFilter,
-                sort = sortMode,
-                txns = sortedTxns,
-                emptyText = emptyListText,
-            )
-            // 单列表淡入（150ms）：过渡期只组合一份最多 300 行的列表，
-            // 不再像 Crossfade 那样新旧两棵同时存在（最多 600 行）。
-            var firstListFade by remember { mutableStateOf(true) }
-            key(fadeState) {
-                val listAlpha = remember { Animatable(if (firstListFade) 1f else 0f) }
-                LaunchedEffect(Unit) {
-                    if (firstListFade) {
-                        firstListFade = false
-                    } else {
-                        listAlpha.animateTo(1f, motionTween(150, motionScale))
+            item(key = "liushui_filter_panel") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(12.dp))
+                    AuiGlassPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = 14.dp,
+                        container = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterDropdown(
+                                label = "时间",
+                                options = TimeScope.entries.map { it.label },
+                                selectedIndex = timeScope.ordinal,
+                                onSelect = { timeScope = TimeScope.entries[it] },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterDropdown(
+                                label = "分类",
+                                options = listOf("全部") + SpendingCategory.entries.map { it.label },
+                                selectedIndex = categoryFilter?.let { SpendingCategory.entries.indexOf(it) + 1 } ?: 0,
+                                onSelect = { categoryFilter = if (it == 0) null else SpendingCategory.entries[it - 1] },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterDropdown(
+                                label = "收支",
+                                options = FlowFilter.entries.map { it.label },
+                                selectedIndex = flowFilter.ordinal,
+                                onSelect = { flowFilter = FlowFilter.entries[it] },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterDropdown(
+                                label = "来源",
+                                options = SourceFilter.entries.map { it.label },
+                                selectedIndex = sourceFilter.ordinal,
+                                onSelect = { sourceFilter = SourceFilter.entries[it] },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
-                Box(Modifier.fillMaxWidth().graphicsLayer { alpha = listAlpha.value }) {
-                    if (fadeState.txns.isEmpty()) {
+            }
+
+            item(key = "liushui_detail_header") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            fadeState.emptyText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "明细",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
                         )
-                    } else {
-                        TransactionList(
-                            txns = fadeState.txns,
-                            limit = 300,
+                        Box {
+                            IconButton(onClick = { showSortMenu = true }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Sort,
+                                    contentDescription = "排序方式",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showSortMenu,
+                                onDismissRequest = { showSortMenu = false },
+                            ) {
+                                DetailSort.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(mode.label) },
+                                        leadingIcon = {
+                                            if (sortMode == mode) {
+                                                Icon(Icons.Filled.Check, contentDescription = null)
+                                            }
+                                        },
+                                        onClick = {
+                                            sortMode = mode
+                                            showSortMenu = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+
+            if (ui.rows.isEmpty()) {
+                item(key = "liushui_empty") {
+                    Text(
+                        emptyListText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = listAlpha.value },
+                    )
+                }
+            } else if (lampTheme) {
+                item(key = "liushui_lamp_list") {
+                    LampTransactionList(
+                        rows = ui.rows,
+                        hasMore = ui.hasMore,
+                        selecting = selectionMode,
+                        selectedIds = selectedIds,
+                        onToggle = { txn ->
+                            selectedIds = if (txn.id in selectedIds) selectedIds - txn.id else selectedIds + txn.id
+                        },
+                        onEdit = { if (!selectionMode) editing = it },
+                        modifier = Modifier.graphicsLayer { alpha = listAlpha.value },
+                    )
+                }
+            } else {
+                items(
+                    items = ui.rows,
+                    key = { it.txn.id },
+                ) { row ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = listAlpha.value },
+                    ) {
+                        row.dayHeader?.let { header ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                header,
+                                style = AuiType.Meta,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        TransactionRow(
+                            row = row,
                             selecting = selectionMode,
-                            selectedIds = selectedIds,
-                            onToggle = { txn ->
-                                selectedIds = if (txn.id in selectedIds) selectedIds - txn.id else selectedIds + txn.id
+                            selected = row.txn.id in selectedIds,
+                            onToggle = {
+                                val id = row.txn.id
+                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
                             },
-                            onEdit = { if (!selectionMode) editing = it },
+                            onEdit = { if (!selectionMode) editing = row.txn },
+                        )
+                    }
+                }
+                if (ui.hasMore) {
+                    item(key = "liushui_limit_footer") {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "只显示最近 $LIUSHUI_DETAIL_LIMIT 笔，其余仍在库里。",
+                            style = AuiType.Meta,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer { alpha = listAlpha.value },
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            item(key = "liushui_footer") {
+                Column(Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(16.dp))
 
-            ImportCard(
-                importing = vm.importing,
-                outcome = vm.lastOutcome,
-                error = vm.error,
-                onShowHelp = { showHelp = true },
-                onPickAlipay = {
-                    alipayPicker.launch(
-                        arrayOf(
-                            "text/csv",
-                            "text/comma-separated-values",
-                            "application/csv",
-                            "text/plain",
-                            "application/octet-stream",
-                        ),
+                    ImportCard(
+                        importing = vm.importing,
+                        outcome = vm.lastOutcome,
+                        error = vm.error,
+                        onShowHelp = { showHelp = true },
+                        onPickAlipay = {
+                            alipayPicker.launch(
+                                arrayOf(
+                                    "text/csv",
+                                    "text/comma-separated-values",
+                                    "application/csv",
+                                    "text/plain",
+                                    "application/octet-stream",
+                                ),
+                            )
+                        },
+                        onPickWechat = {
+                            wechatPicker.launch(
+                                arrayOf(
+                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                    "application/vnd.ms-excel",
+                                    "application/octet-stream",
+                                    "text/plain",
+                                ),
+                            )
+                        },
                     )
-                },
-                onPickWechat = {
-                    wechatPicker.launch(
-                        arrayOf(
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "application/vnd.ms-excel",
-                            "application/octet-stream",
-                            "text/plain",
-                        ),
-                    )
-                },
-            )
 
-            Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
+                    Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
+                }
+            }
         }
 
         // 多选模式下固定一条操作栏，浮在底栏之上：显示已选笔数，删除 / 取消。
@@ -1073,99 +1129,39 @@ private fun SourceChip(
     }
 }
 
-private data class TxnListFadeState(
-    val timeScope: TimeScope,
-    val category: SpendingCategory?,
-    val flow: FlowFilter,
-    val source: SourceFilter,
-    val sort: DetailSort,
-    val txns: List<LiuShuiTxn>,
-    val emptyText: String,
-)
-
-@Composable
-private fun TransactionList(
-    txns: List<LiuShuiTxn>,
-    limit: Int,
-    selecting: Boolean,
-    selectedIds: Set<String>,
-    onToggle: (LiuShuiTxn) -> Unit,
-    onEdit: (LiuShuiTxn) -> Unit,
-) {
-    if (LocalLampTheme.current) {
-        LampTransactionList(txns, limit, selecting, selectedIds, onToggle, onEdit)
-        return
-    }
-    val zone = ZoneId.systemDefault()
-    val dayFormat = DateTimeFormatter.ofPattern("M月d日 EEEE")
-    var lastDay: LocalDate? = null
-    Column {
-        txns.take(limit).forEach { txn ->
-            val day = Instant.ofEpochMilli(txn.ts).atZone(zone).toLocalDate()
-            if (day != lastDay) {
-                lastDay = day
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    day.format(dayFormat),
-                    style = AuiType.Meta,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-            TransactionRow(
-                txn = txn,
-                zone = zone,
-                selecting = selecting,
-                selected = txn.id in selectedIds,
-                onToggle = { onToggle(txn) },
-                onEdit = onEdit,
-            )
-        }
-        if (txns.size > limit) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "只显示最近 $limit 笔，其余仍在库里。",
-                style = AuiType.Meta,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 @Composable
 private fun LampTransactionList(
-    txns: List<LiuShuiTxn>,
-    limit: Int,
+    rows: List<LiuShuiRow>,
+    hasMore: Boolean,
     selecting: Boolean,
     selectedIds: Set<String>,
     onToggle: (LiuShuiTxn) -> Unit,
     onEdit: (LiuShuiTxn) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val zone = ZoneId.systemDefault()
-    Column {
+    Column(modifier) {
         GlassCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                txns.take(limit).forEachIndexed { index, txn ->
+                rows.forEachIndexed { index, row ->
                     if (index > 0) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         )
                     }
                     LampTxnRow(
-                        txn = txn,
-                        zone = zone,
+                        row = row,
                         selecting = selecting,
-                        selected = txn.id in selectedIds,
-                        onToggle = { onToggle(txn) },
-                        onEdit = { onEdit(txn) },
+                        selected = row.txn.id in selectedIds,
+                        onToggle = { onToggle(row.txn) },
+                        onEdit = { onEdit(row.txn) },
                     )
                 }
             }
         }
-        if (txns.size > limit) {
+        if (hasMore) {
             Spacer(Modifier.height(8.dp))
             Text(
-                "只显示最近 $limit 笔，其余仍在库里。",
+                "只显示最近 $LIUSHUI_DETAIL_LIMIT 笔，其余仍在库里。",
                 style = AuiType.Meta,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1175,25 +1171,19 @@ private fun LampTransactionList(
 
 @Composable
 private fun LampTxnRow(
-    txn: LiuShuiTxn,
-    zone: ZoneId,
+    row: LiuShuiRow,
     selecting: Boolean,
     selected: Boolean,
     onToggle: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
-    val time = lampTimeLabel(txn.ts, zone)
-    val source = LiuShuiRules.sourceLabel(txn.source)
-    val subtitle = listOfNotNull(source.takeIf { it.isNotBlank() }, time).joinToString(" · ")
+    val txn = row.txn
     val amountColor = if (txn.direction > 0) {
         MaterialTheme.colorScheme.primary
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val sign = if (txn.direction < 0) "−" else if (txn.direction > 0) "+" else ""
-    val category = if (txn.counted && txn.direction < 0) LiuShuiRules.effectiveCategory(txn) else null
-    val icon = if (txn.direction > 0) Icons.Filled.AttachMoney else categoryIcon(category)
+    val icon = if (txn.direction > 0) Icons.Filled.AttachMoney else categoryIcon(row.category)
 
     Row(
         modifier = Modifier
@@ -1221,11 +1211,11 @@ private fun LampTxnRow(
             )
         }
         Column(Modifier.weight(1f)) {
-            Text(title, style = AuiType.RowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-            Text(subtitle, style = AuiType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            Text(row.title, style = AuiType.RowTitle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+            Text(row.lampSubtitle, style = AuiType.Meta, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
         Text(
-            sign + formatMoney(txn.amountCents),
+            row.amountText,
             style = numberStyle(AuiType.RowTitle),
             color = amountColor,
         )
@@ -1243,25 +1233,15 @@ private fun categoryIcon(category: SpendingCategory?): androidx.compose.ui.graph
         else -> Icons.Filled.Payments
     }
 
-private fun lampTimeLabel(ts: Long, zone: ZoneId): String {
-    val time = Instant.ofEpochMilli(ts).atZone(zone)
-    val today = LocalDate.now(zone)
-    return when (time.toLocalDate()) {
-        today -> time.format(DateTimeFormatter.ofPattern("HH:mm"))
-        today.minusDays(1) -> "昨天 " + time.format(DateTimeFormatter.ofPattern("HH:mm"))
-        else -> time.format(DateTimeFormatter.ofPattern("M月d日"))
-    }
-}
-
 @Composable
 private fun TransactionRow(
-    txn: LiuShuiTxn,
-    zone: ZoneId,
+    row: LiuShuiRow,
     selecting: Boolean,
     selected: Boolean,
     onToggle: () -> Unit,
-    onEdit: (LiuShuiTxn) -> Unit,
+    onEdit: () -> Unit,
 ) {
+    val txn = row.txn
     // 明细行字号/字色：外观设置里可调，改善加背景后看不清的问题
     val detail = LocalLiuShuiDetail.current
     val scale = detail.fontScale.coerceIn(0.85f, 1.35f)
@@ -1282,25 +1262,15 @@ private fun TransactionRow(
         lineHeight = style.lineHeight * scale,
     )
 
-    val title = txn.counterpart.ifBlank { txn.type.ifBlank { "未知交易" } }
-    val time = Instant.ofEpochMilli(txn.ts).atZone(zone)
-        .format(DateTimeFormatter.ofPattern("HH:mm"))
     val amountColor = when {
         !txn.counted -> MaterialTheme.colorScheme.onSurfaceVariant
         txn.direction < 0 -> MaterialTheme.colorScheme.onSurface
         else -> MaterialTheme.colorScheme.primary
     }
-    val sign = when {
-        txn.direction < 0 -> "−"
-        txn.direction > 0 -> "+"
-        else -> ""
-    }
-    val category = if (txn.counted && txn.direction < 0) LiuShuiRules.effectiveCategory(txn) else null
-    val noteText = txn.note.ifBlank { txn.userSource }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { if (selecting) onToggle() else onEdit(txn) }
+            .clickable { if (selecting) onToggle() else onEdit() }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1314,14 +1284,14 @@ private fun TransactionRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    title,
+                    row.title,
                     style = scaled(AuiType.RowTitle),
                     color = bodyColor,
                     maxLines = 1,
                     // 标签先量、标题后分剩余宽度：名字再长也不会把来源标识挤掉
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                LiuShuiRules.sourceLabel(txn.source).takeIf { it.isNotBlank() }?.let { label ->
+                row.sourceLabel.takeIf { it.isNotBlank() }?.let { label ->
                     Spacer(Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -1337,16 +1307,14 @@ private fun TransactionRow(
                 }
             }
             Text(
-                listOfNotNull(time, txn.status.ifBlank { txn.type }, category?.label)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · "),
+                row.subtitle,
                 style = scaled(AuiType.Meta),
                 color = subColor,
                 maxLines = 1,
             )
-            if (noteText.isNotBlank()) {
+            if (row.noteText.isNotBlank()) {
                 Text(
-                    noteText,
+                    row.noteText,
                     style = scaled(AuiType.Meta),
                     color = subColor.copy(alpha = 0.75f),
                     maxLines = 1,
@@ -1354,7 +1322,7 @@ private fun TransactionRow(
             }
         }
         Text(
-            sign + formatMoney(txn.amountCents),
+            row.amountText,
             style = numberStyle(scaled(AuiType.RowTitle)),
             color = amountColor,
         )
@@ -1620,7 +1588,7 @@ private fun filterTitle(
 }
 
 /** 明细的来源筛选。source = null 表示全部；取值与实体 `source` 字段一致。 */
-private enum class SourceFilter(val label: String, val source: String?) {
+internal enum class SourceFilter(val label: String, val source: String?) {
     ALL("全部显示", null),
     WECHAT("仅微信", "wechat"),
     ALIPAY("仅支付宝", "alipay"),
@@ -1628,7 +1596,7 @@ private enum class SourceFilter(val label: String, val source: String?) {
 }
 
 /** 明细排序方式 */
-private enum class DetailSort(val label: String) {
+internal enum class DetailSort(val label: String) {
     TIME("按时间（最新在上）"),
     AMOUNT("按金额（金额最大在上）"),
 }

@@ -8,14 +8,22 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="secure_prefs.xml" />
         <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+        <!-- 快递取件：平台会话令牌与本地包裹/地址本只在本机，不进云备份 -->
+        <exclude domain="sharedpref" path="pickup_secure_prefs.xml" />
         <exclude domain="database" path="palmzzu.db" />
         <exclude domain="database" path="palmzzu.db-wal" />
         <exclude domain="database" path="palmzzu.db-shm" />
         <!-- 作业照片属学业内容，只在本机、不进云备份（「作业上传」页会写清这一点） -->
         <exclude domain="file" path="homework/" />
+        <!-- DataStore 偏好（学习计时快照、赞助状态、卡余额、资讯缓存、界面偏好、快递取件等）同样只在本机 -->
+        <exclude domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_prefs.xml" />
         <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+        <!-- 快递取件：平台会话令牌、本地包裹与地址本不随换机直传（新机重新提取 / 登录） -->
+        <exclude domain="sharedpref" path="pickup_secure_prefs.xml" />
+        <exclude domain="file" path="datastore/pickup_local.preferences_pb" />
+        <exclude domain="file" path="datastore/pickup_addresses.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

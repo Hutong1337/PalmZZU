@@ -48,6 +48,36 @@ object AppRoutes {
     const val ELECTRICITY = "electricity"
     const val CARD = "campus_card"
 
+    /** 学习通通知页（非 tab 子页；更多 → 校园服务入口 / 新通知通知深链都落这里） */
+    const val XUEXITONG = "xuexitong_notices"
+
+    /**
+     * 从通知条目打开学习通任务页：复用作业系统 WebView（`HomeworkScreen(startUrl = …)`），
+     * 不新增 Activity。`url` 是 URL 编码后的目标地址。
+     */
+    const val XUEXITONG_TASK = "xuexitong_task/{url}"
+
+    /**
+     * 调试页（测试数据种子 / 快照还原 / 状态看板）。
+     * 入口在「登录状态」页；debug 包默认可见，release 包默认隐藏（该页标题连点 7 次解锁）。
+     */
+    const val DEBUG = "debug"
+
+    /** 快递取件（非 tab 子页；首页组件卡片与「更多 → 校园服务」入口，通知深链也落这里） */
+    const val PICKUP = "pickup"
+
+    /** 快递取件 → 地址本 */
+    const val PICKUP_ADDRESSES = "pickup_addresses"
+
+    /** 快递取件 → 平台账号 / 本地提取权限 */
+    const val PICKUP_ACCOUNTS = "pickup_accounts"
+
+    /** 快递取件 → 单号查询 */
+    const val PICKUP_SEARCH = "pickup_search"
+
+    /** 新到包裹通知点击后要定位并高亮的包裹 id（读完即删） */
+    const val EXTRA_PICKUP_HIGHLIGHT = "com.palmzzu.app.extra.PICKUP_HIGHLIGHT"
+
     /**
      * 小组件带过来的路由 extra。
      *

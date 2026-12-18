@@ -2,7 +2,9 @@ package com.palmzzu.app
 
 import android.app.Application
 import com.palmzzu.app.data.work.EnergySamplingWorker
+import com.palmzzu.app.data.work.PickupSyncWorker
 import com.palmzzu.app.data.work.ScheduleSyncWorker
+import com.palmzzu.app.data.work.XuexitongNoticeWorker
 import com.palmzzu.app.reminder.ClassReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +20,13 @@ class PalmZZUApp : Application() {
         AppGraph.init(this)
         AppGraph.pomodoroNotifications.ensureChannels()
         AppGraph.classReminderNotifications.ensureChannel()
+        // 学习通通知：独立渠道 + 6 小时周期同步（无会话时不发请求）
+        AppGraph.xuexitongNotifications.ensureChannel()
+        XuexitongNoticeWorker.schedule(this)
+
+        // 快递平台同步：新到包裹渠道 + 2 小时周期同步（无平台凭证时不发请求）
+        AppGraph.pickupArrivalNotifier.ensureChannel()
+        PickupSyncWorker.schedule(this)
 
         // 课表：每天早 7 点自动同步一次，防止教务临时调课后 App 还显示旧课表。
         ScheduleSyncWorker.scheduleOnStart(this)

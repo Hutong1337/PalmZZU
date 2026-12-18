@@ -83,6 +83,21 @@ class VerdictGuardTest {
     }
 
     @Test
+    fun `数字之间的乘号不能被删掉`() {
+        assertFalse(VerdictGuard.equivalent("2×3", "23"))
+        assertFalse(VerdictGuard.equivalent("1*2", "12"))
+        assertTrue(VerdictGuard.equivalent("2×3", "2*3"))
+        val wrong = verdict(
+            v = Verdict.WRONG,
+            studentFinal = "2×3",
+            myFinal = "23",
+            errorLocation = "漏了乘号",
+            corrected = "23",
+        )
+        assertEquals(Verdict.WRONG, VerdictGuard.reconcile(wrong).verdict)
+    }
+
+    @Test
     fun `不同答案不会被误判成等价`() {
         assertFalse(VerdictGuard.equivalent("x+1", "x-1"))
         assertFalse(VerdictGuard.equivalent("", "x"))

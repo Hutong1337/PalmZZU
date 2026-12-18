@@ -33,6 +33,7 @@ import com.palmzzu.app.reminder.ClassReminderNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 
 /**
@@ -344,5 +345,121 @@ object AppGraph {
     /** AI 摘要配置：独立加密存储，不随校园账号登出清除。 */
     val aiProviderStore: com.palmzzu.app.data.ai.AiProviderStore by lazy {
         com.palmzzu.app.data.ai.AiProviderStore(appContext)
+    }
+
+    /**
+     * 学习通会话（通知同步用）。
+     *
+     * 登录只发生在现有「作业系统」WebView 里：这里只保存 WebView 捕获的 Cookie 头
+     * （落在 `secure_prefs`，随退出登录清空），不存账号密码、不另做登录表单。
+     */
+    val xuexitongSession: com.palmzzu.app.data.xuexitong.XuexitongSessionStore by lazy {
+        com.palmzzu.app.data.xuexitong.XuexitongSessionStore(tokenStore)
+    }
+
+    /** 学习通新通知提醒（独立渠道 `xuexitong_notice`、通知 id 3101、深链落学习通通知页） */
+    val xuexitongNotifications: com.palmzzu.app.data.xuexitong.XuexitongNotifications by lazy {
+        com.palmzzu.app.data.xuexitong.XuexitongNotifications(appContext)
+    }
+
+    /** 学习通本地存储（Repository 与调试快照共用同一实例，DataStore 亦为进程内单例） */
+    private val xuexitongLocalStore: com.palmzzu.app.data.xuexitong.XuexitongLocalStore by lazy {
+        com.palmzzu.app.data.xuexitong.XuexitongLocalStore(appContext, json)
+    }
+
+    /** 学习通通知只读同步仓库（通知页与后台周期任务共用） */
+    val xuexitongRepository: com.palmzzu.app.data.repo.XuexitongRepository by lazy {
+        com.palmzzu.app.data.repo.XuexitongRepository(
+            local = xuexitongLocalStore,
+            client = com.palmzzu.app.data.xuexitong.XuexitongClient(HttpClients.xuexitong),
+            session = xuexitongSession,
+            notifier = xuexitongNotifications,
+            notifyEnabled = { uiPrefsStore.flow.first().xuexitongNotifyEnabled },
+            clock = System::currentTimeMillis,
+            scope = applicationScope,
+        )
+    }
+
+    /**
+     * 学习通通知接口自检（诊断页用，开发期工具）。
+     * 输出脱敏后的响应结构，不打印 Cookie 与通知正文；只在 debug/诊断入口触发。
+     */
+    val xuexitongProbe: com.palmzzu.app.data.xuexitong.XuexitongProbe
+        get() = com.palmzzu.app.data.xuexitong.XuexitongProbe(xuexitongSession, HttpClients.xuexitong)
+
+    /** 快递取件：本地包裹与通知去重存储（DataStore `pickup_local`，只在本机） */
+    val pickupPrefsStore: com.palmzzu.app.data.pickup.PickupPrefsStore by lazy {
+        com.palmzzu.app.data.pickup.PickupPrefsStore(appContext, json)
+    }
+
+    /** 快递取件：手动地址本（DataStore `pickup_addresses`，纯本地、只用于复制/填写） */
+    val pickupAddressStore: com.palmzzu.app.data.pickup.PickupAddressStore by lazy {
+        com.palmzzu.app.data.pickup.PickupAddressStore(appContext, json)
+    }
+
+    /** 快递取件：平台会话凭据（加密存储 `pickup_secure_prefs`，只存令牌，不进备份） */
+    val pickupCredentialStore: com.palmzzu.app.data.pickup.PickupCredentialDataSource by lazy {
+        com.palmzzu.app.data.pickup.PickupCredentialStore(appContext)
+    }
+
+    /** 快递取件：新到包裹通知（独立渠道 pickup_arrival） */
+    val pickupArrivalNotifier: com.palmzzu.app.data.pickup.notify.PickupArrivalNotifier by lazy {
+        com.palmzzu.app.data.pickup.notify.PickupArrivalNotifier(appContext)
+    }
+
+    /**
+     * 快递取件平台适配器（拼多多 / 淘宝·菜鸟 / 顺丰）。
+     * 适配器实现完成后在此装配；未装配的平台在账号页不提供登录入口，不影响本地提取。
+     */
+    val pickupAdapters: Map<com.palmzzu.app.domain.pickup.PickupSource, com.palmzzu.app.data.pickup.platform.PlatformAdapter> by lazy {
+        linkedMapOf(
+            com.palmzzu.app.domain.pickup.PickupSource.PDD to
+                com.palmzzu.app.data.pickup.platform.pdd.PddAdapter(
+                    com.palmzzu.app.data.pickup.platform.pdd.PddAntiContent(appContext),
+                ),
+            com.palmzzu.app.domain.pickup.PickupSource.TAOBAO to
+                com.palmzzu.app.data.pickup.platform.taobao.TaobaoAdapter(),
+            com.palmzzu.app.domain.pickup.PickupSource.SF to
+                com.palmzzu.app.data.pickup.platform.sf.SfAdapter(),
+        )
+    }
+
+    /**
+     * 快递取件仓库：本地提取（通知监听 / 短信扫描）+ 平台账号同步 + 包裹与地址本状态。
+     * 本地提取永远是主路径；平台失败只记录错误，不影响本地件。
+     */
+    val pickupRepository: com.palmzzu.app.data.pickup.PickupRepository by lazy {
+        com.palmzzu.app.data.pickup.PickupRepository(
+            prefs = pickupPrefsStore,
+            addressStore = pickupAddressStore,
+            smsScanner = com.palmzzu.app.data.pickup.sms.AndroidPickupSmsScanner(appContext),
+            credentialStore = pickupCredentialStore,
+            adapters = pickupAdapters,
+            arrivalNotifier = pickupArrivalNotifier,
+            clock = System::currentTimeMillis,
+            scope = applicationScope,
+        )
+    }
+
+    /**
+     * 调试功能（调试页唯一入口）：测试数据种子 / 模块快照与还原 / 状态看板 / 解锁开关 / 重启。
+     * 解锁位存在独立 DataStore `debug_prefs`，默认 debug 包可见、release 包隐藏（连点解锁）。
+     */
+    val debugRepository: com.palmzzu.app.data.repo.DebugRepository by lazy {
+        com.palmzzu.app.data.repo.DebugRepository(
+            context = appContext,
+            json = json,
+            db = db,
+            uiPrefsStore = uiPrefsStore,
+            pickupPrefsStore = pickupPrefsStore,
+            pickupRepository = pickupRepository,
+            xuexitongRepository = xuexitongRepository,
+            xuexitongLocal = xuexitongLocalStore,
+            scheduleRepository = scheduleRepository,
+            focusRepository = focusRepository,
+            tokenStatus = { authRepository.status(null) },
+            gmsHasSession = { gmsScheduleSource.hasSession() },
+            libCapturedAt = { libSessionSource.capturedAt() },
+        )
     }
 }

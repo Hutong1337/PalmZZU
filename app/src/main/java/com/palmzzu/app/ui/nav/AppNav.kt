@@ -93,6 +93,7 @@ import com.palmzzu.app.ui.news.NewsViewModel
 import com.palmzzu.app.ui.news.canOpenAiDetail
 import com.palmzzu.app.ui.about.AboutScreen
 import com.palmzzu.app.ui.liushui.LiuShuiScreen
+import com.palmzzu.app.ui.liushui.LiuShuiViewModel
 import com.palmzzu.app.ui.settings.AiProviderScreen
 import com.palmzzu.app.ui.settings.ClassReminderSettingsScreen
 import com.palmzzu.app.ui.settings.WidgetSettingsScreen
@@ -119,11 +120,14 @@ import com.palmzzu.app.ui.campus.RoomScreen
 import com.palmzzu.app.ui.homework.HomeworkCheckScreen
 import com.palmzzu.app.ui.homework.HomeworkScreen
 import com.palmzzu.app.ui.pickup.PickupAddressesScreen
+import com.palmzzu.app.ui.pickup.PickupAccountsScreen
 import com.palmzzu.app.ui.pickup.PickupScreen
+import com.palmzzu.app.ui.pickup.PickupSearchScreen
 import com.palmzzu.app.ui.xuexitong.XuexitongScreen
 import com.palmzzu.app.ui.library.LibRecordsScreen
 import com.palmzzu.app.ui.library.LibraryScreen
 import com.palmzzu.app.ui.diag.DiagnosticsScreen
+import com.palmzzu.app.ui.debug.DebugScreen
 import com.palmzzu.app.ui.focus.FocusScreen
 import com.palmzzu.app.ui.focus.FocusStatsScreen
 import com.palmzzu.app.ui.login.LoginScreen
@@ -182,6 +186,7 @@ enum class Destination(
 /** 非 tab 的全屏页面：这些路由下不显示底部导航栏 */
 private const val ROUTE_LOGIN = "login"
 private const val ROUTE_DIAGNOSTICS = "diagnostics"
+private const val ROUTE_DEBUG = AppRoutes.DEBUG
 private const val ROUTE_OVERVIEW = "course_overview"
 private const val ROUTE_DISPLAY = "display_settings"
 private const val ROUTE_FOCUS_STATS = "focus_stats"
@@ -210,9 +215,11 @@ private const val ROUTE_CLASS_REMINDER = "class_reminder"
 private const val ROUTE_XUEXITONG = AppRoutes.XUEXITONG
 private const val ROUTE_XUEXITONG_TASK = AppRoutes.XUEXITONG_TASK
 
-// 快递取件（非 tab 子页）与地址本
+// 快递取件（非 tab 子页）与地址本、账号页、单号查询
 private const val ROUTE_PICKUP = AppRoutes.PICKUP
 private const val ROUTE_PICKUP_ADDRESSES = AppRoutes.PICKUP_ADDRESSES
+private const val ROUTE_PICKUP_ACCOUNTS = AppRoutes.PICKUP_ACCOUNTS
+private const val ROUTE_PICKUP_SEARCH = AppRoutes.PICKUP_SEARCH
 
 /** "重新裁剪"时用这个占位值代替相册 URI */
 private const val CROP_SOURCE_SAVED = "saved"
@@ -229,11 +236,18 @@ private val DETAIL_EXIT_RADIUS = 26.dp
 private val DETAIL_EXIT_SHADOW = 24.dp
 
 @Composable
-fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
+fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId: String? = null) {
     val motionScale = LocalMotionScale.current
     val navController = rememberNavController()
+    // 流水分区在 AppNav 级共享同一个 ViewModel：应用启动即后台预加载数据与默认派生结果，
+    // 切 tab / 连续快速切换时不会重复创建实例或重新订阅 Room。
+    val liuShuiViewModel: LiuShuiViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    var pickupHighlight by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pickupHighlightId, routeToken) {
+        if (pickupHighlightId != null) pickupHighlight = pickupHighlightId
+    }
 
     // 「进入作业系统」只在**点底栏那一格**时计数。
     //
@@ -468,6 +482,8 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                         onOpenRooms = { navController.navigate(ROUTE_ROOMS) },
                         onOpenFocus = { navController.navigate(AppRoutes.FOCUS_FROM_MORE) },
                         onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
+                        // 首页顶栏「学习通通知」图标：与「更多 → 学习通通知」同一路由
+                        onOpenXuexitong = { navController.navigate(AppRoutes.XUEXITONG) },
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -477,13 +493,19 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                             navController.navigate("$ROUTE_OVERVIEW/$semesterId")
                         },
                         onOpenDisplaySettings = { navController.navigate(ROUTE_DISPLAY) },
+                        // 显示偏好复用外壳已收集的那份：课表页自己再订阅一次 DataStore 时，
+                        // 首帧只能拿到默认值，真值到达后再整页重组（进场白算一遍网格）。
+                        prefs = prefs,
                     )
                 }
                 composable(Destination.LIUSHUI.route) {
                     // 流水分区：本轮落「图标 + 底栏入口 + 路由骨架 + 校园卡消费入口迁移」，
                     // 收支读取 / 汇总 / 明细等主功能待方案确认后再开发。
                     // 路由排在这里（课表之后）只是源码顺序，底栏位置由 dockDestinations 决定。
-                    LiuShuiScreen(onOpenCard = { navController.navigate(ROUTE_CARD) })
+                    LiuShuiScreen(
+                        onOpenCard = { navController.navigate(ROUTE_CARD) },
+                        vm = liuShuiViewModel,
+                    )
                 }
                 composable(AppRoutes.FOCUS) {
                     // 底栏 tab（第三格选「记录」时）与「更多 → 学习记录」共用同一页。
@@ -663,6 +685,18 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     PickupScreen(
                         onBack = { navController.popBackStack() },
                         onOpenAddresses = { navController.navigate(ROUTE_PICKUP_ADDRESSES) },
+                        onOpenAccounts = { navController.navigate(ROUTE_PICKUP_ACCOUNTS) },
+                        onOpenSearch = { navController.navigate(ROUTE_PICKUP_SEARCH) },
+                        highlightId = pickupHighlight,
+                    )
+                }
+                composable(ROUTE_PICKUP_ACCOUNTS) {
+                    PickupAccountsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_PICKUP_SEARCH) {
+                    PickupSearchScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAccounts = { navController.navigate(ROUTE_PICKUP_ACCOUNTS) },
                     )
                 }
                 composable(ROUTE_PICKUP_ADDRESSES) {
@@ -702,7 +736,11 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0) {
                     DiagnosticsScreen(
                         onBack = { navController.popBackStack() },
                         onLoggedOut = { navController.popBackStack() },
+                        onOpenDebug = { navController.navigate(ROUTE_DEBUG) },
                     )
+                }
+                composable(ROUTE_DEBUG) {
+                    DebugScreen(onBack = { navController.popBackStack() })
                 }
                 }
 

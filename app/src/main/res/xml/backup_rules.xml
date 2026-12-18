@@ -4,8 +4,11 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="secure_prefs.xml" />
     <exclude domain="sharedpref" path="ai_provider_prefs.xml" />
+    <!-- 快递取件：平台会话令牌（EncryptedSharedPreferences）不进备份；包裹/地址本在 datastore/ 下，已随目录排除 -->
+    <exclude domain="sharedpref" path="pickup_secure_prefs.xml" />
     <exclude domain="database" path="palmzzu.db" />
     <exclude domain="database" path="palmzzu.db-wal" />
     <exclude domain="database" path="palmzzu.db-shm" />
     <exclude domain="file" path="homework/" />
+    <exclude domain="file" path="datastore/" />
 </full-backup-content>

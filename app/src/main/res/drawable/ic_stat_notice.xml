@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知栏小图标：纯白单色（系统自行着色）。学习通通知用「铃铛」符号，与课程提醒（书本）和番茄钟区分。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2.5c-0.8,0 -1.5,0.7 -1.5,1.5v0.6C7.9,5.3 6,7.7 6,10.5v4.2l-1.6,2.2c-0.3,0.4 0,1.1 0.6,1.1h14c0.6,0 0.9,-0.7 0.6,-1.1L18,14.7v-4.2c0,-2.8 -1.9,-5.2 -4.5,-5.9V4c0,-0.8 -0.7,-1.5 -1.5,-1.5zM12,22c1.2,0 2.2,-0.9 2.4,-2h-4.8c0.2,1.1 1.2,2 2.4,2z" />
+</vector>

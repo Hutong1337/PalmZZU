@@ -108,6 +108,21 @@ class TokenStore(context: Context) {
         get() = prefs.getLong(KEY_NOX_AUTH_AT, 0L)
         set(value) = prefs.edit().putLong(KEY_NOX_AUTH_AT, value).apply()
 
+    /**
+     * 学习通（超星）会话 Cookie 头（`k=v; k2=v2`）。
+     *
+     * 会话**只**来自现有作业系统 WebView 的学习通登录（`HomeworkWebView` 在页面加载完成后
+     * 采集并写入），不另做登录表单、不保存学习通密码；登出随 [clearAll] 一并清除。
+     */
+    var xuexitongCookie: String?
+        get() = prefs.getString(KEY_XUEXITONG_COOKIE, null)
+        set(value) = prefs.edit().putString(KEY_XUEXITONG_COOKIE, value).apply()
+
+    /** [xuexitongCookie] 最近一次捕获时间（毫秒；0 = 从未捕获）。通知页据此判断"会话有没有更新过" */
+    var xuexitongCookieAt: Long
+        get() = prefs.getLong(KEY_XUEXITONG_COOKIE_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_XUEXITONG_COOKIE_AT, value).apply()
+
     fun clearAll() {
         prefs.edit().clear().apply()
     }
@@ -128,5 +143,7 @@ class TokenStore(context: Context) {
         private const val KEY_NOX_ACCOUNT = "nox_account"
         private const val KEY_NOX_PASSWORD = "nox_password"
         private const val KEY_NOX_AUTH_AT = "nox_auth_at"
+        private const val KEY_XUEXITONG_COOKIE = "xuexitong_cookie"
+        private const val KEY_XUEXITONG_COOKIE_AT = "xuexitong_cookie_at"
     }
 }

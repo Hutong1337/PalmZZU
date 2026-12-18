@@ -29,10 +29,10 @@ import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.EnergyStats
+import com.palmzzu.app.domain.xuexitong.XuexitongRules
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,6 +114,8 @@ fun TodayScreen(
     onOpenFocus: () -> Unit = {},
     /** 快递取件（首页组件卡片主入口） */
     onOpenPickup: () -> Unit = {},
+    /** 学习通通知（首页顶栏常驻入口；「更多 → 学习通通知」保留不变） */
+    onOpenXuexitong: () -> Unit = {},
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
 ) {
@@ -120,12 +123,20 @@ fun TodayScreen(
     val timeline by timelineVm.state.collectAsStateWithLifecycle()
 
     // 首页模块自定义（issue #19）：顺序 + 隐藏，从 UiPrefs 读
-    val scope = rememberCoroutineScope()
     val uiPrefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
     val moduleLayout = remember(uiPrefs) {
         TodayModules.resolved(uiPrefs?.todayModuleOrder.orEmpty(), uiPrefs?.todayModulesHidden.orEmpty())
     }
-    var showModuleEditor by remember { mutableStateOf(false) }
+    // 学习通未读 → 顶栏入口右上角小红点。读的是仓库快照（DataStore 落盘的 readIds / archivedIds），
+    // 通知页里点开 / 全部标为已读后快照一变，这里回来自动灭灯；已读是持久的，刷新 / 重进不反弹。
+    val xuexitongSnapshot by AppGraph.xuexitongRepository.snapshot.collectAsStateWithLifecycle()
+    val hasUnreadXuexitong = remember(xuexitongSnapshot) {
+        XuexitongRules.unreadCount(
+            xuexitongSnapshot.notices,
+            xuexitongSnapshot.readIds,
+            xuexitongSnapshot.archivedIds,
+        ) > 0
+    }
 
     // 从登录页返回、或从后台切回来时重新确认登录态并补一次刷新。
     // 少了这一步，登录成功回到「今天」仍会显示"未登录"——因为 ViewModel 不会重建。
@@ -141,6 +152,14 @@ fun TodayScreen(
             AuiTopBar(
                 title = "首页",
                 actions = {
+                    // 学习通通知：常驻首页顶栏（学习记录左侧）；有未读时图标右上角小红点。
+                    // 「更多 → 学习通通知」入口保留，两处进的是同一页。
+                    AuiTopBarAction(
+                        icon = Icons.Filled.School,
+                        contentDescription = "学习通通知",
+                        onClick = onOpenXuexitong,
+                        badge = hasUnreadXuexitong,
+                    )
                     // 学习记录从底栏挪到这里：底栏正中那一格让给了「作业系统」，
                     // 记录本身还是高频入口，放首页右上角一步可达。
                     AuiTopBarAction(
@@ -148,11 +167,8 @@ fun TodayScreen(
                         contentDescription = "学习记录",
                         onClick = onOpenFocus,
                     )
-                    AuiTopBarAction(
-                        icon = Icons.Filled.Tune,
-                        contentDescription = "自定义首页模块",
-                        onClick = { showModuleEditor = true },
-                    )
+                    // 「自定义首页模块」(原 Tune 图标) 已迁进「登录状态」页（… 入口），
+                    // 顶栏这一格留给「更多」：三个图标回到「通知 / 记录 / 更多」的清爽排布。
                     AuiTopBarAction(
                         icon = Icons.Filled.MoreHoriz,
                         contentDescription = "登录状态",
@@ -231,19 +247,6 @@ fun TodayScreen(
             Spacer(Modifier.height(4.dp))
         }
     }
-
-    if (showModuleEditor) {
-        TodayModuleEditorSheet(
-            layout = moduleLayout,
-            onDismiss = { showModuleEditor = false },
-            onSave = { order, hidden ->
-                showModuleEditor = false
-                scope.launch {
-                    AppGraph.uiPrefsStore.setTodayModules(order, hidden)
-                }
-            },
-        )
-    }
 }
 
 /**
@@ -251,10 +254,12 @@ fun TodayScreen(
  *
  * 只有「今天的日程」带开关；时间轴与图书馆 / 空教室 / 电量锁死可见，只能调序
  * （后三者的第二个入口已从「更多」删掉，藏起来就再也进不去了）。
+ *
+ * 入口在「登录状态」页（原首页顶栏 Tune 图标迁入），本文件不再有入口。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TodayModuleEditorSheet(
+internal fun TodayModuleEditorSheet(
     layout: List<Pair<String, Boolean>>,
     onDismiss: () -> Unit,
     onSave: (order: List<String>, hidden: Set<String>) -> Unit,

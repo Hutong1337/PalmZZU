@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Canvas
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -103,6 +104,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.viewinterop.AndroidView
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.ui.components.GlassCard
+import com.palmzzu.app.ui.components.LocalMotionScale
+import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.R
 import com.palmzzu.app.domain.homework.CaptureSelection
 import com.palmzzu.app.domain.homework.CaptureShot
@@ -147,12 +150,20 @@ fun HomeworkScreen(
      * 但也不能从检查页返回时又弹一次（那种情况计数不变）。
      */
     entryToken: Int = 0,
+    /**
+     * 直接打开发来的目标地址（学习通通知条目点进来时用）。
+     *
+     * 非空时跳过欢迎页与平台选择，直接加载该 URL，沿用本页 WebView 的全部行为；
+     * 返回到底直接回上一页（不退回欢迎页）。null = 原有行为。
+     */
+    startUrl: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val bridge = remember { WebFileChooserBridge() }
     val request by bridge.request.collectAsState()
+    val motionScale = LocalMotionScale.current
 
     // 平台要记住，而默认作业页是按平台存的 —— 重启后回到学习通的话，
     // 雨课堂那条默认页永远不会触发。
@@ -169,7 +180,7 @@ fun HomeworkScreen(
     }
     var url by rememberSaveable {
         mutableStateOf(
-            if (initialPlatform == HomeworkPlatform.YUKETANG.name) YUKETANG_HOME else CHAOXING_HOME,
+            startUrl ?: if (initialPlatform == HomeworkPlatform.YUKETANG.name) YUKETANG_HOME else CHAOXING_HOME,
         )
     }
     var shots by remember { mutableStateOf<List<CaptureShot>>(emptyList()) }
@@ -185,7 +196,8 @@ fun HomeworkScreen(
     // 改成"在主页面走到课程页 → 把当前页设为默认"。
     var showSaveTarget by remember { mutableStateOf(false) }
     // 进页面先弹「选择平台」：不立即加载默认网页，背景（或纯色）留在弹窗后面。
-    var platformChosen by rememberSaveable { mutableStateOf(false) }
+    // 从通知条目直达（startUrl 非空）时视为已选好平台，直接加载目标页。
+    var platformChosen by rememberSaveable { mutableStateOf(startUrl != null) }
     var showPlatformDialog by remember { mutableStateOf(false) }
 
     // 记住"这一轮进入已经处理过"，否则从检查页返回、页面重建时 effect 会再跑一次，
@@ -334,7 +346,8 @@ fun HomeworkScreen(
                     webView.loadUrl(url)
                 }
                 // ③ 网页退到底 / 单页应用没有历史 → 回作业系统欢迎页
-                platformChosen -> platformChosen = false
+                //    （从通知条目直达时没有欢迎页，直接回上一页）
+                platformChosen -> if (startUrl != null) onBack() else platformChosen = false
                 // ④ 已经在欢迎页 → 回首页
                 else -> onBack()
             }
@@ -484,17 +497,26 @@ fun HomeworkScreen(
                 val areaWidth = maxWidth
                 val areaHeight = maxHeight
                 // 选平台之前不挂网页：WebView 的白色底会盖住背景，
-                // 弹窗就不是"浮在背景上"了。
-                if (!platformChosen) {
-                    WelcomePanel(onPick = { showPlatformDialog = true })
-                } else AndroidView(
-                    factory = { webView },
-                    // 作业系统是底栏 tab，悬浮 dock 会压住网页最下面一截
-                    // （学习通的「新用户注册 / 验证码登录」正好在那里），底部留出 dock 的高度。
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = DOCK_CLEARANCE),
-                )
+                // 弹窗就不是"浮在背景上"了。Crossfade 只在切到网页时挂载 true 分支。
+                Crossfade(
+                    targetState = platformChosen,
+                    animationSpec = motionTween(180, motionScale),
+                    label = "homeworkEntry",
+                    modifier = Modifier.fillMaxSize(),
+                ) { chosen ->
+                    if (!chosen) {
+                        WelcomePanel(onPick = { showPlatformDialog = true })
+                    } else {
+                        AndroidView(
+                            factory = { webView },
+                            // 作业系统是底栏 tab，悬浮 dock 会压住网页最下面一截
+                            // （学习通的「新用户注册 / 验证码登录」正好在那里），底部留出 dock 的高度。
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(bottom = DOCK_CLEARANCE),
+                        )
+                    }
+                }
 
                 if (loadProgress in 1..99) {
                     LinearProgressIndicator(

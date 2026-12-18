@@ -66,6 +66,25 @@ interface LiuShuiTxnDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(items: List<LiuShuiTxnEntity>): List<Long>
 
+    /** 重复导入时刷新账单侧字段；用户填的来源/备注/分类与 importedAt 保持不变 */
+    @Query(
+        "UPDATE liushui_txns SET ts = :ts, direction = :direction, amountCents = :amountCents, " +
+            "counterpart = :counterpart, goods = :goods, type = :type, status = :status, " +
+            "refundCents = :refundCents, counted = :counted WHERE id = :id",
+    )
+    suspend fun updateBillFields(
+        id: String,
+        ts: Long,
+        direction: Int,
+        amountCents: Long,
+        counterpart: String,
+        goods: String,
+        type: String,
+        status: String,
+        refundCents: Long,
+        counted: Boolean,
+    )
+
     @Query("SELECT * FROM liushui_txns ORDER BY ts DESC, id DESC")
     fun observeAll(): Flow<List<LiuShuiTxnEntity>>
 

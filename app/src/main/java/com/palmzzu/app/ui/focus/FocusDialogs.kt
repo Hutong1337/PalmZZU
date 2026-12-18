@@ -49,7 +49,8 @@ internal fun ForgotStopDialog(
         if (h !in 0..23 || m !in 0..59) return null
         var ms = LocalDate.now().atTime(h, m).atZone(zone).toInstant().toEpochMilli()
         if (ms <= startedAt) ms += 86_400_000L // 收尾时刻早于开始 → 跨午夜按次日算
-        return ms
+        // 补完一天后可能落到未来（如早上打开、昨晚开始，却选了今晚 23:00）：钳到当前时刻。
+        return ms.coerceAtMost(System.currentTimeMillis())
     }
 
     AlertDialog(

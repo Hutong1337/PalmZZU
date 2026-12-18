@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +67,17 @@ fun GmsProbeDialog(
 ) {
     val recorder = remember { AppGraph.gmsProbe.newRecorder() }
     val webRef = remember { mutableStateOf<WebView?>(null) }
+    val reinjectRef = remember { mutableStateOf<Runnable?>(null) }
+    // 对话框关闭时停掉补注入轮询并销毁 WebView，避免已关闭页面继续存活/占 CPU
+    DisposableEffect(Unit) {
+        onDispose {
+            val wv = webRef.value
+            reinjectRef.value?.let { wv?.removeCallbacks(it) }
+            wv?.stopLoading()
+            wv?.destroy()
+            webRef.value = null
+        }
+    }
     // 登录模式直接从 CAS 登录页进：从 /stu 进在部分网络会无限重定向（见 AppGraph.gmsProbe.CAS_SERVICE_ENTRY 注释）
     val entryUrl = if (loginMode) AppGraph.gmsProbe.CAS_SERVICE_ENTRY else AppGraph.gmsProbe.ENTRY
     var shownUrl by remember { mutableStateOf(entryUrl) }
@@ -75,26 +87,18 @@ fun GmsProbeDialog(
     var loadError by remember { mutableStateOf<String?>(null) }
 
     /**
-     * 只清掉这两个站点的 cookie。
-     *
-     * 为什么需要：上次半途而废的登录会留下 CAS/gmsstu 的旧会话 —— CAS 以为你已登录就把你
-     * 踢回研究生系统，那边又认为没票，再踢回 CAS …… 循环几次后 WebView 报
-     * `ERR_TOO_MANY_REDIRECTS`，表现就是"网页无法打开"（2026-10-17 实测就是这个）。
-     * 不能 removeAllCookies()：那会连图书馆 WebView 的会话一起清掉。
+     * 只清掉 CAS 与研究生系统的 cookie，不动其它站点：
+     * 上次半途而废的登录会留下旧会话导致 CAS ↔ 研究生系统互相重定向（ERR_TOO_MANY_REDIRECTS），
+     * 但 removeAllCookies() 会把图书馆、学习通、雨课堂的登录态一起清掉。
+     * 研究生系统的会话 Cookie 挂在 `/stu` 路径下，必须把带路径的 URL 一并清。
      */
-    fun clearHostCookies(host: String) {
-        val cm = CookieManager.getInstance()
-        val raw = cm.getCookie("https://$host") ?: return
-        raw.split(';').forEach { part ->
-            val name = part.substringBefore('=').trim()
-            if (name.isNotEmpty()) cm.setCookie("https://$host/", "$name=; Max-Age=0; path=/")
-        }
-        cm.flush()
-    }
-
     fun resetSessions() {
-        clearHostCookies("cas.s.zzu.edu.cn")
-        clearHostCookies(GMS_HOST)
+        com.palmzzu.app.ui.web.WebCookieCleaner.clearForUrls(
+            "https://cas.s.zzu.edu.cn/",
+            "https://cas.s.zzu.edu.cn/authserver/",
+            "https://$GMS_HOST/",
+            "https://$GMS_HOST/stu/",
+        )
         loadError = null
     }
 
@@ -169,18 +173,13 @@ fun GmsProbeDialog(
                             onClick = {
                                 loadError = null
                                 val wv = webRef.value
+                                // 登录模式要**真**清一次会话：CAS 上半途而废的会话会让
+                                // CAS ↔ 研究生系统互相重定向（实测 ERR_TOO_MANY_REDIRECTS）；
+                                // 只清 CAS/研究生系统域名，保留其它站点登录态。
+                                resetSessions()
                                 if (loginMode) {
-                                    // 登录模式要**真**清一次会话：CAS 上半途而废的会话会让
-                                    // CAS ↔ 研究生系统互相重定向（实测 ERR_TOO_MANY_REDIRECTS），
-                                    // 而按名字 setCookie 空值清理不可靠，只有 removeAllCookies 有效
-                                    // —— 与首屏加载前的处理保持一致。
-                                    val cm = CookieManager.getInstance()
-                                    cm.removeAllCookies {
-                                        cm.flush()
-                                        if (wv != null) wv.post { wv.loadUrl(entryUrl) }
-                                    }
+                                    if (wv != null) wv.post { wv.loadUrl(entryUrl) }
                                 } else {
-                                    resetSessions()
                                     wv?.loadUrl(AppGraph.gmsProbe.ENTRY)
                                 }
                             },
@@ -238,22 +237,9 @@ fun GmsProbeDialog(
                             fun startOnce(how: String) {
                                 if (ready || width <= 0 || height <= 0) return
                                 ready = true
-                                // 清掉上次残留的站点会话，避免 CAS ↔ 研究生系统来回重定向
-                                if (loginMode) {
-                                    // 彻底清空本 App 的 WebView cookie 再加载。
-                                    // 为什么：CAS 上一次半途而废的会话会让 CAS ↔ 研究生系统互相重定向
-                                    // （实测 ERR_TOO_MANY_REDIRECTS）；而按名字 setCookie 空值清理不可靠，
-                                    // 残留 cookie 仍在。2026-10-17 实测：刚装完（cookie 罐是空的）能打开，
-                                    // 一旦被污染就打不开。
-                                    val cm = CookieManager.getInstance()
-                                    cm.removeAllCookies {
-                                        cm.flush()
-                                        post { loadUrl(entryUrl) }
-                                    }
-                                } else {
-                                    resetSessions()
-                                    loadUrl(entryUrl)
-                                }
+                                // 清掉上次残留的站点会话，避免 CAS ↔ 研究生系统来回重定向（只清相关域名）
+                                resetSessions()
+                                loadUrl(entryUrl)
                             }
                             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> startOnce("layout") }
                             post { startOnce("post") }
@@ -269,6 +255,7 @@ fun GmsProbeDialog(
                                     wv.postDelayed(this, 1500)
                                 }
                             }
+                            reinjectRef.value = reinject
                             postDelayed(reinject, 800)
 
                             webViewClient = object : WebViewClient() {

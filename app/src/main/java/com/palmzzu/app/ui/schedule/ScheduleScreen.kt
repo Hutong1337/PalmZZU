@@ -79,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import androidx.compose.ui.Alignment
@@ -131,7 +132,9 @@ import com.palmzzu.app.domain.Phase
 import com.palmzzu.app.domain.Semester
 import com.palmzzu.app.domain.Session
 import com.palmzzu.app.domain.toSlotLines
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 
 private val CELL_HEIGHT = 54.dp
@@ -143,16 +146,73 @@ fun ScheduleScreen(
     onOpenLogin: () -> Unit,
     onOpenOverview: (Int) -> Unit,
     onOpenDisplaySettings: () -> Unit,
+    /**
+     * 显示偏好由外壳（[com.palmzzu.app.ui.nav.AppNav]）统一收集后传进来。
+     *
+     * 以前这里自己 `collectAsStateWithLifecycle(initialValue = UiPrefs())`：每次切进课表都先
+     * 拿一份**默认值**组合一遍，DataStore 的真实值到达后再整页重组一次 —— 课表网格因此每次
+     * 进场都要白算一整遍（切 tab 卡顿的一半来自这里）。外壳那份从开屏就在收集，进场时已是真值。
+     */
+    prefs: UiPrefs,
     vm: ScheduleViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     // 1.1.6：已经绑过教室导航点的课程，在格子顶部画一枚小箭头（键与长按小窗同一套）
-    val navBoundKeys = prefs.classNavPoints.keys
+    // `.keys` 每次调用都会新建一个视图对象；不缓存的话，外壳每重组一次课表网格就被判成
+    // "参数变了"再整张重组一遍（实测多出 12ms/次）。
+    val navBoundKeys = remember(prefs) { prefs.classNavPoints.keys }
     var showSemesters by remember { mutableStateOf(false) }
     var showWeekPicker by remember { mutableStateOf(false) }
     // 长按课程块 → 教室导航小窗（1.0.9）。存整块是因为要看 displaySession 的教室/课名。
     var navTarget by remember { mutableStateOf<ScheduleBlock?>(null) }
+
+    // 每个教学周的课只按周分组一次。
+    //
+    // 以前是 `state::sessionsOf`（内部对整学期做 filter）：每调一次都生成一个新 list，
+    // 下游 `remember(sessions, ...)` / `DayColumn` 的课块计算跟着全部失效 —— 切 tab 时
+    // bootstrap 会连发 5～6 次状态（loading / 缓存上屏 / 同步结果 / 提示），
+    // 每次都把 7 列课块重算重排一遍（真机每遍 20～50ms，累计就是明显的切页卡顿）。
+    // 按周分组一次后，同一周拿到的是同一个 list 实例，重复状态刷新只重组必要的部分。
+    val weekSessions = remember(state.allSessions) {
+        state.allSessions.groupBy { it.weekIndex }
+    }
+    val gmsWeekSessions = remember(state.gmsSessions) {
+        state.gmsSessions.groupBy { it.weekIndex }
+    }
+    val sessionsOfWeek = remember(weekSessions) {
+        { week: Int -> weekSessions[week].orEmpty() }
+    }
+    val gmsSessionsOfWeek = remember(gmsWeekSessions) {
+        { week: Int -> gmsWeekSessions[week].orEmpty() }
+    }
+    // 事件回调也固定下来：内联 lambda / 方法引用每次重组都是新实例，
+    // 会让整张课表被判成"参数变了"而全量重组。
+    val onBlockClick: (ScheduleBlock) -> Unit = remember(vm) {
+        { block -> vm.onBlockClick(block) }
+    }
+    val onNestedBadgeClick: (ScheduleBlock) -> Unit = remember(vm) {
+        { block -> vm.openNestedSheet(block) }
+    }
+    val onBlockLongClick: (ScheduleBlock) -> Unit = remember {
+        { block -> navTarget = block }
+    }
+    // 每周周一的日期同理：纯日期计算，按"周次基准"缓存，避免每帧重算。
+    val weekStart = state.weekStart
+    val weekStartDay = state.weekStartDay
+    val semesterStart = state.selectedSemester?.startDate
+    val gmsSemesterStart = state.gmsSemester?.startDate
+    val weekMondayOf = remember(weekStart, weekStartDay, semesterStart) {
+        { week: Int ->
+            weekStart?.let { WeekMath.dateOf(it, week, 1, weekStartDay) }
+                ?: ScheduleText.mondayOf(semesterStart, week)
+        }
+    }
+    val gmsWeekMondayOf = remember(weekStart, weekStartDay, gmsSemesterStart) {
+        { week: Int ->
+            weekStart?.let { WeekMath.dateOf(it, week, 1, weekStartDay) }
+                ?: ScheduleText.mondayOf(gmsSemesterStart, week)
+        }
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResume() }
 
@@ -314,22 +374,18 @@ fun ScheduleScreen(
                         pagerState = gmsPager,
                         weeks = state.gmsWeeks,
                         weekIndex = state.gmsWeekIndex,
-                        sessionsOf = state::gmsSessionsOf,
+                        sessionsOf = gmsSessionsOfWeek,
                         periods = state.gmsPeriods,
-                        weekMondayOf = { week ->
-                            state.weekStart
-                                ?.let { WeekMath.dateOf(it, week, 1, state.weekStartDay) }
-                                ?: ScheduleText.mondayOf(state.gmsSemester?.startDate, week)
-                        },
+                        weekMondayOf = gmsWeekMondayOf,
                         onWeekSelected = vm::goToGmsWeek,
                         prefs = prefs,
                         navBoundKeys = navBoundKeys,
                         conflictChoices = state.conflictChoices,
                         nestedMode = prefs.nestedDisplayModeDefault,
                         scopeKey = state.gmsTermValue,
-                        onBlockClick = vm::onBlockClick,
-                        onNestedBadgeClick = vm::openNestedSheet,
-                        onBlockLongClick = { navTarget = it },
+                        onBlockClick = onBlockClick,
+                        onNestedBadgeClick = onNestedBadgeClick,
+                        onBlockLongClick = onBlockLongClick,
                     )
                 }
 
@@ -361,7 +417,10 @@ fun ScheduleScreen(
                     // weekIndex 还是默认的 1 —— 于是翻页器从第 1 周挂载、再一路动画滚到本周，
                     // 动画每经过一页都会被写回 ViewModel（详见 WeekPager 的注释）。
                     // 等解析完再挂，初始页直接就是本周，没有"从第 1 周滚过来"这一出。
-                    val weekReady = state.weekResolvedOn != null || !state.loading
+                    // 等本地库真正读出来（loadedOnce）再挂翻页器：
+                    // 否则会先按第 1 周空算一整张网格、数据到位后再按本周重算一遍。
+                    // 换学期时 loading 会重新置位，这里跟着回到占位态，避免拿旧学期的课配新学期的周。
+                    val weekReady = state.loadedOnce && !state.loading
                     // pager 状态提升：表头在滑动过程中实时跟随 currentPage，落定后才写回
                     // ViewModel（WeekPager 内部仍只听 settledPage，防打架逻辑不变）。
                     // 修复「滑动时网格已到下一周、表头还停着旧周次」的慢一拍（2026-11-11 用户反馈）。
@@ -386,23 +445,19 @@ fun ScheduleScreen(
                             pagerState = pagerState,
                             weeks = state.weeks,
                             weekIndex = state.weekIndex,
-                            sessionsOf = state::sessionsOf,
+                            sessionsOf = sessionsOfWeek,
                             periods = state.periods,
-                            weekMondayOf = { week ->
-                                state.weekStart
-                                    ?.let { WeekMath.dateOf(it, week, 1, state.weekStartDay) }
-                                    ?: ScheduleText.mondayOf(state.selectedSemester?.startDate, week)
-                            },
+                            weekMondayOf = weekMondayOf,
                             onWeekSelected = vm::goToWeek,
                             prefs = prefs,
                             navBoundKeys = navBoundKeys,
                             // 点课程块 → 教务课开详情，自定义日程开编辑框
                             conflictChoices = state.conflictChoices,
                             nestedMode = prefs.nestedDisplayModeDefault,
-                            onBlockClick = vm::onBlockClick,
+                            onBlockClick = onBlockClick,
                             // 点课内安排章 = 看这节课的全部安排（issue #26）
-                            onNestedBadgeClick = vm::openNestedSheet,
-                            onBlockLongClick = { navTarget = it },
+                            onNestedBadgeClick = onNestedBadgeClick,
+                            onBlockLongClick = onBlockLongClick,
                         )
                     } else {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -789,6 +844,32 @@ private fun WeekPager(
     }
 }
 
+/**
+ * 「今天」这个日期本身要能变。
+ *
+ * 以前 `ScheduleGrid` 每次重组直接 `LocalDate.now()`：只要页面不重组（回到前台但状态没变、
+ * 应用在前台放了一夜），日期就还是进场那天 —— 当天高亮会停在昨天，跨天后残留前一天。
+ *
+ * 刷新只走两条低成本路子，不做高频轮询：
+ * ① 回到前台（[Lifecycle.Event.ON_RESUME]）立刻对一次表；
+ * ② 前台一直开着也会跨天：睡到「下一个零点 + 1 秒」再对一次，一天只醒一次。
+ */
+@Composable
+private fun rememberToday(): LocalDate {
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { today = LocalDate.now() }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
+            val waitMs = Duration.between(now, nextMidnight).toMillis() + 1_000L
+            delay(waitMs.coerceAtLeast(1_000L))
+            today = LocalDate.now()
+        }
+    }
+    return today
+}
+
 @Composable
 internal fun ScheduleGrid(
     sessions: List<Session>,
@@ -814,16 +895,45 @@ internal fun ScheduleGrid(
     // 课程块明度必须跟「生效深浅」同口径（外观页可以强制深/浅，与系统分叉）；
     // 用系统档会把块底和块上文字带成两套配色，互相不可读。
     val dark = rememberEffectiveDark(prefs.darkMode)
-    val todayIso = LocalDate.now().toString()
-    val today = LocalDate.now()
+    // "今天"必须是会变的：以前每次重组直接取 LocalDate.now()，只要页面不重组
+    // （回到前台但状态没变、应用在前台过夜）就一直是进场那天的日期 —— 高亮会停在昨天。
+    val today = rememberToday()
+    val todayIso = remember(today) { today.toString() }
     // 时刻要"自己走"：live 描边与次节课光圈都按分钟切换，若只在重组时取一次，
     // 用户盯着课表不动，圈就不会在 T-30 分钟准点出现、下课也不会自动收。
     // 30 秒推一次足够（误差 < 1 分钟），代价只是一次轻量重组。
     var now by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(Unit) {
+    // 只在"画面真的会变"的时刻写回 now。
+    //
+    // 以前是每 30 秒无条件赋值一次：整张课表（7 列 × 10 节 + 所有课块）跟着重组一次，
+    // 低端机上每半分钟就能看到一下顿。上课/下课/次节课光圈的出现才是真正需要重画的时间点，
+    // 用它们算一个签名，签名没变就不写状态。
+    fun liveSignature(t: LocalTime): String {
+        val live = if (prefs.liveOutlineEnabled) {
+            sessions.filter { isLiveNow(it, periods, todayIso, t) }
+                .joinToString(",") { it.id }
+        } else {
+            ""
+        }
+        val ring = if (prefs.nextClassRingEnabled) {
+            NextClassRing.upcoming(
+                sessions = sessions,
+                periods = periods,
+                todayIso = todayIso,
+                now = t,
+                leadMinutes = prefs.nextClassRingLeadMinutes,
+            )?.id.orEmpty()
+        } else {
+            ""
+        }
+        return "$live|$ring"
+    }
+    LaunchedEffect(prefs.liveOutlineEnabled, prefs.nextClassRingEnabled, sessions, periods, todayIso) {
+        if (!prefs.liveOutlineEnabled && !prefs.nextClassRingEnabled) return@LaunchedEffect
         while (true) {
-            now = LocalTime.now()
-            kotlinx.coroutines.delay(30_000)
+            val t = LocalTime.now()
+            if (liveSignature(t) != liveSignature(now)) now = t
+            kotlinx.coroutines.delay(20_000)
         }
     }
     // 有壁纸时，星期表头和节次时间这些直接压在照片上的小字加一层轻投影
@@ -832,23 +942,30 @@ internal fun ScheduleGrid(
         MaterialTheme.colorScheme.surface,
     )
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-    // 「今天那一列」的轻底色：两个场景下不能画。
-    // ① 有自定义背景时课表页是透明的（壁纸画在外壳层 WallpaperLayers），
-    //    这一列底色会变成压在照片上的一块色块；
-    // ② 单色模式下课程块本身就是 secondaryContainer，再叠一层 primaryContainer
-    //    会把格子糊成一片，反而看不出今天在哪（表头那一格仍保留强调，位置信息不丢）。
+    // 「今天那一列」的标记：三种底色场景各用一套画法，**任何一种都要能一眼看出今天在哪**。
     //
-    // 深色下不能再用 primaryContainer：它与深色底明度只差一档，叠 15% 几乎看不出来
-    // （用户实机反馈「当天那一列看不出是哪一列」）。改用亮色 primary 做低透明度染色，
-    // 相对深底是"提亮"而不是"压暗"，并适当加大表头那格的浓度。
+    // ① 有自定义背景（照片压在下面）时不能铺整列色块 —— 那会变成一块脏色；
+    //    改用表头那格的实心胶囊（primary 高不透明度 + onPrimary 文字），照片上也能读。
+    // ② 单色模式课程块本身就是 secondaryContainer，整列再叠一层会把格子糊成一片；
+    //    只在表头那格染色，网格区不铺。
+    // ③ 普通/深色：表头 + 整列轻染色连成一根"立柱"（深色改用亮 primary 做"提亮"，
+    //    用 primaryContainer 在深底上几乎看不出来 —— 用户实机反馈过）。
+    val onWallpaper = prefs.backgroundPath != null
+    val singleColor = prefs.colorMode == CourseColorMode.SINGLE
     val todayTint: Color? = when {
-        prefs.backgroundPath != null -> null
-        prefs.colorMode == CourseColorMode.SINGLE -> null
+        onWallpaper -> null
+        singleColor -> MaterialTheme.colorScheme.primary
         dark -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primaryContainer
     }
-    val todayHeaderAlpha = if (dark) 0.18f else 0.30f
+    val todayHeaderAlpha = if (singleColor) 0.22f else if (dark) 0.18f else 0.30f
     val todayBodyAlpha = if (dark) 0.10f else 0.15f
+    // 网格区（课块之间的缝隙）不铺色的场景：照片底、单色模式
+    val todayBodyTint: Color? = if (onWallpaper || singleColor) {
+        null
+    } else {
+        todayTint?.copy(alpha = todayBodyAlpha)
+    }
 
     // 「次节课光圈」：只认今天还没开始、且落在提前窗口内的最早一节。
     // 它到点后会自己退出（见 NextClassRing.upcoming），再由 live 描边接管。
@@ -882,17 +999,24 @@ internal fun ScheduleGrid(
             for (d in days) {
                 val date = weekMonday?.plusDays((d - 1).toLong())
                 val isToday = date != null && date == today
+                // 照片背景：实心胶囊（唯一能在任意照片上读出来的画法）
+                val todayChip = isToday && onWallpaper
                 Column(
                     modifier = Modifier.weight(1f).then(
-                        // 今天那一列加一层轻底色；上缘圆角、下缘接住课表网格，
-                        // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
-                        if (isToday && todayTint != null) {
-                            Modifier.background(
+                        when {
+                            todayChip -> Modifier
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.92f),
+                                    RoundedCornerShape(9.dp),
+                                )
+                            // 纯色/深色：今天那一列加一层轻底色；上缘圆角、下缘接住课表网格，
+                            // 与网格部分的淡底色连成一根"立柱"标出"今天在哪"
+                            isToday && todayTint != null -> Modifier.background(
                                 todayTint.copy(alpha = todayHeaderAlpha),
                                 RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp),
                             )
-                        } else {
-                            Modifier
+                            else -> Modifier
                         },
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -901,7 +1025,8 @@ internal fun ScheduleGrid(
                     Text(
                         text = ScheduleText.weekdayName(d).removePrefix("周"),
                         style = MaterialTheme.typography.labelMedium.copy(shadow = labelShadow),
-                        color = labelColor,
+                        color = if (todayChip) MaterialTheme.colorScheme.onPrimary else labelColor,
+                        fontWeight = if (todayChip) FontWeight.Bold else FontWeight.Normal,
                     )
                     // 日期：10-01 这种写法（带月份、补零）。今天那一列用主色 + 加粗标出来
                     if (date != null) {
@@ -910,10 +1035,10 @@ internal fun ScheduleGrid(
                             fontSize = 9.sp,
                             lineHeight = 11.sp,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isToday) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                labelColor
+                            color = when {
+                                todayChip -> MaterialTheme.colorScheme.onPrimary
+                                isToday -> MaterialTheme.colorScheme.primary
+                                else -> labelColor
                             },
                             style = LocalTextStyle.current.copy(shadow = labelShadow),
                         )
@@ -994,9 +1119,10 @@ internal fun ScheduleGrid(
                     DayColumn(
                         modifier = Modifier.weight(1f).then(
                             // 今天整列铺一层淡底色，和表头的强调连成一根"立柱"；
-                            // 网格部分比表头更淡，不抢课程块本身的颜色
-                            if (isTodayColumn && todayTint != null) {
-                                Modifier.background(todayTint.copy(alpha = todayBodyAlpha))
+                            // 网格部分比表头更淡，不抢课程块本身的颜色。
+                            // 照片底/单色模式下不铺（见 todayBodyTint 的说明）
+                            if (isTodayColumn && todayBodyTint != null) {
+                                Modifier.background(todayBodyTint)
                             } else {
                                 Modifier
                             },
@@ -2054,3 +2180,5 @@ private fun WeekPickerDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
+
+

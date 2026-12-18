@@ -375,12 +375,8 @@ private fun decodeSampled(context: Context, uri: Uri): DecodeResult {
         ) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
-            val width = info.size.width
-            if (width > MAX_DECODE_WIDTH) {
-                decoder.setTargetSampleSize(
-                    (width / MAX_DECODE_WIDTH.toFloat()).roundToInt().coerceAtLeast(1),
-                )
-            }
+            val sample = sampleSizeFor(info.size.width, info.size.height)
+            if (sample > 1) decoder.setTargetSampleSize(sample)
         }
     }.getOrNull()
     return if (direct != null) DecodeResult(direct, null) else DecodeResult(null, readError)
@@ -408,25 +404,23 @@ private fun readToTempFile(context: Context, uri: Uri, temp: File): String? = tr
 
 /** 本地文件解码：ImageDecoder 优先（EXIF/HEIF），失败再 BitmapFactory 按需采样 */
 private fun decodeLocalFile(file: File): Pair<Bitmap?, String?> {
-    val imageDecoderError = runCatching {
+    val decoded = runCatching {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
-            val width = info.size.width
-            if (width > MAX_DECODE_WIDTH) {
-                decoder.setTargetSampleSize(
-                    (width / MAX_DECODE_WIDTH.toFloat()).roundToInt().coerceAtLeast(1),
-                )
-            }
+            val sample = sampleSizeFor(info.size.width, info.size.height)
+            if (sample > 1) decoder.setTargetSampleSize(sample)
         }
-    }.exceptionOrNull()
+    }
+    // 保留并优先返回 ImageDecoder 的成功结果：它会按 EXIF 摆正方向，也避免重复解码。
+    val byDecoder = decoded.getOrNull()
+    if (byDecoder != null) return byDecoder to null
 
     val byFactory = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
-        if (bounds.outWidth <= 0) return@runCatching null
-        var sample = 1
-        while (bounds.outWidth / (sample * 2) >= MAX_DECODE_WIDTH) sample *= 2
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val sample = sampleSizeFor(bounds.outWidth, bounds.outHeight)
         BitmapFactory.decodeFile(
             file.absolutePath,
             BitmapFactory.Options().apply {
@@ -437,9 +431,21 @@ private fun decodeLocalFile(file: File): Pair<Bitmap?, String?> {
     }.getOrNull()
 
     if (byFactory != null) return byFactory to null
-    return null to imageDecoderError?.javaClass?.simpleName
+    return null to decoded.exceptionOrNull()?.javaClass?.simpleName
+}
+
+/** 按长边与总像素同时采样：超长截图只看宽度会几乎不压缩，ARGB_8888 容易 OOM */
+private fun sampleSizeFor(width: Int, height: Int): Int {
+    var sample = 1
+    while (maxOf(width / sample, height / sample) > MAX_DECODE_WIDTH ||
+        (width.toLong() / sample) * (height.toLong() / sample) > MAX_DECODE_PIXELS
+    ) {
+        sample *= 2
+    }
+    return sample
 }
 private const val MAX_DECODE_WIDTH = 2048
+private const val MAX_DECODE_PIXELS = 4_000_000L
 
 /** 解码超时：正常本地图片远用不到这么久，超时基本就是"云相册原图没下载" */
 private const val DECODE_TIMEOUT_MS = 10_000L

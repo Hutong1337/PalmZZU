@@ -51,10 +51,11 @@ class RoomRepository(
                 ?.takeIf { it.isNotEmpty() }?.also { campusesCache = it }
                 ?: throw e
         }
-        campusesCache = list
-        // ⚠️ 空列表**不落盘**：服务端瞬态抽风返回 [] 的话，落了盘就是 7 天的
-        // "字典毒化"——每次冷启动都从盘里读到空、断网兜底也兜不出东西。
-        if (list.isNotEmpty()) persistDict(KEY_CAMPUSES, list)
+        // 空列表不写内存缓存，与「空列表不落盘」保持一致：瞬态空数组不能把后续请求都锁死成空。
+        if (list.isNotEmpty()) {
+            campusesCache = list
+            persistDict(KEY_CAMPUSES, list)
+        }
         return list
     }
 
@@ -72,8 +73,10 @@ class RoomRepository(
                 ?.takeIf { it.isNotEmpty() }?.also { buildingsCache[campusId] = it }
                 ?: throw e
         }
-        buildingsCache[campusId] = list
-        if (list.isNotEmpty()) persistDict(keyBuildings(campusId), list)
+        if (list.isNotEmpty()) {
+            buildingsCache[campusId] = list
+            persistDict(keyBuildings(campusId), list)
+        }
         return list
     }
 

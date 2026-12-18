@@ -113,6 +113,7 @@ class AiProviderViewModel : ViewModel() {
                 keyInput = "",
                 hasKey = store.config.value.configured,
                 keyFingerprint = AiKeyFingerprint.of(store.config.value.apiKey),
+                testPassed = false,
                 message = if (cleared) "已清除 API Key" else "清除失败：系统密钥存储不可用",
                 messageIsError = !cleared,
             )
@@ -141,15 +142,23 @@ class AiProviderViewModel : ViewModel() {
         viewModelScope.launch {
             _ui.update { it.copy(testing = true, message = null) }
             val result = runCatching { client.test(config) }
-            _ui.update {
-                it.copy(
+            _ui.update { current ->
+                // 测试期间用户可能改了配置：只有当前输入仍与发起测试时一致，才认这次测试结果。
+                val unchanged = current.provider == state.provider &&
+                    current.baseUrl == state.baseUrl &&
+                    current.model == state.model &&
+                    current.keyInput == state.keyInput &&
+                    store.config.value.apiKey == config.apiKey
+                val passed = result.isSuccess && unchanged
+                current.copy(
                     testing = false,
-                    testPassed = result.isSuccess,
-                    message = result.fold(
-                        onSuccess = { reply -> "连接成功：${config.effectiveModel} · $reply" },
-                        onFailure = { e -> "连接失败：${e.message ?: "请检查网络或接口地址"}" },
-                    ),
-                    messageIsError = result.isFailure,
+                    testPassed = passed,
+                    message = when {
+                        result.isFailure -> "连接失败：${result.exceptionOrNull()?.message ?: "请检查网络或接口地址"}"
+                        !unchanged -> "配置已修改，请重新测试"
+                        else -> "连接成功：${config.effectiveModel} · ${result.getOrNull()}"
+                    },
+                    messageIsError = !passed,
                 )
             }
         }

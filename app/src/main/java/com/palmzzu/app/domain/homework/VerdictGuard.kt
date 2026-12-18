@@ -62,7 +62,14 @@ object VerdictGuard {
         val eq = text.indexOf('=')
         if (eq >= 0 && eq < text.length - 1) text = text.substring(eq + 1)
         text = text.replace(Regex("""\s+"""), "")
-        text = text.replace(Regex("""[·×*∗]"""), "")
+        // 数字之间的乘号必须保留成运算符：删掉会把「2×3」和「23」归一成同一个串。
+        // 其余位置（如 2×x 与 2x、·arcsin 与 arcsin）仍按隐式乘法忽略。
+        text = Regex("""[·×*∗]""").replace(text) { m ->
+            val i = m.range.first
+            val digits = i > 0 && i + 1 < text.length &&
+                text[i - 1].isDigit() && text[i + 1].isDigit()
+            if (digits) "*" else ""
+        }
         text = text.replace("（", "(").replace("）", ")")
         text = text.replace("，", ",").replace("。", ".")
         // 去掉首尾多余括号（"f(x)" 这种函数名括号不能去，所以只在整串被包住时去）

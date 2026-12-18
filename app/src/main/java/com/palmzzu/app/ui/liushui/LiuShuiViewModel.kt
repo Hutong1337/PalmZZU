@@ -17,6 +17,8 @@ import com.palmzzu.app.domain.ManualTxnRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -39,7 +41,38 @@ class LiuShuiViewModel(
     enum class Channel { ALIPAY, WECHAT }
 
     val txns: StateFlow<List<LiuShuiTxn>> = repo.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private data class CachedDerived(
+        val txns: List<LiuShuiTxn>,
+        val limits: BudgetLimits,
+        val query: LiuShuiQuery,
+        val value: LiuShuiDerived,
+    )
+
+    @Volatile
+    private var lastDerived: CachedDerived? = null
+
+    /** 切回流水页时直接命中上次结果，避免首帧闪 0 或重复计算。 */
+    internal fun cachedDerived(
+        txns: List<LiuShuiTxn>,
+        limits: BudgetLimits,
+        query: LiuShuiQuery,
+    ): LiuShuiDerived? {
+        val cached = lastDerived ?: return null
+        return cached.value.takeIf {
+            cached.txns === txns && cached.limits == limits && cached.query == query
+        }
+    }
+
+    internal fun rememberDerived(
+        txns: List<LiuShuiTxn>,
+        limits: BudgetLimits,
+        query: LiuShuiQuery,
+        value: LiuShuiDerived,
+    ) {
+        lastDerived = CachedDerived(txns, limits, query, value)
+    }
 
     var importing by mutableStateOf(false)
         private set
@@ -51,6 +84,9 @@ class LiuShuiViewModel(
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** 手动记账落库中：拦连续双击，避免生成两条内容相同的流水 */
+    private var manualSaving = false
+
     /** 每日/每周/每月消费额度（分）；0 = 未设。 */
     val limits: StateFlow<BudgetLimits> = AppGraph.uiPrefsStore.flow
         .map {
@@ -60,7 +96,23 @@ class LiuShuiViewModel(
                 monthlyCents = it.liushuiMonthlyLimitCents,
             )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BudgetLimits())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BudgetLimits())
+
+    init {
+        // 应用启动即预加载并后台算好默认条件（全部/时间倒序）的派生结果；
+        // 不阻塞主线程，用户第一次切到流水页时可命中缓存。
+        viewModelScope.launch {
+            combine(txns, limits) { list, budget -> list to budget }
+                .collectLatest { (list, budget) ->
+                    val zone = ZoneId.systemDefault()
+                    val query = LiuShuiQuery(todayEpochDay = LocalDate.now(zone).toEpochDay())
+                    val value = withContext(Dispatchers.Default) {
+                        LiuShuiDerivedCalculator.compute(list, budget, query, zone = zone)
+                    }
+                    rememberDerived(list, budget, query, value)
+                }
+        }
+    }
 
     fun saveLimits(dailyCents: Long, weeklyCents: Long, monthlyCents: Long) {
         viewModelScope.launch {
@@ -87,13 +139,19 @@ class LiuShuiViewModel(
             onResult(problem)
             return
         }
+        if (manualSaving) return
+        manualSaving = true
         viewModelScope.launch {
-            val result = runCatching { repo.addManual(draft) }
-            onResult(
-                result.exceptionOrNull()?.let {
-                    "保存失败：${it.message ?: it::class.java.simpleName}"
-                },
-            )
+            try {
+                val result = runCatching { repo.addManual(draft) }
+                onResult(
+                    result.exceptionOrNull()?.let {
+                        "保存失败：${it.message ?: it::class.java.simpleName}"
+                    },
+                )
+            } finally {
+                manualSaving = false
+            }
         }
     }
 

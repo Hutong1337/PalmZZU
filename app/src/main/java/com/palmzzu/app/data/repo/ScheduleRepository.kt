@@ -375,14 +375,18 @@ class ScheduleRepository(
     /** 新建或改写一个日程；返回它的 code（新建时是刚生成的） */
     suspend fun savePlan(spec: PlanSpec): String {
         val wanted = com.palmzzu.app.domain.PlanKind.codePrefix(spec.kind)
+        val oldCode = spec.code?.takeIf { it.isNotBlank() }
         // 类型记在 code 前缀上：编辑时如果换了类型（日程↔课程），前缀也要跟着换，
         // 否则读回来的 kind 还是旧的（2026-10-25 真机验证时踩到）
-        val code = spec.code
-            ?.takeIf { it.isNotBlank() }
+        val code = oldCode
             ?.let { if (it.startsWith(wanted)) it else wanted + it.drop(1) }
             ?: newPlanCode(spec.kind)
         val dao = db.courseSessionDao()
-        // 先删旧行：改了周次/时段之后不能留下孤儿记录
+        // 先删旧行：改了周次/时段之后不能留下孤儿记录；换了类型时旧前缀的 code 也要删，
+        // 否则同一安排会以「日程」和「课程」两条同时留在表里。
+        if (oldCode != null && oldCode != code) {
+            dao.deleteByCourseKey(courseKeyOf(spec.semesterId, oldCode))
+        }
         dao.deleteByCourseKey(courseKeyOf(spec.semesterId, code))
 
         val periods = periods().associateBy { it.indexNo }

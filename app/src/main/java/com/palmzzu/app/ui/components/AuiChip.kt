@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +46,7 @@ fun AuiChip(
     leading: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val motionScale = LocalMotionScale.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val background = if (selected) scheme.primary else scheme.surface.copy(alpha = AuiAlpha.Card)
@@ -53,6 +55,11 @@ fun AuiChip(
     } else {
         scheme.surface.copy(alpha = 0.75f)
     }
+    val animatedBackground by animateColorAsState(
+        targetValue = if (pressed) pressedBackground else background,
+        animationSpec = motionTween(100, motionScale),
+        label = "chipPressBackground",
+    )
     val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
     val clickModifier = when {
         onClick == null -> Modifier
@@ -80,7 +87,7 @@ fun AuiChip(
         Row(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (pressed) pressedBackground else background)
+                .background(animatedBackground)
                 .then(
                     if (selected) {
                         Modifier

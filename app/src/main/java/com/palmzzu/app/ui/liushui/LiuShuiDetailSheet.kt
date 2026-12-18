@@ -62,6 +62,7 @@ internal fun LiuShuiDetailSheet(
     var note by remember(txn.id) { mutableStateOf(txn.note) }
     var manual by remember(txn.id) { mutableStateOf(LiuShuiRules.parseManual(txn.manualCategory)) }
     var confirmingDelete by remember(txn.id) { mutableStateOf(false) }
+    var closing by remember(txn.id) { mutableStateOf(false) }
 
     AuiBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) { _ ->
         Column(
@@ -163,7 +164,13 @@ internal fun LiuShuiDetailSheet(
 
             Spacer(Modifier.height(20.dp))
             Button(
-                onClick = { onSave(source, note, manual?.name) },
+                onClick = {
+                    if (!closing) {
+                        closing = true
+                        onSave(source, note, manual?.name)
+                    }
+                },
+                enabled = !closing,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
             ) { Text("保存") }
@@ -171,6 +178,7 @@ internal fun LiuShuiDetailSheet(
             Spacer(Modifier.height(8.dp))
             TextButton(
                 onClick = { confirmingDelete = true },
+                enabled = !closing,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("删除这笔流水", color = MaterialTheme.colorScheme.error)
@@ -186,9 +194,13 @@ internal fun LiuShuiDetailSheet(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        confirmingDelete = false
-                        onDelete()
+                        if (!closing) {
+                            closing = true
+                            confirmingDelete = false
+                            onDelete()
+                        }
                     },
+                    enabled = !closing,
                 ) { Text("删除", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {

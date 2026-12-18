@@ -473,6 +473,87 @@ fun LibraryScreen(
         if (!contentReady) showSkip = true
     }
 
+    // 回调里写的 progress/error/lastUrl 都是本次组合的状态；复用旧 WebView 时必须重新绑定，
+    // 否则旧闭包还指向首次组合的状态对象，错误/重试回调用户根本看不到。
+    fun bindClients(view: WebView) {
+        view.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                progress = 0
+                lastUrl = url
+                Log.i(TAG, "start $url")
+            }
+
+            override fun onPageFinished(v: WebView?, url: String?) {
+                progress = 100
+                Log.i(TAG, "finish $url")
+                v?.postDelayed({
+                    runCatching {
+                        v.evaluateJavascript(NUDGE_JS) { r ->
+                            Log.i(TAG, "nudge $url -> $r")
+                        }
+                    }
+                    // 页面加载完立刻修 vh（弹层是后出现的，但样式表已经挂好，一出现就生效）
+                    runCatching {
+                        v.evaluateJavascript(VH_FIX_JS) { r ->
+                            Log.i(TAG, "vhfix(finish) -> $r")
+                        }
+                    }
+                }, 250)
+            }
+
+            override fun onReceivedError(
+                v: WebView?,
+                request: WebResourceRequest?,
+                err: WebResourceError?,
+            ) {
+                Log.w(
+                    TAG,
+                    "error main=${request?.isForMainFrame} code=${err?.errorCode} " +
+                        "desc=${err?.description} url=${request?.url}",
+                )
+                if (request?.isForMainFrame == true) {
+                    error = "打不开图书馆系统：${err?.description ?: "网络错误"}"
+                    contentReady = true
+                }
+            }
+
+            override fun onReceivedHttpError(
+                v: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?,
+            ) {
+                Log.w(TAG, "http ${errorResponse?.statusCode} ${request?.url}")
+            }
+
+            /** 拦掉国外 CDN：连不上又一直等，正是页面卡住的常见原因 */
+            override fun shouldInterceptRequest(
+                v: WebView?,
+                request: WebResourceRequest?,
+            ): WebResourceResponse? {
+                val url = request?.url?.toString().orEmpty()
+                if (BLOCKED_HOSTS.any { url.contains(it) }) {
+                    Log.i(TAG, "blocked $url")
+                    return WebResourceResponse(
+                        "application/javascript",
+                        "utf-8",
+                        ByteArrayInputStream(ByteArray(0)),
+                    )
+                }
+                return null
+            }
+        }
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(v: WebView?, newProgress: Int) {
+                progress = newProgress
+            }
+
+            override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
+                Log.i(TAG, "console ${message?.messageLevel()} ${message?.message()}")
+                return true
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             AuiTopBar(
@@ -507,6 +588,7 @@ fun LibraryScreen(
                     // 复用上次留下的 WebView（进程未死时）：SPA 会话/资源全在，二次进入秒开
                     cachedWebView?.let { old ->
                         (old.parent as? ViewGroup)?.removeView(old)
+                        bindClients(old)
                         Log.i(TAG, "reuse cached WebView")
                         return@AndroidView old
                     }
@@ -546,84 +628,7 @@ fun LibraryScreen(
                             startOnce("onLayout")
                         }
 
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                progress = 0
-                                lastUrl = url
-                                Log.i(TAG, "start $url")
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                progress = 100
-                                Log.i(TAG, "finish $url")
-                                view?.postDelayed({
-                                    runCatching {
-                                        view.evaluateJavascript(NUDGE_JS) { r ->
-                                            Log.i(TAG, "nudge $url -> $r")
-                                        }
-                                    }
-                                    // 页面加载完立刻修 vh（弹层是后出现的，但样式表已经挂好，一出现就生效）
-                                    runCatching {
-                                        view.evaluateJavascript(VH_FIX_JS) { r ->
-                                            Log.i(TAG, "vhfix(finish) -> $r")
-                                        }
-                                    }
-                                }, 250)
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                err: WebResourceError?,
-                            ) {
-                                Log.w(
-                                    TAG,
-                                    "error main=${request?.isForMainFrame} code=${err?.errorCode} " +
-                                        "desc=${err?.description} url=${request?.url}",
-                                )
-                                if (request?.isForMainFrame == true) {
-                                    error = "打不开图书馆系统：${err?.description ?: "网络错误"}"
-                                    contentReady = true
-                                }
-                            }
-
-                            override fun onReceivedHttpError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                errorResponse: WebResourceResponse?,
-                            ) {
-                                Log.w(TAG, "http ${errorResponse?.statusCode} ${request?.url}")
-                            }
-
-                            /** 拦掉国外 CDN：连不上又一直等，正是页面卡住的常见原因 */
-                            override fun shouldInterceptRequest(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                            ): WebResourceResponse? {
-                                val url = request?.url?.toString().orEmpty()
-                                if (BLOCKED_HOSTS.any { url.contains(it) }) {
-                                    Log.i(TAG, "blocked $url")
-                                    return WebResourceResponse(
-                                        "application/javascript",
-                                        "utf-8",
-                                        ByteArrayInputStream(ByteArray(0)),
-                                    )
-                                }
-                                return null
-                            }
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progress = newProgress
-                            }
-
-                            override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
-                                Log.i(TAG, "console ${message?.messageLevel()} ${message?.message()}")
-                                return true
-                            }
-                        }
-
+                        bindClients(this)
                         Log.i(TAG, "factory created, waiting for layout")
                         post { startOnce("post") }
                         postDelayed({ startOnce("fallback") }, 1200)

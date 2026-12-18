@@ -1,7 +1,6 @@
 package com.palmzzu.app.ui.login
 
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -31,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -248,6 +248,17 @@ fun GatewayAuthScreen(
     // 成功后关闭并重新探测——此时设备信任已由网关标记，原生请求直接恢复。
     if (showWebView) {
         BackHandler(enabled = true) { showWebView = false }
+        var gatewayWebView by remember { mutableStateOf<WebView?>(null) }
+        DisposableEffect(Unit) {
+            onDispose {
+                gatewayWebView?.let {
+                    it.stopLoading()
+                    (it.parent as? ViewGroup)?.removeView(it)
+                    it.destroy()
+                }
+                gatewayWebView = null
+            }
+        }
         // 网页认证完成（webViewDone 变 true）后，探测教务是否已恢复可达；
         // 用 LaunchedEffect 而不是在 composition 里直接 launch，避免组合回滚时泄漏协程。
         LaunchedEffect(webViewDone) {
@@ -293,8 +304,13 @@ fun GatewayAuthScreen(
                             )
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true // 登录页依赖 localStorage
-                            // 清掉 WebView 自己可能残留的过期会话，从干净状态走
-                            CookieManager.getInstance().removeAllCookies(null)
+                            gatewayWebView = this
+                            // 只清网关门户与教务域名的旧会话，别把图书馆/学习通/雨课堂一起登出
+                            val portalUrl = AppGraph.noxGateway.defaultPortalUrl()
+                            com.palmzzu.app.ui.web.WebCookieCleaner.clearForUrls(
+                                portalUrl,
+                                "https://jwxt.zzu.edu.cn/",
+                            )
                             webViewClient = object : WebViewClient() {
                                 override fun doUpdateVisitedHistory(
                                     view: WebView,
@@ -307,7 +323,7 @@ fun GatewayAuthScreen(
                                     }
                                 }
                             }
-                            loadUrl(AppGraph.noxGateway.defaultPortalUrl())
+                            loadUrl(portalUrl)
                         }
                     },
                 )

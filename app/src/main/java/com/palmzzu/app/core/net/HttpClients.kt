@@ -114,6 +114,24 @@ object HttpClients {
     }
 
     /**
+     * 学习通通知（只读）：会话由作业系统 WebView 捕获后存进 TokenStore，请求时手动带
+     * Cookie 头 —— 这个 client **不持有 CookieJar**，也**不跟随重定向**（302 到 passport
+     * 登录页要当作"会话过期"，不能把会话 Cookie 带去别的域）。
+     */
+    val xuexitong: OkHttpClient by lazy {
+        builder(minIntervalMs = 300).followRedirects(false).build()
+    }
+
+    /**
+     * 快递平台账号同步（拼多多 / 顺丰 / 淘宝·菜鸟，仅短信验证码会话）：各平台独立会话与限速，
+     * 不跟随重定向、不持 CookieJar，Cookie 由适配器按请求手动带。
+     * 平台本身风控严格，主机级最小间隔 300ms 只是底线；适配器内部还会有自己的节流。
+     */
+    val pickup: OkHttpClient by lazy {
+        builder(minIntervalMs = 300).followRedirects(false).build()
+    }
+
+    /**
      * 静态资源（页面图片、二维码）：要跟重定向、要带 Referer 才不被图床拒绝。
      * 不挂 cookie —— 这里只下载登录页上的二维码原图，不碰任何账号凭据。
      */

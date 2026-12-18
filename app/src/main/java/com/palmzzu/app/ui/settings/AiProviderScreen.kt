@@ -1,21 +1,30 @@
 package com.palmzzu.app.ui.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -29,14 +38,26 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.palmzzu.app.ui.components.AuiGlassPanel
 import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.LocalMotionScale
+import com.palmzzu.app.ui.components.motionTween
+import com.palmzzu.app.ui.components.rememberTapHaptic
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.data.ai.AiProvider
@@ -56,6 +77,27 @@ fun AiProviderScreen(
     vm: AiProviderViewModel = viewModel(),
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
+    val motionScale = LocalMotionScale.current
+    val tapHaptic = rememberTapHaptic()
+    val saveContainer by animateColorAsState(
+        targetValue = if (ui.canSave) scheme.primary else scheme.onSurface.copy(alpha = 0.12f),
+        animationSpec = motionTween(180, motionScale),
+        label = "aiSaveContainer",
+    )
+    val saveContent by animateColorAsState(
+        targetValue = if (ui.canSave) scheme.onPrimary else scheme.onSurface.copy(alpha = 0.38f),
+        animationSpec = motionTween(180, motionScale),
+        label = "aiSaveContent",
+    )
+    val testContent by animateColorAsState(
+        targetValue = if (ui.testing) scheme.onSurface.copy(alpha = 0.38f) else scheme.primary,
+        animationSpec = motionTween(180, motionScale),
+        label = "aiTestContent",
+    )
+    LaunchedEffect(ui.showSavedDialog) {
+        if (ui.showSavedDialog) tapHaptic()
+    }
 
     Scaffold(
         topBar = {
@@ -122,7 +164,10 @@ fun AiProviderScreen(
                             )
                         }
                         Button(
-                            onClick = vm::clearKey,
+                            onClick = {
+                                tapHaptic()
+                                vm.clearKey()
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp),
@@ -188,6 +233,10 @@ fun AiProviderScreen(
                             OutlinedButton(
                                 onClick = vm::test,
                                 enabled = !ui.testing,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = testContent,
+                                    disabledContentColor = testContent,
+                                ),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 if (ui.testing) {
@@ -202,30 +251,46 @@ fun AiProviderScreen(
                             Button(
                                 onClick = vm::save,
                                 enabled = ui.canSave,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = saveContainer,
+                                    contentColor = saveContent,
+                                    disabledContainerColor = saveContainer,
+                                    disabledContentColor = saveContent,
+                                ),
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text("保存")
                             }
                         }
 
-                        if (!ui.canSave) {
+                        AnimatedVisibility(
+                            visible = !ui.canSave,
+                            enter = fadeIn(motionTween(160, motionScale)),
+                            exit = fadeOut(motionTween(120, motionScale)),
+                        ) {
                             Text(
                                 "保存失败：还没通过连接测试，先点「测试连接」",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
+                                color = scheme.error,
                             )
                         }
 
-                        ui.message?.let { message ->
-                            Text(
-                                text = message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (ui.messageIsError) {
-                                    MaterialTheme.colorScheme.error
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
+                        AnimatedContent(
+                            targetState = ui.message to ui.messageIsError,
+                            transitionSpec = {
+                                fadeIn(motionTween(160, motionScale)) togetherWith
+                                    fadeOut(motionTween(120, motionScale))
+                            },
+                            label = "aiMessage",
+                        ) { state ->
+                            val message = state.first
+                            if (message != null) {
+                                Text(
+                                    text = message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (state.second) scheme.error else scheme.primary,
+                                )
+                            }
                         }
                     }
                 }
@@ -240,21 +305,55 @@ fun AiProviderScreen(
     }
 
     if (ui.showSavedDialog) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = {
                 vm.dismissSavedDialog()
                 onBack()
             },
-            title = { Text("AI-key 设置成功！") },
-            text = { Text("现在可以用「检查一下」和「AI 提炼」了。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.dismissSavedDialog()
-                        onBack()
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            var appeared by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { appeared = true }
+            val dialogScale by animateFloatAsState(
+                targetValue = if (appeared) 1f else 0.94f,
+                animationSpec = motionTween(180, motionScale),
+                label = "aiSavedDialogScale",
+            )
+            val dialogAlpha by animateFloatAsState(
+                targetValue = if (appeared) 1f else 0f,
+                animationSpec = motionTween(140, motionScale),
+                label = "aiSavedDialogAlpha",
+            )
+            AuiGlassPanel(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .widthIn(max = 340.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = dialogScale
+                        scaleY = dialogScale
+                        alpha = dialogAlpha
                     },
-                ) { Text("确认") }
-            },
-        )
+            ) {
+                Text("AI-key 设置成功！", style = AuiType.CardTitle)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "现在可以用「检查一下」和「AI 提炼」了。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(
+                        onClick = {
+                            vm.dismissSavedDialog()
+                            onBack()
+                        },
+                    ) { Text("确认") }
+                }
+            }
+        }
     }
 }

@@ -53,6 +53,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.rememberDatePickerState
 import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -454,6 +455,15 @@ fun DisplaySettingsScreen(
                 val detected = vm.detectedEnrollmentYear
                 val overrideYear = prefs.enrollmentYearOverride
                 var yearText by rememberSaveable { mutableStateOf(overrideYear?.toString() ?: "") }
+                // 偏好异步到达（或从别处改过）时把已有入学年回填进输入框，避免看起来像没设置
+                LaunchedEffect(overrideYear) {
+                    val current = yearText.toIntOrNull()
+                    if (overrideYear == null) {
+                        if (yearText.length == 4 && current != null) yearText = ""
+                    } else if (current != overrideYear) {
+                        yearText = overrideYear.toString()
+                    }
+                }
                 val parsedYear = yearText.toIntOrNull()
                 val invalid = yearText.isNotEmpty() &&
                     (yearText.length != 4 || parsedYear == null || parsedYear !in 2000..2100)

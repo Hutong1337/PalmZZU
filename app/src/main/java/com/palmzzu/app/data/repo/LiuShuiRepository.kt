@@ -9,7 +9,9 @@ import com.palmzzu.app.data.liushui.WeChatXlsxParser
 import com.palmzzu.app.domain.LiuShuiTxn
 import com.palmzzu.app.domain.ManualTxnDraft
 import com.palmzzu.app.domain.ManualTxnRules
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
@@ -46,7 +48,9 @@ class LiuShuiRepository(
      * 映射放在这一层（而不是让界面直接拿实体）：`ui` 与 `domain` 都不该知道 Room 实体的存在，
      * 否则分层会被绕过；Room 的 Flow 本身负责变更推送，映射不额外触发查询。
      */
-    fun observeAll(): Flow<List<LiuShuiTxn>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+    fun observeAll(): Flow<List<LiuShuiTxn>> = dao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
 
     suspend fun clear(): Unit = dao.clear()
 
@@ -163,7 +167,27 @@ class LiuShuiRepository(
             )
         }
         val results = dao.insertIgnore(entities)
-        val inserted = results.count { it != -1L }
+        var inserted = 0
+        entities.forEachIndexed { index, entity ->
+            val rowId = results.getOrNull(index)
+            if (rowId != null && rowId != -1L) {
+                inserted++
+            } else {
+                // 同一单号再次导入（如后来发生退款）：刷新金额/退款/状态等账单字段
+                dao.updateBillFields(
+                    id = entity.id,
+                    ts = entity.ts,
+                    direction = entity.direction,
+                    amountCents = entity.amountCents,
+                    counterpart = entity.counterpart,
+                    goods = entity.goods,
+                    type = entity.type,
+                    status = entity.status,
+                    refundCents = entity.refundCents,
+                    counted = entity.counted,
+                )
+            }
+        }
         return ImportOutcome(
             parsed = rows.size,
             inserted = inserted,

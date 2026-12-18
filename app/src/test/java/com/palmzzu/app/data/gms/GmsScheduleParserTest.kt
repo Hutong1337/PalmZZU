@@ -281,6 +281,15 @@ class GmsScheduleParserTest {
         )
     }
 
+    @Test
+    fun `本周课表的多节课程按 ZS 展开全部节次`() {
+        val lesson = GmsClient.WeekLessonDto(KCMC = "数值分析", ZS = "2-17周[连续],第7节,第8节")
+        val out = GmsScheduleSource.lessonsOf(4, lesson)
+        assertEquals(listOf(7, 8), out.map { it.period })
+        assertTrue(out.all { it.weekday == 4 && it.courseName == "数值分析" })
+        assertTrue(GmsScheduleSource.lessonsOf(4, GmsClient.WeekLessonDto(KCMC = "无节次")).isEmpty())
+    }
+
     /** 仅占位：单元测试不联网，本测试类的客户端永远不会真正发请求 */
     private object OkHttpStub {
         val CLIENT = okhttp3.OkHttpClient()

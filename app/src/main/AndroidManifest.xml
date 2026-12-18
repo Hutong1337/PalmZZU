@@ -27,6 +27,13 @@
     <!-- 开机后重排课程提醒闹钟（否则重启后一次性闹钟全没了） -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- 快递取件（可选权限）：扫描收件箱里近 3 天的已读短信提取取件码。
+         运行时按需申请，拒绝时只是不扫短信，不影响通知提取与其它功能；只在本机解析、不上传。 -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- READ_SMS 会被应用商店默认当作「必须有电话功能」。本应用的短信扫描只是可选取件能力，
+         平板 / Wi-Fi 设备同样可以安装，因此明确声明电话功能非必需。 -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- 作业上传：拍照走系统相机，需要先解析出相机包名，才能把 FileProvider 的
          临时输出 Uri 写权限授予它（否则相机保存时报 SecurityException）。
          Android 11+ 没有这段 queries 时 resolveActivity 会被包可见性过滤成 null。 -->
@@ -34,6 +41,13 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- 快递取件：通知监听白名单 6 个包裹（部分系统需要声明才能收到它们的通知） -->
+        <package android:name="com.cainiao.wireless" />
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.sf.activity" />
+        <package android:name="com.fcbox.hivebox" />
     </queries>
 
     <application
@@ -59,6 +73,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 快递取件：通知栏取件码识别（只读白名单 6 个包裹的通知；用户须在系统「通知使用权」里手动开启，
+             未开启时不会启动）。权限由系统绑定以保证只有持 BIND_NOTIFICATION_LISTENER_SERVICE 的
+             服务能被绑定。 -->
+        <service
+            android:name=".data.pickup.sms.PickupNotificationListener"
+            android:exported="true"
+            android:label="取件码识别"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- 应用内更新：把 files/updates/ 下的 APK 以 content:// 交给系统安装器。
              导出=false + 只映射单个子目录，别的私有数据不会被顺手共享出去。 -->

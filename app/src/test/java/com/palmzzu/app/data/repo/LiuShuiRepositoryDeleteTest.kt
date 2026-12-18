@@ -20,8 +20,10 @@ class LiuShuiRepositoryDeleteTest {
     private class FakeDao : LiuShuiTxnDao {
         var lastIds: List<String>? = null
         var clearCalls = 0
+        var insertResult: List<Long> = emptyList()
+        var updated: LiuShuiTxnEntity? = null
 
-        override suspend fun insertIgnore(items: List<LiuShuiTxnEntity>): List<Long> = emptyList()
+        override suspend fun insertIgnore(items: List<LiuShuiTxnEntity>): List<Long> = insertResult
 
         override fun observeAll(): Flow<List<LiuShuiTxnEntity>> = flowOf(emptyList())
 
@@ -37,6 +39,34 @@ class LiuShuiRepositoryDeleteTest {
         }
 
         override suspend fun updateDetails(id: String, source: String, note: String, category: String) = Unit
+
+        override suspend fun updateBillFields(
+            id: String,
+            ts: Long,
+            direction: Int,
+            amountCents: Long,
+            counterpart: String,
+            goods: String,
+            type: String,
+            status: String,
+            refundCents: Long,
+            counted: Boolean,
+        ) {
+            updated = LiuShuiTxnEntity(
+                id = id,
+                source = "alipay",
+                ts = ts,
+                direction = direction,
+                amountCents = amountCents,
+                counterpart = counterpart,
+                goods = goods,
+                type = type,
+                status = status,
+                refundCents = refundCents,
+                counted = counted,
+                importedAt = 0L,
+            )
+        }
     }
 
     @Test
@@ -70,5 +100,23 @@ class LiuShuiRepositoryDeleteTest {
 
         assertEquals(1, dao.clearCalls)
         assertTrue(dao.lastIds == null)
+    }
+
+    @Test
+    fun `重复导入同一单号会刷新退款与金额字段`() = runBlocking {
+        val dao = FakeDao().apply { insertResult = listOf(-1L) }
+        val repo = LiuShuiRepository(dao)
+        val csv = listOf(
+            "交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,成功退款（元）,备注",
+            "2026-12-08 10:00:00,购物,某商城,,蓝牙耳机,支出,100.00,余额宝,交易成功,P1,,20.00,",
+        ).joinToString("\r\n")
+
+        val outcome = repo.importAlipayCsv(csv.toByteArray(Charsets.UTF_8))
+
+        assertEquals(0, outcome.inserted)
+        assertEquals(1, outcome.duplicates)
+        assertEquals("P1", dao.updated?.id)
+        assertEquals(8000L, dao.updated?.amountCents)
+        assertEquals(2000L, dao.updated?.refundCents)
     }
 }

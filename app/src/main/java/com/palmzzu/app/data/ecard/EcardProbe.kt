@@ -183,7 +183,6 @@ class EcardProbe(
             sb.appendLine("HTTP $status，响应 ${text.length} 字符")
             if (text.isNotBlank()) {
                 structure(sb, text)
-                sb.appendLine("原文片段：${text.take(900)}")
             }
         } catch (e: Throwable) {
             sb.appendLine("请求失败：${e.message}")
@@ -192,7 +191,7 @@ class EcardProbe(
         return finish(sb.toString())
     }
 
-    /** 调用一个接口并把「状态码 + 字段结构 + 原文片段」写进报告；返回原文 */
+    /** 调用一个接口并把「状态码 + 脱敏字段结构」写进报告；返回原文（只供内部解析，不输出） */
     private suspend fun section(
         sb: StringBuilder,
         title: String,
@@ -224,7 +223,6 @@ class EcardProbe(
         sb.appendLine("HTTP $status，响应 ${text.length} 字符")
         if (text.isBlank()) return text
         structure(sb, text)
-        sb.appendLine("原文片段：${text.take(600)}")
         return text
     }
 
@@ -272,7 +270,16 @@ class EcardProbe(
                 element.firstOrNull()?.let { flatten(it, "$path[]", out, depth + 1) }
             }
 
-            else -> out.add("$path = ${element.toString().take(48)}")
+            else -> {
+                // 只记字段名与类型，不输出任何值（卡号/学号/姓名/交易流水等一律不落报告与日志）
+                val type = when {
+                    element is kotlinx.serialization.json.JsonPrimitive && element.isString -> "String"
+                    element.toString() == "true" || element.toString() == "false" -> "Boolean"
+                    element.toString() == "null" -> "Null"
+                    else -> "Number"
+                }
+                out.add("$path = <$type>")
+            }
         }
     }
 

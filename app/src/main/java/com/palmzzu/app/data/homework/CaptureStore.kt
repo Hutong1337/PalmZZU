@@ -5,8 +5,10 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.palmzzu.app.domain.homework.CaptureNaming
 import com.palmzzu.app.domain.homework.CaptureShot
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -38,7 +40,7 @@ class CaptureStore(private val context: Context) {
     /** 相机拍完：压缩 → 转存 → 删临时文件。空文件通常意味着系统相机被中途取消。 */
     suspend fun ingest(temp: File): CaptureShot = withContext(Dispatchers.IO) {
         try {
-            val raw = temp.readBytes()
+            val raw = temp.inputStream().use { readCapped(it) }
             if (raw.isEmpty()) throw IOException("相机没有保存照片，请重拍")
             save(ImageCompressor.compress(raw), System.currentTimeMillis())
         } finally {
@@ -48,12 +50,26 @@ class CaptureStore(private val context: Context) {
 
     /** 相册导入：同样压缩后再落盘，避免把 8MB 原图直接传给平台。 */
     suspend fun importFrom(uri: Uri): CaptureShot = withContext(Dispatchers.IO) {
-        val raw = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        val raw = context.contentResolver.openInputStream(uri)?.use { readCapped(it) }
             ?: throw IOException("读不到这张图片，请换一张试试")
-        if (raw.size > MAX_INPUT_BYTES) {
-            throw IOException("图片超过 ${MAX_INPUT_BYTES / (1024 * 1024)}MB，请先压缩")
-        }
         save(ImageCompressor.compress(raw), System.currentTimeMillis())
+    }
+
+    /** 边读边数，超过上限立即中止，避免先整包 readBytes 再校验导致 OOM */
+    private fun readCapped(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > MAX_INPUT_BYTES) {
+                throw IOException("图片超过 ${MAX_INPUT_BYTES / (1024 * 1024)}MB，请先压缩")
+            }
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
     }
 
     /** 最新在前；顺路做清理，失败不影响列表。 */

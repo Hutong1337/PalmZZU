@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import com.palmzzu.app.AppGraph
 import com.palmzzu.app.core.net.HttpClients
 import com.palmzzu.app.domain.homework.FileChooserRequest
 import com.palmzzu.app.domain.homework.HomeworkPlatform
@@ -459,6 +460,30 @@ internal fun rememberHomeworkWebView(
                 override fun onPageFinished(view: WebView?, url: String?) {
                     // 退出页面时 cookie 要落盘，否则进程被杀后登录态丢失。
                     CookieManager.getInstance().flush()
+
+                    // 学习通通知同步：会话只从现有作业 WebView 捕获（不另做登录、不存密码）。
+                    // 对学习通域名页面，把各学习通域名的 Cookie 合并交给会话存储；不阻塞、不抛异常。
+                    runCatching {
+                        val pageHost = runCatching { Uri.parse(url).host }.getOrNull()
+                        if (WebLinkPolicy.isChaoxingHost(pageHost)) {
+                            val cm = CookieManager.getInstance()
+                            val cookies = LinkedHashMap<String, String>()
+                            // 通用域名在前、更具体的域名在后：合并时后者覆盖同名 key
+                            listOf(
+                                "https://i.chaoxing.com/",
+                                "https://mooc1-api.chaoxing.com/",
+                                "https://notice.chaoxing.com/",
+                            ).forEach { domain ->
+                                val header = cm.getCookie(domain)
+                                if (!header.isNullOrBlank()) cookies[domain] = header
+                            }
+                            if (!url.isNullOrBlank()) {
+                                val header = cm.getCookie(url)
+                                if (!header.isNullOrBlank()) cookies[url] = header
+                            }
+                            if (cookies.isNotEmpty()) AppGraph.xuexitongSession.onWebViewCookies(cookies)
+                        }
+                    }
 
                     val target = view ?: return
                     pageUrlState.value(url)

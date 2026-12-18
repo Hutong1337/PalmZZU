@@ -19,10 +19,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SettingsInputAntenna
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -80,6 +82,10 @@ fun CampusScreen(
      */
     onOpenNews: () -> Unit = {},
     onOpenClassReminder: () -> Unit = {},
+    /** 更多 → 校园服务 → 学习通通知（作业、考试与课程通知，只读同步） */
+    onOpenXuexitong: () -> Unit = {},
+    /** 更多 → 校园服务 → 取件码（快递取件；首页组件卡片是主入口，这里保留发现入口） */
+    onOpenPickup: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     /** 更多 → 我要赞助：自愿赞助说明与订单号兑换 */
@@ -163,6 +169,24 @@ fun CampusScreen(
                     "资讯雷达",
                     "五个公开栏目 · 关注主题",
                     onOpenNews,
+                )
+            }
+
+            GroupTitle("校园服务")
+            EntryCard {
+                // 快递取件：入口行保留便于发现（主入口在首页「今日」的组件卡片）
+                Entry(
+                    Icons.Filled.LocalShipping,
+                    "取件码",
+                    "快递取件 · 取件码聚合",
+                    onOpenPickup,
+                )
+                // 学习通通知唯一入口：登录复用作业系统 WebView 的学习通会话，不另做登录
+                Entry(
+                    Icons.Filled.School,
+                    "学习通通知",
+                    "作业、考试与课程通知",
+                    onOpenXuexitong,
                 )
             }
 

@@ -222,7 +222,8 @@ private fun parseYuan(text: String): Long {
     val raw = text.trim()
     if (raw.isEmpty()) return 0
     val v = raw.replace("¥", "").replace(",", "").toDoubleOrNull() ?: return -1
-    if (v < 0 || v > 10_000_000) return -1
+    // "NaN" 能过 toDoubleOrNull，但范围判断对它都为 false，roundToLong 会直接抛异常崩主线程
+    if (!v.isFinite() || v < 0 || v > 10_000_000) return -1
     return (v * 100).roundToLong()
 }
 

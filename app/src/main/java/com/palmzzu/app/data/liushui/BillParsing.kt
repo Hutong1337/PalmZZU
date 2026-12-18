@@ -52,7 +52,10 @@ object BillParsing {
             .trim()
         if (cleaned.isEmpty() || cleaned == "--" || cleaned == "-") return null
         val value = cleaned.toBigDecimalOrNull() ?: return null
-        return value.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        // 超范围/科学计数法（如 1e99）会让 longValueExact 抛异常：按无法识别处理，跳过这一行
+        return runCatching {
+            value.movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        }.getOrNull()
     }
 
     /** 收/支文本 → +1 / -1 / 0。微信的中性交易写 "/"，支付宝写「不计收支」。 */

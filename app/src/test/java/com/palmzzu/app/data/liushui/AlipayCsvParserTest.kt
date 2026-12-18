@@ -131,6 +131,19 @@ class AlipayCsvParserTest {
     }
 
     @Test
+    fun `部分退款按净额入账且保留退款金额`() {
+        val csv = listOf(
+            "交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,成功退款（元）,备注",
+            "2026-12-08 10:00:00,购物,某商城,,蓝牙耳机,支出,100.00,余额宝,交易成功,P1,,20.00,",
+        ).joinToString("\r\n")
+        val result = AlipayCsvParser.parse(csv.toByteArray(Charsets.UTF_8))
+        val row = result.rows.single()
+        assertEquals(8000L, row.amountCents)
+        assertEquals(2000L, row.refundCents)
+        assertTrue(row.counted)
+    }
+
+    @Test
     fun `全额退款成功的扣款不计入支出`() {
         val csv = listOf(
             "交易时间,交易分类,交易对方,对方账号,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注,",

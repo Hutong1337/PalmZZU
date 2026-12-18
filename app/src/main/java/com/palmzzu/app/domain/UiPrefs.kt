@@ -158,6 +158,8 @@ data class UiPrefs(
     val classReminderLeadMinutes: Int = 15,
     /** 迟到超过这个分钟数才丢弃（默认 5，0..60）；0 = 课一开始就丢 */
     val classReminderLateMinutes: Int = 5,
+    /** 学习通新通知提醒开关（默认开；只影响是否弹系统通知，不影响只读同步与通知页列表） */
+    val xuexitongNotifyEnabled: Boolean = true,
     /** 小组件时间显示为节次（「第3-4节」）；false（默认）= 时刻（10:10-11:50） */
     val widgetTimeAsPeriod: Boolean = false,
     /**

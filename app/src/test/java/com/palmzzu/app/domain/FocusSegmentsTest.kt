@@ -321,6 +321,23 @@ class FocusSegmentsTest {
     }
 
     @Test
+    fun `夹在两条真实段中间的补录不打断折叠`() {
+        val chains = FocusSegments.groupAdjacent(
+            listOf(
+                focus(startedAt = at(10), endedAt = at(11), actualSeconds = 3600),
+                focus(id = 99, startedAt = at(11, mi = 0, s = 20), endedAt = at(11, mi = 0, s = 40), actualSeconds = 20),
+                focus(startedAt = at(11, mi = 1), endedAt = at(12), actualSeconds = 3540),
+            ),
+            isBackfilled,
+            zone = zone,
+        )
+        assertEquals(2, chains.size)
+        assertEquals(2, chains[0].records.size)
+        assertEquals(1, chains[1].records.size)
+        assertTrue(isBackfilled(chains[1].records.first()))
+    }
+
+    @Test
     fun `乱序输入输出仍按时间升序`() {
         val later = focus(startedAt = at(11, mi = 1), endedAt = at(12), actualSeconds = 3600)
         val earlier = focus(startedAt = at(10), endedAt = at(11), actualSeconds = 3600)
@@ -448,6 +465,15 @@ class FocusSegmentsTest {
         val (first, second) = FocusSegments.splitAt(splitSource, 3_599_000L)!!
         assertEquals(splitSource.actualSeconds, first.actualSeconds + second.actualSeconds)
         assertTrue(first.actualSeconds >= second.actualSeconds)
+    }
+
+    @Test
+    fun `拆分时暂停时长按占比分摊且总和守恒`() {
+        val source = splitSource.copy(pausedTotalMs = 600_000L)
+        val (first, second) = FocusSegments.splitAt(source, 1_800_000L)!!
+        assertEquals(300_000L, first.pausedTotalMs)
+        assertEquals(300_000L, second.pausedTotalMs)
+        assertEquals(source.pausedTotalMs, first.pausedTotalMs + second.pausedTotalMs)
     }
 
     @Test

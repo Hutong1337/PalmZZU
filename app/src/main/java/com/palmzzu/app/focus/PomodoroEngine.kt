@@ -72,6 +72,9 @@ class PomodoroEngine(
     private var ticker: Job? = null
     private var restored = false
 
+    /** 正在落库的开/换/封口操作：挂起期间拦住重复触发，避免产生两条未封口记录 */
+    private var opBusy = false
+
     init {
         scope.launch {
             prefs.flow.collect { cachedPrefs = it }
@@ -141,17 +144,22 @@ class PomodoroEngine(
         placeKind: String = "",
         placeDetail: String = "",
     ) {
-        if (!_state.value.idle) return
+        if (!_state.value.idle || opBusy) return
+        opBusy = true
         scope.launch {
-            beginPhase(
-                tagId = tagId,
-                tagName = tagName,
-                contextRef = contextRef,
-                plannedSeconds = durationMinutes?.coerceAtLeast(1)?.times(60) ?: 0,
-                endless = durationMinutes == null,
-                placeKind = placeKind,
-                placeDetail = placeDetail,
-            )
+            try {
+                beginPhase(
+                    tagId = tagId,
+                    tagName = tagName,
+                    contextRef = contextRef,
+                    plannedSeconds = durationMinutes?.coerceAtLeast(1)?.times(60) ?: 0,
+                    endless = durationMinutes == null,
+                    placeKind = placeKind,
+                    placeDetail = placeDetail,
+                )
+            } finally {
+                opBusy = false
+            }
         }
     }
 
@@ -194,12 +202,27 @@ class PomodoroEngine(
      */
     fun stop() {
         val s = _state.value.snapshot
-        if (s.idle) return
+        if (s.idle || opBusy) return
+        opBusy = true
         scope.launch {
-            val nowMs = now()
-            val actual = PomodoroClock.elapsedSeconds(s, nowMs)
-            repo.finishSession(s.sessionId, nowMs, actual, completed = false)
-            goIdle(s.tagId, s.tagName, s.contextRef)
+            try {
+                val nowMs = now()
+                val actual = PomodoroClock.elapsedSeconds(s, nowMs)
+                // 暂停中直接结束：当前这段还没结束的暂停也要计入 pausedTotalMs，
+                // 否则「跨度 − 实际」对不上，导出 CSV 的暂停列恒为 0。
+                val pausedTotal = s.pausedTotalMs +
+                    if (s.pausedAt > 0L) (nowMs - s.pausedAt).coerceAtLeast(0L) else 0L
+                repo.finishSession(
+                    s.sessionId,
+                    nowMs,
+                    actual,
+                    completed = false,
+                    pausedTotalMs = pausedTotal,
+                )
+                goIdle(s.tagId, s.tagName, s.contextRef)
+            } finally {
+                opBusy = false
+            }
         }
     }
 
@@ -236,32 +259,41 @@ class PomodoroEngine(
      */
     fun changeSubject(tagId: Long?, tagName: String) {
         val s = _state.value.snapshot
-        if (s.idle) return
+        if (s.idle || opBusy) return
+        opBusy = true
         scope.launch {
-            val boundary = FocusSegments.splitMidSession(
-                startedAt = s.startedAt,
-                now = now(),
-                pausedTotalMs = s.pausedTotalMs,
-                pausedAt = s.pausedAt,
-            )
-            val remaining = if (s.endless) 0 else (s.plannedSeconds - boundary.sealed.actualSeconds).coerceAtLeast(1)
-            repo.finishSession(
-                id = s.sessionId,
-                endedAt = boundary.sealed.endedAt,
-                actualSeconds = boundary.sealed.actualSeconds,
-                completed = false,
-                pausedTotalMs = s.pausedTotalMs,
-            )
-            beginPhase(
-                tagId = tagId,
-                tagName = tagName,
-                contextRef = "", // 换科目后清空课表关联（4.7）
-                plannedSeconds = remaining,
-                endless = s.endless,
-                cancelDoneNotification = false, // 计时不中断，也不动常驻通知
-                startedAtOverride = boundary.newStartedAt,
-                pausedAtOverride = boundary.newPausedAt,
-            )
+            try {
+                val boundary = FocusSegments.splitMidSession(
+                    startedAt = s.startedAt,
+                    now = now(),
+                    pausedTotalMs = s.pausedTotalMs,
+                    pausedAt = s.pausedAt,
+                )
+                val remaining = if (s.endless) 0 else (s.plannedSeconds - boundary.sealed.actualSeconds).coerceAtLeast(1)
+                repo.finishSession(
+                    id = s.sessionId,
+                    endedAt = boundary.sealed.endedAt,
+                    actualSeconds = boundary.sealed.actualSeconds,
+                    completed = false,
+                    pausedTotalMs = s.pausedTotalMs,
+                )
+                beginPhase(
+                    tagId = tagId,
+                    tagName = tagName,
+                    contextRef = "", // 换科目后清空课表关联（4.7）
+                    plannedSeconds = remaining,
+                    endless = s.endless,
+                    cancelDoneNotification = false, // 计时不中断，也不动常驻通知
+                    startedAtOverride = boundary.newStartedAt,
+                    pausedAtOverride = boundary.newPausedAt,
+                    // 换科目只是换标签：本段「响一声」设置与已到点状态要跟着走，
+                    // 否则设置静默丢失、到点后的新段约 1 秒后又提醒一次。
+                    endAlertSound = s.endAlertSound,
+                    endNotified = s.endNotified,
+                )
+            } finally {
+                opBusy = false
+            }
         }
     }
 
@@ -285,27 +317,41 @@ class PomodoroEngine(
     /** 忘停 · 丢弃：整条记录删除 */
     fun resolveForgotStopDiscard() {
         val s = _state.value.snapshot
-        if (s.idle) return
+        if (s.idle || opBusy) return
+        opBusy = true
         scope.launch {
-            repo.deleteSession(s.sessionId)
-            goIdle(s.tagId, s.tagName, s.contextRef)
+            try {
+                repo.deleteSession(s.sessionId)
+                goIdle(s.tagId, s.tagName, s.contextRef)
+            } finally {
+                opBusy = false
+            }
         }
     }
 
     /** 公共路径：按给定结束时刻封口（暂停中封在 pausedAt，同换科目口径）并回空闲 */
     private fun resolveForgotStop(endMs: Long) {
         val s = _state.value.snapshot
-        if (s.idle) return
+        if (s.idle || opBusy) return
+        opBusy = true
         scope.launch {
-            val sealed = FocusSegments.sealAt(s.startedAt, endMs, s.pausedTotalMs, s.pausedAt)
-            repo.finishSession(
-                id = s.sessionId,
-                endedAt = sealed.endedAt,
-                actualSeconds = sealed.actualSeconds,
-                completed = false,
-                pausedTotalMs = s.pausedTotalMs,
-            )
-            goIdle(s.tagId, s.tagName, s.contextRef)
+            try {
+                // 用户改的收尾时刻可能晚于现在（跨午夜补一天后）：未来时间一律钳到当前时刻。
+                val targetEnd = minOf(endMs, now())
+                val sealed = FocusSegments.sealAt(s.startedAt, targetEnd, s.pausedTotalMs, s.pausedAt)
+                val pausedTotal = s.pausedTotalMs +
+                    if (s.pausedAt > 0L) (sealed.endedAt - s.pausedAt).coerceAtLeast(0L) else 0L
+                repo.finishSession(
+                    id = s.sessionId,
+                    endedAt = sealed.endedAt,
+                    actualSeconds = sealed.actualSeconds,
+                    completed = false,
+                    pausedTotalMs = pausedTotal,
+                )
+                goIdle(s.tagId, s.tagName, s.contextRef)
+            } finally {
+                opBusy = false
+            }
         }
     }
 
@@ -340,6 +386,9 @@ class PomodoroEngine(
         startedAtOverride: Long = 0L,
         /** 换科目暂停中：新段继承暂停（pausedAt 不能丢）；0 = 不在暂停 */
         pausedAtOverride: Long = 0L,
+        /** 换科目继承本次「响一声」与已到点状态 */
+        endAlertSound: Boolean = false,
+        endNotified: Boolean = false,
     ) {
         val startedAt = if (startedAtOverride > 0L) startedAtOverride else now()
         val planned = plannedSeconds
@@ -372,6 +421,8 @@ class PomodoroEngine(
             tagName = tagName,
             sessionId = sessionId,
             contextRef = contextRef,
+            endAlertSound = endAlertSound,
+            endNotified = endNotified,
         )
         applySnapshot(snapshot)
         prefs.saveSnapshot(snapshot)

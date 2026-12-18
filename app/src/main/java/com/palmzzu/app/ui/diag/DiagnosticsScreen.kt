@@ -17,8 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,12 +37,18 @@ import androidx.compose.material3.Text
 import com.palmzzu.app.ui.components.AuiTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -48,8 +57,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.BuildConfig
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.TokenStatus
+import com.palmzzu.app.domain.debug.DebugTapUnlock
 import com.palmzzu.app.core.net.HttpClients
 import com.palmzzu.app.reminder.ClassReminderScheduler
+import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.LocalLampTheme
+import com.palmzzu.app.ui.today.TodayModuleEditorSheet
+import com.palmzzu.app.ui.today.TodayModules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -380,8 +394,9 @@ class DiagnosticsViewModel : ViewModel() {
         // 否则会出现"已经退出登录、但研究生课表还能看"的怪状态。
         runCatching { AppGraph.gmsScheduleSource.clear() }
         // 研究生课表缓存也一起清：它是按账号抓的，退出后不该留在设备上
-        // （本科课表随学期走、且与账号绑定方式不同，不在此处处理）
-        viewModelScope.launch {
+        // （本科课表随学期走、且与账号绑定方式不同，不在此处处理）。
+        // 用应用级 scope：logout() 返回后页面立刻销毁，viewModelScope 会被取消导致清不干净。
+        AppGraph.applicationScope.launch {
             runCatching {
                 AppGraph.scheduleRepository.clearTimetable(
                     source = SOURCE_GMS,
@@ -398,17 +413,52 @@ class DiagnosticsViewModel : ViewModel() {
 fun DiagnosticsScreen(
     onBack: () -> Unit,
     onLoggedOut: () -> Unit,
+    onOpenDebug: () -> Unit = {},
     vm: DiagnosticsViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val status = state.status
     val context = LocalContext.current
+    // 调试入口：debug 包默认可见 / release 包默认隐藏；本页标题连点 7 次解锁（持久化到 debug_prefs）。
+    val debugUnlocked by AppGraph.debugRepository.unlocked
+        .collectAsStateWithLifecycle(initialValue = BuildConfig.DEBUG)
+    var unlockTaps by remember { mutableIntStateOf(0) }
+    // 「自定义首页模块」：原首页顶栏的 Tune 图标 → 挪进本页（原「…」入口内），
+    // 读偏好 / 弹层 / 保存逻辑与在首页时完全一致（同一份 UiPrefs、同一个编辑器）。
+    val uiPrefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
+    val moduleLayout = remember(uiPrefs) {
+        TodayModules.resolved(uiPrefs?.todayModuleOrder.orEmpty(), uiPrefs?.todayModulesHidden.orEmpty())
+    }
+    var showModuleEditor by remember { mutableStateOf(false) }
+    val moduleScope = rememberCoroutineScope()
 
     Scaffold(
         topBar = {
             AuiTopBar(
                 title = "登录状态",
                 onBack = onBack,
+                titleContent = {
+                    Text(
+                        text = "登录状态",
+                        style = if (LocalLampTheme.current) AuiType.PageTitle else MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            if (debugUnlocked) return@clickable
+                            val r = DebugTapUnlock.tap(unlockTaps)
+                            unlockTaps = r.count
+                            if (r.unlocked) {
+                                moduleScope.launch {
+                                    AppGraph.debugRepository.setUnlocked(true)
+                                    Toast.makeText(context, "调试入口已解锁", Toast.LENGTH_SHORT).show()
+                                }
+                            } else if (r.hint != null) {
+                                Toast.makeText(context, r.hint, Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                },
             )
         },
     ) { padding ->
@@ -450,6 +500,73 @@ fun DiagnosticsScreen(
                     "打开「图书馆」页一次后会自动捕获会话（登录走学校统一认证，我们不碰密码）"
                 },
             )
+
+            // ── 自定义首页模块（原首页顶栏 Tune 图标迁入：黄色圆圈 → 绿色方框「…」入口）──
+            // 功能不变：点开同一个 TodayModuleEditorSheet，保存仍写 UiPrefs 的 todayModules 偏好。
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showModuleEditor = true }
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column(Modifier.weight(1f)) {
+                        Text("自定义首页模块", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            text = "调整首页卡片的显示与顺序",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                    )
+                }
+            }
+
+            // ── 调试入口（debug 包默认可见 / release 连点标题 7 次解锁；调试页可「隐藏调试入口」）──
+            if (debugUnlocked) {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDebug() }
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Build,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text("调试", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "测试数据种子、快照还原与状态看板",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.outline,
+                        )
+                    }
+                }
+            }
 
             GlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1031,6 +1148,19 @@ fun DiagnosticsScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showModuleEditor) {
+        TodayModuleEditorSheet(
+            layout = moduleLayout,
+            onDismiss = { showModuleEditor = false },
+            onSave = { order, hidden ->
+                showModuleEditor = false
+                moduleScope.launch {
+                    AppGraph.uiPrefsStore.setTodayModules(order, hidden)
+                }
+            },
+        )
     }
 }
 

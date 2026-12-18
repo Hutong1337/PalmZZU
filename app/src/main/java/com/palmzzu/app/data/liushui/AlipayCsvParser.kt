@@ -124,16 +124,23 @@ object AlipayCsvParser {
             // 支付宝把整笔退回的行标记成「全额退款」/「退款成功」，这类扣款不计入支出；
             // 与之配对的收入退款行同样排除，避免支出、收入两头虚增。
             val fullyRefunded = status.contains("全额退款")
+            val refundCents = parseCents(cell(refundCol)) ?: 0L
+            // 部分退款：支出按净额入账（全额退款行上面已排除）；退款金额仍保留供明细展示
+            val netAmountCents = if (direction < 0 && refundCents > 0) {
+                (amountCents - refundCents).coerceAtLeast(0L)
+            } else {
+                amountCents
+            }
             rows += BillParsing.BillRow(
                 id = id,
                 ts = ts,
                 direction = direction,
-                amountCents = amountCents,
+                amountCents = netAmountCents,
                 counterpart = cell(counterpartCol),
                 goods = cell(goodsCol),
                 type = cell(typeCol),
                 status = status,
-                refundCents = parseCents(cell(refundCol)) ?: 0L,
+                refundCents = refundCents,
                 counted = direction != 0 && status.contains("成功") && !fullyRefunded,
             )
         }
