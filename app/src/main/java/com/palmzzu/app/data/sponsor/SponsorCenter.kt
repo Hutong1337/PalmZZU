@@ -1,6 +1,7 @@
 package com.palmzzu.app.data.sponsor
 
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.domain.AppTheme
 import com.palmzzu.app.domain.RedeemResult
 import com.palmzzu.app.domain.ThemePreset
 import java.time.Duration
@@ -23,7 +24,7 @@ import kotlinx.coroutines.launch
  * 拿到几个 `StateFlow` 与两个方法，和 `UpdateCenter` 是同一种写法。
  *
  * 与 `SponsorStore` 的分工：
- *  · Store —— 真相，落在 DataStore，决定更新走哪条源；
+ *  · Store —— 真相，落在 DataStore，决定是否显示赞助者标识与感谢性权益；
  *  · Center —— 给界面看的投影 + 兑换动作，含"进行中"与"上次结果"两个瞬时状态。
  */
 object SponsorCenter {
@@ -111,9 +112,14 @@ object SponsorCenter {
      * 这里把选择清回默认，让 App、桌面小组件（它们直接读 prefs）一起回落。
      */
     private suspend fun revokeThemeIfNeeded() {
-        val preset = runCatching { AppGraph.uiPrefsStore.flow.first().themePreset }.getOrNull()
-        if (preset == ThemePreset.LAMP) {
+        val prefs = runCatching { AppGraph.uiPrefsStore.flow.first() }.getOrNull() ?: return
+        if (prefs.themePreset == ThemePreset.LAMP) {
             runCatching { AppGraph.uiPrefsStore.setThemePreset(ThemePreset.DYNAMIC) }
+        }
+        // AUI-2.0（旧「掌灯」主题）仍是赞助者专属：到期立即写回免费默认 AUI-1.0，
+        // 让 App、桌面小组件与所有直接读 prefs 的地方一起回落。
+        if (prefs.appTheme == AppTheme.AUI_2_0) {
+            runCatching { AppGraph.uiPrefsStore.setAppTheme(AppTheme.AUI_1_0) }
         }
     }
 

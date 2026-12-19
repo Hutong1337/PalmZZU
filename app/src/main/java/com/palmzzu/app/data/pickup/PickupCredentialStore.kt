@@ -73,21 +73,32 @@ class PickupCredentialStore(context: Context) : PickupCredentialDataSource {
         result
     }
 
-    override suspend fun save(credential: PickupCredential) = withContext(Dispatchers.IO) {
-        val stored = StoredPickupCredential(
-            token = credential.token,
-            extra = credential.extra,
-            capturedAt = credential.capturedAt,
-        )
-        prefs.edit().putString(credential.source.name, json.encodeToString(StoredPickupCredential.serializer(), stored)).apply()
+    override suspend fun save(credential: PickupCredential) {
+        withContext(Dispatchers.IO) {
+            val stored = StoredPickupCredential(
+                token = credential.token,
+                extra = credential.extra,
+                capturedAt = credential.capturedAt,
+            )
+            prefs.edit()
+                .putString(credential.source.name, json.encodeToString(StoredPickupCredential.serializer(), stored))
+                .commit()
+            Unit
+        }
     }
 
-    override suspend fun clear(source: PickupSource) = withContext(Dispatchers.IO) {
-        prefs.edit().remove(source.name).apply()
+    override suspend fun clear(source: PickupSource) {
+        withContext(Dispatchers.IO) {
+            prefs.edit().remove(source.name).commit()
+            Unit
+        }
     }
 
-    override suspend fun clearAll() = withContext(Dispatchers.IO) {
-        prefs.edit().clear().apply()
+    override suspend fun clearAll() {
+        withContext(Dispatchers.IO) {
+            prefs.edit().clear().commit()
+            Unit
+        }
     }
 
     private companion object {

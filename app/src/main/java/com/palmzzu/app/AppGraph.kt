@@ -111,7 +111,15 @@ object AppGraph {
     val uiPrefsStore: UiPrefsStore by lazy { UiPrefsStore(appContext) }
 
     /**
-     * 「赞助者」状态：决定更新默认走 GitHub 还是 CNB 国内镜像（见 `UpdateClient.fetch`）。
+     * 应用内近期操作/行为日志（「更多 → 系统 → 导出日志」的数据源）。
+     * 仅写入本机私有目录，不收集请求头、Cookie、密码、手机号等敏感信息。
+     */
+    val appLogStore: com.palmzzu.app.data.log.AppLogStore by lazy {
+        com.palmzzu.app.data.log.AppLogStore(appContext)
+    }
+
+    /**
+     * 「赞助者」状态：仅用于赞助者标识与专属主题等感谢性内容，不参与更新渠道选择。
      * 无后端，状态只在本机；有效期 4 年，与档位说明一致。
      */
     val sponsorStore: SponsorStore by lazy { SponsorStore(appContext) }
@@ -377,6 +385,17 @@ object AppGraph {
             notifyEnabled = { uiPrefsStore.flow.first().xuexitongNotifyEnabled },
             clock = System::currentTimeMillis,
             scope = applicationScope,
+        )
+    }
+
+    /**
+     * 学习通定位签到仓库（签到页用；与通知仓库共用同一个 `xuexitongSession` 实例，
+     * NeedLogin 会回写同一个过期标记）。只读课程/活动 + 定位签到，不含登录与账号存储。
+     */
+    val xuexitongSignRepository: com.palmzzu.app.data.repo.XuexitongSignRepository by lazy {
+        com.palmzzu.app.data.repo.XuexitongSignRepository(
+            client = com.palmzzu.app.data.xuexitong.XuexitongSignClient(HttpClients.xuexitong),
+            session = xuexitongSession,
         )
     }
 

@@ -87,6 +87,20 @@ fun NewsDetailScreen(
     onOpenOriginal: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (com.palmzzu.app.ui.theme.LocalDuiTheme) {
+        DuiNewsDetailScreen(
+            article = article,
+            loading = loading,
+            error = error,
+            aiLoading = aiLoading,
+            onOpenAi = onOpenAi,
+            onRetryDetail = onRetryDetail,
+            onBack = onBack,
+            onOpenOriginal = onOpenOriginal,
+            modifier = modifier,
+        )
+        return
+    }
     val motionScale = LocalMotionScale.current
     // 4 秒还没回来就提示可以读摘要/打开原文，避免看起来像卡死。
     var slow by remember(article.id) { mutableStateOf(false) }

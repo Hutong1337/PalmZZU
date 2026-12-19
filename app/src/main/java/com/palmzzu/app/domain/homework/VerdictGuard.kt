@@ -3,37 +3,57 @@ package com.palmzzu.app.domain.homework
 /**
  * 判题结论的自洽性校验。
  *
- * 真机实测的那次：AI 把学生答案判成「错」，写的理由是「学生把分母去掉，写成
- * f(x)=x+√(1-x²)arcsin x」，但它自己给出的「关键结果」一字不差也是这个式子 ——
- * 学生其实做对了，AI 只是「必须挑出点毛病」。
- *
- * 模型自己写下的两个最终答案是最可靠的证据，所以这里用它来兜底：
- *  - 学生答案与 AI 自己的答案等价 → 强制判对；
- *  - 判错却既说不出错在哪、也给不出正确结果 → 降级为「看不清」而不是硬判错。
+ * 旧版把“最终答案等价”当成唯一真相，结果把“答案碰巧对了但步骤明显有错”的题
+ * 强行改判成 right 并抹掉错点。v2 的约束：
+ *  - 最终答案等价 + 有具体过程错点 → 改判 RIGHT_WITH_PROCESS_ISSUE，**保留**错点与详解；
+ *  - 最终答案等价 + 没有过程错点（模型无依据判 wrong）→ 改判 RIGHT，并清掉矛盾的详解；
+ *  - 判错却既说不出错在哪、也给不出正确结果 → 降级 UNCERTAIN；
+ *  - 等价器只能证明“相等”，返回 false 不代表数学上不等价，因此不据此反推改判 RIGHT/UNCERTAIN。
  */
 object VerdictGuard {
 
-    fun reconcile(verdict: CheckVerdict): CheckVerdict {
-        if (verdict.verdict != Verdict.WRONG) return verdict
+    fun reconcile(verdict: CheckVerdict): CheckVerdict = when (verdict.verdict) {
+        Verdict.WRONG -> reconcileWrong(verdict)
+        Verdict.RIGHT_WITH_PROCESS_ISSUE -> reconcileProcessIssue(verdict)
+        Verdict.RIGHT, Verdict.UNCERTAIN -> verdict
+    }
 
-        // 判错但两个最终答案一样：这是自相矛盾，按「对」处理。
-        if (equivalent(verdict.studentFinal, verdict.myFinal)) {
+    private fun reconcileWrong(verdict: CheckVerdict): CheckVerdict {
+        val sameFinal = equivalent(verdict.studentFinal, verdict.myFinal)
+        if (sameFinal && verdict.errorLocation.isNotBlank()) {
+            // 学生最终答案对，但模型明确指出了具体过程错误：保留证据，改成过程提示，不判全对。
+            return verdict.copy(verdict = Verdict.RIGHT_WITH_PROCESS_ISSUE)
+        }
+        if (sameFinal) {
+            // 判错却既没有错点，最终答案又与学生相同：这是模型自相矛盾，按“对”处理。
+            // 详解若还在讲错误，会和结论打架，一并清空，由 UI 提示可重新生成。
             return verdict.copy(
                 verdict = Verdict.RIGHT,
                 errorLocation = "",
                 corrected = "",
                 hint = "",
+                detailedExplanation = "",
             )
         }
-
-        // 判错却没有任何依据：宁可不判，也别冤枉。
         if (verdict.errorLocation.isBlank() && verdict.corrected.isBlank()) {
+            // 判错却没有任何依据：宁可不判，也别冤枉。
             return verdict.copy(
                 verdict = Verdict.UNCERTAIN,
                 hint = "这一张看得不太准，建议自己再对一遍关键步骤",
             )
         }
+        return verdict
+    }
 
+    private fun reconcileProcessIssue(verdict: CheckVerdict): CheckVerdict {
+        if (verdict.errorLocation.isBlank()) {
+            // 过程提示必须能指出具体哪一步；指不出来就不成立。
+            return verdict.copy(
+                verdict = Verdict.RIGHT,
+                corrected = "",
+                hint = verdict.hint.ifBlank { "" },
+            )
+        }
         return verdict
     }
 

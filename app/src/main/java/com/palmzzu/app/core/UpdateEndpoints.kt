@@ -7,27 +7,27 @@ package com.palmzzu.app.core
  * 不必在一堆字符串里找。历史上仓库地址曾散落在 `AppUpdate`、`AboutScreen`、`release.sh`
  * 三处，改一处忘一处就会「更新永远说已是最新」。
  *
- * ## 唯一发版平台：GitHub Releases
+ * ## 更新渠道：CNB 国内镜像优先，GitHub 自动回退
  *
- * - 版本检测走 `api.github.com/.../releases/latest`（公开仓不需要 token；
- *   未登录限 60 次/小时/IP，所以客户端有 24 小时节流）。
- * - APK 下载走 Release 资产直链（GitHub CDN）。
+ * - **默认探测走 CNB 清单** [CNB_MANIFEST]（raw 文件，公开仓匿名可读）；
+ *   网络失败、非 2xx、解析失败或清单没有可用安装包时，自动回退 GitHub
+ *   `api.github.com/.../releases/latest`（公开仓不需要 token；未登录限 60 次/小时/IP）。
+ * - **默认下载走 CNB 镜像**，附件名固定为 [CNB_APK_NAME]；镜像下载/校验失败时，
+ *   下载器自动换下一个 GitHub Release 资产直链。
  * - 所有「打不开 / 下载失败」的兜底跳转统一到 [RELEASES_PAGE]。
  *
- * ## 国内镜像：CNB 公开镜像仓（只同步，不发版；仅赞助者使用）
+ * ## 定位：CNB 是面向所有用户开放的镜像渠道
  *
- * 强约束（与 README「赞助」「关于」页口径一致）：
- * - **默认源是 GitHub**；只有**赞助者**才把镜像作为默认下载源；
- * - 非赞助者不提供镜像入口，客户端也不会为非赞助者拼任何镜像地址；
- * - 镜像**不早于、不优先、不独占**，版本号一律以 GitHub 为准，只同步同一份字节。
- *
- * 落点：镜像按 GitHub 的**同名 tag** 建 Release，附件名固定为 [CNB_APK_NAME]；
- * 哈希与签名仍由 `UpdateVerifier` 的 SHA-256 / 包名签名 / versionCode 三层校验兜底。
+ * - 更新渠道不再与赞助者身份挂钩：所有用户默认优先 CNB，失败自动回退 GitHub。
+ * - 镜像**只同步 GitHub Releases 上已发布的版本**，不早于、不独占、不构成第二个发版源；
+ *   版本以 GitHub 发布为准，客户端默认读取镜像清单，清单不可用或失效时回退 GitHub API。
+ * - 镜像按 GitHub 的**同名 tag** 建 Release，附件名固定为 [CNB_APK_NAME]；
+ *   哈希与签名仍由 `UpdateVerifier` 的 SHA-256 / 包名签名 / versionCode 三层校验兜底。
  *
  * 资产直链格式（匿名可下，302 到 `asset.cnb.cool`）：
  * `https://cnb.cool/{slug}/-/releases/download/{tag}/{file}`
  *
- * [CNB_REPO_SLUG] 留空即整体关闭镜像链路（探测与下载都不会碰 CNB），
+ * [CNB_REPO_SLUG] 留空即整体关闭镜像链路（探测与下载都不会碰 CNB，只用 GitHub），
  * 停用镜像不需要改调用方。
  */
 object UpdateEndpoints {
@@ -53,7 +53,7 @@ object UpdateEndpoints {
      * 镜像清单（raw 文件，main 分支）。
      *
      * 为什么用 raw 而不是 Release 附件：清单要能被「只查版本、不下载」的场景低成本读取，
-     * 且必须在 `api.github.com` 不可达时也能拿到版本信息（否则国内用户永远「已是最新」）。
+     * 作为默认探测源，在 `api.github.com` 不可达或限流时也能拿到版本信息。
      *
      * CNB 对不存在的 raw 文件会返回 200 + 404 页面，所以解析端必须校验内容，
      * 见 `UpdateParsers.parseCnbManifest`。
@@ -81,6 +81,20 @@ object UpdateEndpoints {
      */
     fun cnbApkUrl(tag: String, fileName: String): String =
         "$CNB_SITE/$CNB_REPO_SLUG/-/releases/download/$tag/${encodePathSegment(fileName)}"
+
+    /**
+     * GitHub Release 的 APK 资产直链（CNB 镜像失败时的回退下载源）。
+     *
+     * 资产名与 `scripts/release.sh` 的 `APK_NAME="PalmZZU-${VERSION_NAME}.apk"` 保持一致：
+     * 同一版本的 GitHub 资产与 CNB 镜像附件字节相同，共用清单/接口提供的 SHA-256 校验。
+     */
+    fun githubApkUrl(tag: String, version: String): String =
+        "https://github.com/$OWNER_REPO/releases/download/${encodePathSegment(tag)}/" +
+            "PalmZZU-${encodePathSegment(version)}.apk"
+
+    /** GitHub Release 页面（回退下载源与浏览器兜底入口） */
+    fun githubReleasePage(tag: String): String =
+        "https://github.com/$OWNER_REPO/releases/tag/${encodePathSegment(tag)}"
 
     /** 路径段的最小转义：文件名由发布脚本控制，只可能出现空格这类字符 */
     private fun encodePathSegment(raw: String): String =

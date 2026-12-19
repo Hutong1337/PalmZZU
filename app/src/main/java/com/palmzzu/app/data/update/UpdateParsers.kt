@@ -54,8 +54,9 @@ object UpdateParsers {
     /**
      * 解析国内镜像仓的 `latest.json`（CNB raw 文件）。
      *
-     * 只能在 `api.github.com` 不可达时兜底使用，**不得用它判断「镜像有更新的版本」**：
-     * 镜像按 GitHub 的同名 tag 同步，版本号仍以 GitHub 为准。
+     * 客户端默认探测源：CNB 网络失败、非 2xx、内容无效或清单没有可用安装包时，
+     * 由 `UpdateClient` 自动回退 GitHub `releases/latest`。镜像按同名 tag 同步 GitHub
+     * 上已发布的版本，不构成第二个发版源。
      *
      * 清单格式（发布脚本生成，见 `scripts/sync-cnb.sh`）：
      * ```json
@@ -112,8 +113,8 @@ object UpdateParsers {
     /**
      * 下载源标签。
      *
-     * 现在有 GitHub 与 CNB 国内镜像两个平台；保留这个函数是为了文案能说清
-     * 「这一份是从哪儿下的」，也避免把标签写死在 UI 里。
+     * 下载源标签：CNB 国内镜像是所有用户默认优先的更新源，GitHub 是失败时的回退源；
+     * 保留这个函数是为了失败提示能说清「从哪儿下的」，也避免把标签写死在 UI 里。
      */
     fun labelOf(url: String): String = when {
         url.contains("cnb.cool", ignoreCase = true) -> "国内镜像"

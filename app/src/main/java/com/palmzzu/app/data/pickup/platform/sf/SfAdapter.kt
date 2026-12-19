@@ -93,7 +93,9 @@ class SfAdapter : PlatformAdapter {
     }
 
     private fun requireData(obj: JsonObject): JsonElement? {
-        val ok = obj.bool("success") == true || (obj.str("code") ?: "200") == "200"
+        val success = obj.bool("success")
+        val code = obj.str("code")
+        val ok = success == true || (success == null && (code ?: "200") == "200")
         if (!ok) {
             val code = obj.str("code").orEmpty()
             if (code == "e-mini_200_B_101") throw PickupError.NeedsRelogin(PickupSource.SF)

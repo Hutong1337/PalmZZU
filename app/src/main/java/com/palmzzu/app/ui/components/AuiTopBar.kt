@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -30,8 +31,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiIconButton
+import com.palmzzu.app.ui.components.ai.AiButtonVariant
+import com.palmzzu.app.ui.components.dui.DuiTopBar
+import com.palmzzu.app.ui.components.dui.DuiTopBarAction
+import com.palmzzu.app.ui.theme.AiSize
+import com.palmzzu.app.ui.theme.AiType
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.AuiSpacing
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /**
@@ -49,6 +57,45 @@ fun AuiTopBar(
     titleContent: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    if (LocalDuiTheme) {
+        if (titleContent == null) {
+            DuiTopBar(
+                title = title.orEmpty(),
+                modifier = modifier,
+                onBack = onBack,
+                actions = actions,
+            )
+        } else {
+            val scheme = MaterialTheme.colorScheme
+            Row(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .then(if (transparent) Modifier else Modifier.background(scheme.surface))
+                    .statusBarsPadding()
+                    .height(AiSize.TopBar)
+                    .padding(start = if (onBack != null) 4.dp else 16.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    AiIconButton(
+                        onClick = onBack,
+                        contentDescription = "返回",
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        variant = AiButtonVariant.Ghost,
+                        size = AiSize.Touch,
+                    )
+                }
+                Box(
+                    modifier = Modifier.weight(1f).padding(start = if (onBack != null) 2.dp else 0.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    titleContent()
+                }
+                actions()
+            }
+        }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
@@ -114,6 +161,15 @@ fun AuiTopBarAction(
     /** 未读 / 有新内容角标：图标右上角一枚 8dp 小圆点（与「更多」页 Entry 的红点同规格） */
     badge: Boolean = false,
 ) {
+    if (LocalDuiTheme) {
+        DuiTopBarAction(
+            icon = icon,
+            contentDescription = contentDescription,
+            onClick = onClick,
+            badge = badge,
+        )
+        return
+    }
     IconButton(
         onClick = onClick,
         modifier = Modifier.size(AuiSize.Touch),

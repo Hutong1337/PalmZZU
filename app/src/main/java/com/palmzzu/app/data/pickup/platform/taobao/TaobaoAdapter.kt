@@ -60,6 +60,9 @@ class TaobaoAdapter : PlatformAdapter {
         payload: Map<String, String>,
     ): PickupCredential = loginClient.login(phone.trim(), code.trim())
 
+    override suspend fun completeVerification(cookies: Map<String, String>): PickupCredential =
+        loginClient.completeVerification(cookies)
+
     override suspend fun checkAlive(credential: PickupCredential): Boolean = try {
         if (credential.extra["unb"].isNullOrBlank()) throw PickupError.NeedsRelogin(PickupSource.TAOBAO)
         val data = mtop.request(credential, API_ALIVE_PROBE, "1.0", "{}")
@@ -69,6 +72,9 @@ class TaobaoAdapter : PlatformAdapter {
     } catch (_: PickupError.Parse) {
         true
     }
+
+    override fun updatedCredential(credential: PickupCredential): PickupCredential =
+        mtop.updatedCredential(credential)
 
     private fun parseTime(raw: String?): Long? {
         if (raw.isNullOrBlank()) return null

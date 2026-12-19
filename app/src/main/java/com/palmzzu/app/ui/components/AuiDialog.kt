@@ -2,6 +2,9 @@ package com.palmzzu.app.ui.components
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,13 +21,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.palmzzu.app.ui.theme.AiRadius
 import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
+import com.palmzzu.app.ui.theme.rememberAiColors
 
 @Composable
 fun AuiDialog(
@@ -59,6 +66,30 @@ fun AuiDialogCard(
         animationSpec = motionTween(200, motionScale),
         label = "dialogAlpha",
     )
+    if (LocalDuiTheme) {
+        val colors = rememberAiColors(minCardAlpha = 0.88f)
+        val shape = RoundedCornerShape(AiRadius.Panel)
+        Box(
+            modifier = modifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 340.dp)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
+                .clip(shape)
+                .background(colors.heroFill.copy(alpha = 0.98f))
+                .border(1.dp, colors.hairline, shape),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                content = content,
+            )
+        }
+        return
+    }
     Surface(
         modifier = modifier
             .padding(horizontal = 24.dp)

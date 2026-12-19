@@ -48,32 +48,38 @@ internal suspend fun saveShotToGallery(context: Context, file: File, prefix: Str
     }
 
 /**
- * 把 WebView 当前可见区域画成 PNG 存进相册。
+ * 把 WebView 当前可见区域画成 Bitmap（调用方负责 recycle）。
  *
  * 用 `draw(canvas)` 而不是 `PixelCopy`：PixelCopy 只能截窗口区域，
  * 在 Compose 里还得自己算 WebView 在窗口中的偏移，出错时截到的是顶栏和底栏。
+ * WebView 只在主线程绘制，因此这里切回 Main。
  */
-internal suspend fun captureWebViewToGallery(
-    context: Context,
-    webView: WebView,
-    prefix: String = "PalmZZU_screen",
-): Boolean {
-    val bitmap = withContext(Dispatchers.Main) {
+internal suspend fun captureWebViewBitmap(webView: WebView): Bitmap? =
+    withContext(Dispatchers.Main) {
         if (webView.width <= 0 || webView.height <= 0) return@withContext null
         runCatching {
             val target = Bitmap.createBitmap(webView.width, webView.height, Bitmap.Config.ARGB_8888)
             webView.draw(Canvas(target))
             target
         }.getOrNull()
-    } ?: return false
-
-    val bytes = withContext(Dispatchers.IO) {
-        ByteArrayOutputStream().use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            stream.toByteArray()
-        }
     }
-    val saved = writeImageToGallery(context, bytes, prefix)
-    withContext(Dispatchers.Main) { bitmap.recycle() }
-    return saved
+
+/** 把 WebView 当前可见区域画成 PNG 存进相册（「一键截图」菜单用）。 */
+internal suspend fun captureWebViewToGallery(
+    context: Context,
+    webView: WebView,
+    prefix: String = "PalmZZU_screen",
+): Boolean {
+    val bitmap = captureWebViewBitmap(webView) ?: return false
+    return try {
+        val bytes = withContext(Dispatchers.IO) {
+            ByteArrayOutputStream().use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+                stream.toByteArray()
+            }
+        }
+        writeImageToGallery(context, bytes, prefix)
+    } finally {
+        bitmap.recycle()
+    }
 }

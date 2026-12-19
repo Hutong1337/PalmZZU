@@ -1,6 +1,7 @@
 package com.palmzzu.app.core.net
 
 import com.palmzzu.app.BuildConfig
+import com.palmzzu.app.core.log.AppLog
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -59,20 +60,30 @@ object HttpClients {
         }
     }
 
-    /** 只打印方法 + URL（**不含请求头与响应体**，避免把 token 写进日志） */
+    /**
+     * 只记录方法 + 路径 + 状态码（**不含查询参数、请求头与响应体**，避免把 token / 手机号写进日志）。
+     * 除 debug 的 logcat 外，同时写入应用内近期日志，供「更多 → 导出日志」导出。
+     */
     private class SafeLogInterceptor : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
+            val path = request.url.encodedPath
             val response = try {
                 chain.proceed(request)
             } catch (e: Exception) {
-                android.util.Log.w("PalmZZU", "${request.method} ${request.url.encodedPath} 失败: ${e.javaClass.simpleName}")
+                val line = "${request.method} $path 失败: ${e.javaClass.simpleName}"
+                AppLog.behavior("NET", line)
+                if (BuildConfig.DEBUG) android.util.Log.w("PalmZZU", line)
                 throw e
             }
-            android.util.Log.d(
-                "PalmZZU",
-                "${request.method} ${request.url.encodedPath} → ${response.code} (${response.body?.contentLength() ?: -1}B)",
-            )
+            val line = "${request.method} $path → ${response.code}"
+            AppLog.behavior("NET", line)
+            if (BuildConfig.DEBUG) {
+                android.util.Log.d(
+                    "PalmZZU",
+                    "$line (${response.body?.contentLength() ?: -1}B)",
+                )
+            }
             return response
         }
     }
@@ -85,7 +96,7 @@ object HttpClients {
         .retryOnConnectionFailure(true)
         .addInterceptor(HeaderInterceptor())
         .addInterceptor(RateLimitInterceptor(minIntervalMs))
-        .apply { if (BuildConfig.DEBUG) addInterceptor(SafeLogInterceptor()) }
+        .addInterceptor(SafeLogInterceptor())
 
     /** CAS 统一认证：不需要 cookie 持久化，不需要跟随重定向 */
     val cas: OkHttpClient by lazy {
@@ -143,7 +154,7 @@ object HttpClients {
             .followRedirects(true)
             .retryOnConnectionFailure(true)
             .addInterceptor(HeaderInterceptor())
-            .apply { if (BuildConfig.DEBUG) addInterceptor(SafeLogInterceptor()) }
+            .addInterceptor(SafeLogInterceptor())
             .build()
     }
 }

@@ -29,10 +29,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.dui.DuiIconTile
+import com.palmzzu.app.ui.theme.AiRadius
+import com.palmzzu.app.ui.theme.AiType
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiRadius
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.AuiSpacing
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 @Composable
@@ -43,6 +47,10 @@ fun AuiIconTile(
     container: Color = MaterialTheme.colorScheme.primary.copy(alpha = AuiAlpha.Tint),
     size: Dp = AuiSize.IconTile,
 ) {
+    if (LocalDuiTheme) {
+        DuiIconTile(icon = icon, modifier = modifier, size = 36.dp)
+        return
+    }
     Box(
         modifier = modifier
             .size(size)
@@ -81,6 +89,62 @@ fun AuiListRow(
 ) {
     val shownSubtitle = subtitle?.takeIf {
         alwaysShowSubtitle || LocalShowDescriptions.current
+    }
+    if (LocalDuiTheme) {
+        val scheme = MaterialTheme.colorScheme
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 62.dp)
+                .clip(RoundedCornerShape(AiRadius.Md))
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(role = Role.Button, onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                leading != null -> leading()
+                icon != null -> DuiIconTile(icon = icon, size = 36.dp)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = AiType.RowTitle,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (shownSubtitle != null) {
+                    Text(
+                        text = shownSubtitle,
+                        style = AiType.Meta,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (trailing != null) {
+                trailing()
+            } else if (showChevron && onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        return
     }
     Row(
         modifier = modifier

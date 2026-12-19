@@ -53,6 +53,7 @@ import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.RelativeTime
 import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.ui.components.rememberSheetDismiss
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import kotlinx.coroutines.launch
 
 private val SheetMaxHeight = 600.dp
@@ -72,6 +73,21 @@ internal fun NewsAiDetailSheet(
     onOpenOriginal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (LocalDuiTheme) {
+        NewsAiDetailDuiSheet(
+            summary = summary,
+            loading = loading,
+            error = error,
+            model = model,
+            at = at,
+            configured = configured,
+            onGenerate = onGenerate,
+            onOpenSettings = onOpenSettings,
+            onOpenOriginal = onOpenOriginal,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     // 不保留半展开档：返回手势一次就把弹层关掉，再退详情。
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     // 标题栏关闭按钮：先播 hide 退场再清父状态；手势/返回由 M3 自己 hide 后回调 onDismiss。
@@ -192,6 +208,18 @@ internal fun NewsAiOverviewSheet(
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    if (LocalDuiTheme) {
+        NewsAiOverviewDuiSheet(
+            overview = overview,
+            articles = articles,
+            currentFilterKey = currentFilterKey,
+            configured = configured,
+            onRegenerate = onRegenerate,
+            onOpenSettings = onOpenSettings,
+            onDismiss = onDismiss,
+        )
+        return
+    }
     val newCount = if (overview.text != null) {
         overviewNewCount(overview.feedIds, articles)
     } else {

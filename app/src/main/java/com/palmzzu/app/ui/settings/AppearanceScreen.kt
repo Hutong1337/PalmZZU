@@ -14,6 +14,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -51,7 +53,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import com.palmzzu.app.ui.components.AuiColorSwatchGrid
+import com.palmzzu.app.ui.components.AuiFilterChip
 import com.palmzzu.app.ui.components.AuiTopBar
+import com.palmzzu.app.ui.components.ai.AiSwitch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,22 +69,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.domain.AppTheme
 import com.palmzzu.app.domain.DarkContrast
 import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.ThemePreset
-import com.palmzzu.app.domain.ThemeStyle
 import com.palmzzu.app.domain.UiPrefs
+import com.palmzzu.app.domain.effectiveTheme
 import com.palmzzu.app.ui.components.RoundSlider
 import com.palmzzu.app.ui.schedule.ScheduleBackground
 import com.palmzzu.app.ui.schedule.rememberScheduleBackground
+import com.palmzzu.app.ui.theme.AiRadius
 import com.palmzzu.app.ui.theme.AppBackground
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.MaterialYouScheme
+import com.palmzzu.app.ui.theme.rememberAiColors
 import com.palmzzu.app.ui.theme.rememberAppColorScheme
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
 import kotlin.math.roundToInt
@@ -105,7 +116,7 @@ private fun ThemePreset.label(): String = when (this) {
     ThemePreset.AMBER -> "琥珀"
     ThemePreset.PINK -> "玫红"
     ThemePreset.GRAPHITE -> "石墨"
-    ThemePreset.LAMP -> "掌灯（赞助者）"
+    ThemePreset.LAMP -> "掌灯色"
 }
 
 private fun DarkMode.label(): String = when (this) {
@@ -135,8 +146,8 @@ class AppearanceViewModel : ViewModel() {
         viewModelScope.launch { store.setThemePreset(preset) }
     }
 
-    fun setThemeStyle(style: ThemeStyle) {
-        viewModelScope.launch { store.setThemeStyle(style) }
+    fun setAppTheme(theme: AppTheme) {
+        viewModelScope.launch { store.setAppTheme(theme) }
     }
 
     fun setDarkMode(mode: DarkMode) {
@@ -202,7 +213,7 @@ class AppearanceViewModel : ViewModel() {
  * 点一下**立刻全局生效**（主题在 MainActivity 上，改完整个 App 立刻重绘），
  * 所以每行左边那组色块本身就是预览色，不用再单独做一块预览区。
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppearanceScreen(
     onBack: () -> Unit,
@@ -229,6 +240,8 @@ fun AppearanceScreen(
     } else {
         prefs.themePreset
     }
+    // 主题三选：AUI-1.0（默认，免费）、DUI-1.0（可选，免费）、AUI-2.0（旧掌灯，赞助者专属）
+    val selectedTheme = effectiveTheme(prefs.appTheme, isSponsor)
     val scheduleBg = rememberScheduleBackground(
         context = context,
         path = prefs.backgroundPath,
@@ -258,7 +271,11 @@ fun AppearanceScreen(
         }
     }
 
+    val isDui = LocalDuiTheme
+    val duiColors = rememberAiColors(minCardAlpha = 0.88f)
+    val duiPanelShape = RoundedCornerShape(AiRadius.Panel)
     Scaffold(
+        containerColor = if (isDui) Color.Transparent else MaterialTheme.colorScheme.background,
         topBar = {
             AuiTopBar(
                 title = "外观设置",
@@ -270,6 +287,17 @@ fun AppearanceScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .then(
+                    if (isDui) {
+                        Modifier
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clip(duiPanelShape)
+                            .background(duiColors.heroFill.copy(alpha = 0.92f))
+                            .border(1.dp, duiColors.hairline, duiPanelShape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -279,25 +307,34 @@ fun AppearanceScreen(
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = prefs.themeStyle == ThemeStyle.DEFAULT,
-                    onClick = { vm.setThemeStyle(ThemeStyle.DEFAULT) },
-                    label = { Text("默认") },
-                )
-                if (isSponsor) {
-                    FilterChip(
-                        selected = prefs.themeStyle == ThemeStyle.LAMP,
-                        onClick = { vm.setThemeStyle(ThemeStyle.LAMP) },
-                        label = { Text("掌灯") },
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val themeOptions = buildList {
+                    add(Triple(AppTheme.AUI_1_0, "AUI-1.0", "theme_option_aui1"))
+                    add(Triple(AppTheme.DUI_1_0, "DUI-1.0", "theme_option_dui"))
+                    if (isSponsor) add(Triple(AppTheme.AUI_2_0, "AUI-2.0", "theme_option_aui2"))
+                }
+                themeOptions.forEach { (theme, label, tag) ->
+                    val selected = selectedTheme == theme
+                    AuiFilterChip(
+                        text = label,
+                        selected = selected,
+                        onClick = { vm.setAppTheme(theme) },
+                        modifier = Modifier
+                            .testTag(tag)
+                            .semantics {
+                                contentDescription = if (selected) "$label 主题，已选中" else "$label 主题"
+                            },
                     )
                 }
             }
             Text(
                 text = if (isSponsor) {
-                    "默认 = 原版视觉；掌灯 = 全 App 的「掌灯」设计"
+                    "AUI-1.0 是免费默认主题；DUI-1.0（棱镜釉光）与 AUI-2.0 可随时切换。"
                 } else {
-                    "「掌灯」主题为赞助者专属；当前为原版视觉"
+                    "AUI-1.0 是免费默认主题；DUI-1.0（棱镜釉光）可随时切换。AUI-2.0 为赞助者主题。"
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -310,10 +347,10 @@ fun AppearanceScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DarkMode.entries.forEach { mode ->
-                    FilterChip(
+                    AuiFilterChip(
+                        text = mode.label(),
                         selected = prefs.darkMode == mode,
                         onClick = { vm.setDarkMode(mode) },
-                        label = { Text(mode.label()) },
                     )
                 }
             }
@@ -325,10 +362,10 @@ fun AppearanceScreen(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DarkContrast.entries.forEach { level ->
-                    FilterChip(
+                    AuiFilterChip(
+                        text = level.label(),
                         selected = prefs.darkContrast == level,
                         onClick = { vm.setDarkContrast(level) },
-                        label = { Text(level.label()) },
                     )
                 }
             }
@@ -347,7 +384,7 @@ fun AppearanceScreen(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.weight(1f))
-                Switch(
+                AiSwitch(
                     checked = prefs.darkTinted,
                     onCheckedChange = { vm.setDarkTinted(it) },
                 )
@@ -364,7 +401,7 @@ fun AppearanceScreen(
                     label = { preset ->
                         when (preset) {
                             ThemePreset.DYNAMIC -> "跟随壁纸"
-                            ThemePreset.LAMP -> "掌灯"
+                            ThemePreset.LAMP -> "掌灯色"
                             else -> preset.label()
                         }
                     },
@@ -388,7 +425,7 @@ fun AppearanceScreen(
                             Text("显示描述", style = MaterialTheme.typography.bodyLarge)
                             DescriptionText("开启时显示原理、例外与错误原因")
                         }
-                        Switch(
+                        AiSwitch(
                             checked = prefs.showDescriptions,
                             onCheckedChange = { vm.setShowDescriptions(it) },
                         )
@@ -414,7 +451,7 @@ fun AppearanceScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        AiSwitch(
                             checked = prefs.appBackgroundEnabled,
                             onCheckedChange = { vm.setAppBackgroundEnabled(it) },
                         )
@@ -444,15 +481,15 @@ fun AppearanceScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.padding(top = 4.dp),
                             ) {
-                                FilterChip(
+                                AuiFilterChip(
+                                    text = "浅色版",
                                     selected = !toneDark,
                                     onClick = { vm.setAppBackgroundTone("LIGHT") },
-                                    label = { Text("浅色版") },
                                 )
-                                FilterChip(
+                                AuiFilterChip(
+                                    text = "深色版",
                                     selected = toneDark,
                                     onClick = { vm.setAppBackgroundTone("DARK") },
-                                    label = { Text("深色版") },
                                 )
                             }
                         }
@@ -582,7 +619,7 @@ fun AppearanceScreen(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                     )
 
-                    Switch(
+                    AiSwitch(
                         checked = prefs.wallpaperNavBar,
                         onCheckedChange = { vm.setWallpaperNavBar(it) },
                     )
@@ -822,10 +859,10 @@ private fun ToneRow(title: String, selected: String, onSelect: (String) -> Unit)
         Text(title, style = MaterialTheme.typography.labelMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (value, label) ->
-                FilterChip(
+                AuiFilterChip(
+                    text = label,
                     selected = selected == value,
                     onClick = { onSelect(value) },
-                    label = { Text(label) },
                 )
             }
         }

@@ -71,6 +71,50 @@ internal fun JsonObject.str(key: String): String? {
 internal fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 internal fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
 
+/** 在嵌套 JSON 中广度优先查找第一个非空字符串字段（平台登录响应常把数据放在 content/data/result 里）。 */
+internal fun JsonElement?.findStringFieldDeep(name: String): String? {
+    val queue = ArrayDeque<JsonElement>()
+    if (this != null) queue.add(this)
+    while (queue.isNotEmpty()) {
+        when (val node = queue.removeFirst()) {
+            is JsonObject -> {
+                val direct = (node[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
+                if (!direct.isNullOrEmpty()) return direct
+                node.values.forEach { queue.add(it) }
+            }
+            is JsonArray -> node.forEach { queue.add(it) }
+            else -> Unit
+        }
+    }
+    return null
+}
+
+/** 在嵌套 JSON 中广度优先查找第一个布尔字段（或 "true"/"false" 字符串）。 */
+internal fun JsonElement?.findBooleanFieldDeep(name: String): Boolean? {
+    val queue = ArrayDeque<JsonElement>()
+    if (this != null) queue.add(this)
+    while (queue.isNotEmpty()) {
+        when (val node = queue.removeFirst()) {
+            is JsonObject -> {
+                val direct = node[name] as? JsonPrimitive
+                if (direct != null && direct !is JsonNull) {
+                    direct.booleanOrNull?.let { return it }
+                    if (direct.isString) {
+                        when (direct.contentOrNull) {
+                            "true", "1" -> return true
+                            "false", "0" -> return false
+                        }
+                    }
+                }
+                node.values.forEach { queue.add(it) }
+            }
+            is JsonArray -> node.forEach { queue.add(it) }
+            else -> Unit
+        }
+    }
+    return null
+}
+
 internal fun parseJsonObjectOrNull(text: String): JsonObject? = runCatching {
     PickupJson.parseToJsonElement(text) as? JsonObject
 }.getOrNull()

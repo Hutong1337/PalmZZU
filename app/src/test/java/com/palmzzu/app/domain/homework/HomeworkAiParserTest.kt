@@ -106,4 +106,62 @@ class HomeworkAiParserTest {
         assertTrue(prompt.contains("计算积分"))
         assertTrue(prompt.contains("学生的解答"))
     }
+
+    @Test
+    fun `置信度兼容字符串与百分号`() {
+        val numericString = HomeworkAiParser.parseProblem("""{"stem":"题","confidence":"0.92"}""")
+        assertEquals(0.92, numericString?.confidence ?: -1.0, 0.0001)
+
+        val percentString = HomeworkAiParser.parseProblem("""{"stem":"题","confidence":"85%"}""")
+        assertEquals(0.85, percentString?.confidence ?: -1.0, 0.0001)
+
+        val badString = HomeworkAiParser.parseProblem("""{"stem":"题","confidence":"高"}""")
+        assertEquals(0.0, badString?.confidence ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun `process_warning 别名解析为过程有疑点`() {
+        val verdict = HomeworkAiParser.parseVerdict(
+            """{"verdict":"process_warning","error_location":"去分母时漏乘 2","confidence":"90%"}""",
+        )
+        assertEquals(Verdict.RIGHT_WITH_PROCESS_ISSUE, verdict?.verdict)
+        assertEquals("去分母时漏乘 2", verdict?.errorLocation)
+        assertEquals(0.9, verdict?.confidence ?: -1.0, 0.0001)
+        assertEquals(CheckMode.CONCISE, verdict?.mode)
+    }
+
+    @Test
+    fun `详解字段只在详解模式保留`() {
+        val raw = """
+            {"verdict":"right","solution":"换元","detailed_explanation":"### 一句话思路\n先换元。","confidence":0.9}
+        """.trimIndent()
+        val concise = HomeworkAiParser.parseVerdict(raw, CheckMode.CONCISE)
+        assertFalse(concise?.hasDetailedExplanation ?: true)
+        assertEquals("", concise?.detailedExplanation)
+
+        val detailed = HomeworkAiParser.parseVerdict(raw, CheckMode.DETAILED)
+        assertTrue(detailed?.hasDetailedExplanation ?: false)
+        assertTrue(detailed?.detailedExplanation.orEmpty().contains("### 一句话思路"))
+        assertEquals(CheckMode.DETAILED, detailed?.mode)
+    }
+
+    @Test
+    fun `多段 JSON 会跳到真正包含结果的对象`() {
+        val raw = """
+            草稿 {"note":"先想想"} 最终：
+            {"verdict":"right","solution":"对的","confidence":0.88}
+            备注 {"note":"完"}
+        """.trimIndent()
+        val verdict = HomeworkAiParser.parseVerdict(raw)
+        assertEquals(Verdict.RIGHT, verdict?.verdict)
+        assertEquals(0.88, verdict?.confidence ?: -1.0, 0.0001)
+    }
+
+    @Test
+    fun `JSON 字符串里带花括号也能解析`() {
+        val raw = """{"verdict":"right","hint":"注意集合 {1,2} 的写法","confidence":0.8}"""
+        val verdict = HomeworkAiParser.parseVerdict(raw)
+        assertEquals(Verdict.RIGHT, verdict?.verdict)
+        assertTrue(verdict?.hint.orEmpty().contains("{1,2}"))
+    }
 }

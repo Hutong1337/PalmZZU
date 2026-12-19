@@ -23,7 +23,18 @@ internal class SfMimpClient {
     private val authExpiredCodes = setOf(
         "401", "10001", "10002", "100111", "NOT_LOGIN", "USER_NOT_LOGIN", "SESSION_EXPIRED", "S0001",
     )
-    private val authExpiredKeywords = listOf("登录", "失效", "超时", "未认证", "会话", "session", "login", "token")
+    private val authExpiredKeywords = listOf(
+        "未登录", "请登录", "请先登录", "登录失效", "登录已失效", "登录过期", "登录超时",
+        "重新登录", "会话失效", "会话已失效", "会话过期", "未认证",
+        "not login", "session expired", "session invalid", "login required",
+    )
+
+    /** 只有明确的登录/会话失效才判掉线；普通的「超时/失效/token」业务错误不再误判为掉线。 */
+    private fun isAuthExpired(code: String, msg: String): Boolean {
+        if (code.isNotBlank() && code != "null" && code.uppercase() in authExpiredCodes) return true
+        val text = msg.lowercase()
+        return authExpiredKeywords.any { text.contains(it) }
+    }
 
     private fun mimpHeaders(timestamp: Long, cookie: String? = null): Map<String, String> {
         val signature = md5Hex("token=wwesldfs29aniversaryvdld29&timestamp=$timestamp&sysCode=MCS-MIMP-CORE")
@@ -44,8 +55,7 @@ internal class SfMimpClient {
 
     private fun checkHttp(resp: PickupHttpResponse): String {
         if (resp.code == 401) throw PickupError.NeedsRelogin(PickupSource.SF)
-        val body = resp.body.trim()
-        if (resp.location?.contains("login", ignoreCase = true) == true || body.startsWith("<")) {
+        if (resp.code in 300..399 && resp.location?.contains("login", ignoreCase = true) == true) {
             throw PickupError.NeedsRelogin(PickupSource.SF)
         }
         if (resp.code !in 200..299) throw PickupError.Network(PickupSource.SF, java.io.IOException("HTTP ${resp.code}"))
@@ -57,7 +67,7 @@ internal class SfMimpClient {
         val code = (obj?.get("errorCode") as? String).orEmpty()
         if (code.isNotBlank() && code != "null") {
             val msg = (obj?.get("errorMessage") as? String) ?: (obj?.get("message") as? String) ?: code
-            if (code.uppercase() in authExpiredCodes || authExpiredKeywords.any { msg.contains(it, ignoreCase = true) }) {
+            if (isAuthExpired(code, msg)) {
                 throw PickupError.NeedsRelogin(PickupSource.SF)
             }
             throw PickupError.Parse(PickupSource.SF, "$label：$msg")
@@ -127,9 +137,7 @@ internal class SfMimpClient {
         }
         val code = json.str("errorCode").orEmpty()
         val msg = json.str("errorMessage") ?: json.str("message").orEmpty()
-        if (code.uppercase() in authExpiredCodes ||
-            authExpiredKeywords.any { msg.contains(it, ignoreCase = true) }
-        ) {
+        if (isAuthExpired(code, msg)) {
             throw PickupError.NeedsRelogin(PickupSource.SF)
         }
         throw PickupError.Parse(PickupSource.SF, "顺丰查询失败：${msg.ifBlank { code.ifBlank { "未知错误" } }}")

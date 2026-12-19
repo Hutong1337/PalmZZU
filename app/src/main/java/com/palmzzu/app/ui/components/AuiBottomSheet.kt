@@ -23,8 +23,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiSheet
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiRadius
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 import kotlinx.coroutines.launch
 
@@ -63,6 +65,15 @@ fun AuiBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable ColumnScope.(dismiss: () -> Unit) -> Unit,
 ) {
+    if (LocalDuiTheme) {
+        AiSheet(
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            sheetState = sheetState,
+            content = content,
+        )
+        return
+    }
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
     val dismiss: () -> Unit = {

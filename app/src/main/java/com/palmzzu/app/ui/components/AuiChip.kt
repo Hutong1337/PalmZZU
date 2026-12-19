@@ -27,8 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiChip
+import com.palmzzu.app.ui.components.dui.DuiStatTone
+import com.palmzzu.app.ui.components.dui.DuiStatusChip
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /**
@@ -45,6 +49,23 @@ fun AuiChip(
     selectable: Boolean = false,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    if (LocalDuiTheme) {
+        if (onClick != null) {
+            AiChip(
+                text = text,
+                selected = selected,
+                onClick = onClick,
+                modifier = modifier,
+            )
+        } else {
+            DuiStatusChip(
+                text = text,
+                modifier = modifier,
+                tone = if (selected) DuiStatTone.Good else DuiStatTone.Neutral,
+            )
+        }
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val motionScale = LocalMotionScale.current
     val interaction = remember { MutableInteractionSource() }

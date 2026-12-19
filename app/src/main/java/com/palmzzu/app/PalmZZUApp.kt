@@ -18,6 +18,10 @@ class PalmZZUApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppGraph.init(this)
+        AppGraph.appLogStore.behavior(
+            "APP",
+            "应用启动 · v${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+        )
         AppGraph.pomodoroNotifications.ensureChannels()
         AppGraph.classReminderNotifications.ensureChannel()
         // 学习通通知：独立渠道 + 6 小时周期同步（无会话时不发请求）

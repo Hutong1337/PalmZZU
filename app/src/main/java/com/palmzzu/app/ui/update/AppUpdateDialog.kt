@@ -189,7 +189,7 @@ internal fun AppUpdateDialog(
                             text = if (phase == UpdatePhase.Done) {
                                 "暂时连不上更新服务器，稍后再试。"
                             } else {
-                                "检查 GitHub 上有没有新版本。"
+                                "优先从 CNB 镜像检查新版本，失败时自动回退 GitHub。"
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

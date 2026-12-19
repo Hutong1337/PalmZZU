@@ -28,13 +28,48 @@ object ImageCompressor {
     fun compress(raw: ByteArray, maxEdge: Int = MAX_EDGE, quality: Int = QUALITY): Output {
         val bitmap = decode(raw, maxEdge)
             ?: throw IllegalArgumentException("图片无法解码，可能不是有效的照片")
-        val output = ByteArrayOutputStream(max(raw.size / 4, 16 * 1024))
+        return try {
+            encode(bitmap, quality)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /**
+     * Bitmap 直压重载：自动截题先在内存里拿到 Bitmap，直接缩放 + JPEG 编码，
+     * 省掉「先压 PNG 再解码」的一次内存峰值。
+     *
+     * 不回收传入的 [bitmap]（调用方持有生命周期）；只在需要缩放时回收临时副本。
+     */
+    fun compress(
+        bitmap: Bitmap,
+        maxEdge: Int = MAX_EDGE,
+        quality: Int = QUALITY,
+    ): Output {
+        require(maxEdge > 0) { "maxEdge 必须为正" }
+        require(!bitmap.isRecycled) { "Bitmap 已回收" }
+        val longEdge = max(bitmap.width, bitmap.height)
+        var scaled: Bitmap? = null
+        val target = if (longEdge > maxEdge) {
+            val scale = maxEdge.toFloat() / longEdge
+            val width = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, width, height, true).also { scaled = it }
+        } else {
+            bitmap
+        }
+        return try {
+            encode(target, quality)
+        } finally {
+            scaled?.recycle()
+        }
+    }
+
+    private fun encode(bitmap: Bitmap, quality: Int): Output {
+        val output = ByteArrayOutputStream(max(bitmap.byteCount / 4, 16 * 1024))
         val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
-        val width = bitmap.width
-        val height = bitmap.height
-        bitmap.recycle()
         if (!ok) throw IllegalArgumentException("图片压缩失败")
-        return Output(bytes = output.toByteArray(), width = width, height = height)
+        return Output(bytes = output.toByteArray(), width = bitmap.width, height = bitmap.height)
     }
 
     private fun decode(raw: ByteArray, maxEdge: Int): Bitmap? {

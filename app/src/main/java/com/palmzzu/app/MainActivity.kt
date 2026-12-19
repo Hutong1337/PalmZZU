@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,10 +16,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.palmzzu.app.data.prefs.DarkMode
 import com.palmzzu.app.data.prefs.UiPrefs
+import com.palmzzu.app.domain.AppTheme
 import com.palmzzu.app.domain.ThemePreset
+import com.palmzzu.app.domain.effectiveTheme
 import com.palmzzu.app.reminder.ClassReminderScheduler
+import com.palmzzu.app.ui.components.LocalLampTheme
 import com.palmzzu.app.ui.nav.AppNav
 import com.palmzzu.app.ui.nav.AppRoutes
+import com.palmzzu.app.ui.theme.LocalUiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 import com.palmzzu.app.ui.widget.Widgets
 import kotlinx.coroutines.launch
@@ -81,15 +86,23 @@ class MainActivity : ComponentActivity() {
             } else {
                 prefs.themePreset
             }
-            PalmZZUTheme(
-                darkMode = prefs.darkMode,
-                preset = effectivePreset,
-                darkContrast = prefs.darkContrast,
-                darkTinted = prefs.darkTinted,
-                // 开了统一背景就让页面底色透明，否则二级页面会把背景盖住
-                transparentBackground = prefs.appBackgroundEnabled,
+            // AUI-1.0 / DUI-1.0 免费生效；AUI-2.0 仅赞助者生效，非赞助者一律回落 AUI-1.0
+            val uiTheme = effectiveTheme(prefs.appTheme, sponsorActive)
+            CompositionLocalProvider(
+                LocalUiTheme provides uiTheme,
+                // 旧 AUI 组件继续读 LocalLampTheme：仅 AUI-2.0 开启掌灯视觉
+                LocalLampTheme provides (uiTheme == AppTheme.AUI_2_0),
             ) {
-                AppNav(initialRoute = widgetRoute, routeToken = routeToken, pickupHighlightId = pickupHighlightId)
+                PalmZZUTheme(
+                    darkMode = prefs.darkMode,
+                    preset = effectivePreset,
+                    darkContrast = prefs.darkContrast,
+                    darkTinted = prefs.darkTinted,
+                    // 开了统一背景就让页面底色透明，否则二级页面会把背景盖住
+                    transparentBackground = prefs.appBackgroundEnabled,
+                ) {
+                    AppNav(initialRoute = widgetRoute, routeToken = routeToken, pickupHighlightId = pickupHighlightId)
+                }
             }
         }
 

@@ -51,6 +51,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.domain.pickup.IdentityCode
+import com.palmzzu.app.domain.pickup.PickupError
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.ui.components.AuiDialog
 import com.palmzzu.app.ui.components.AuiSectionTitle
@@ -290,6 +291,40 @@ private fun PlatformLoginDialog(
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showCaptcha by remember { mutableStateOf(false) }
+    var verification by remember { mutableStateOf<PickupError.NeedsVerification?>(null) }
+    var verifying by remember { mutableStateOf(false) }
+
+    verification?.let { pending ->
+        PickupWebVerificationDialog(
+            error = pending,
+            busy = verifying,
+            onCancel = {
+                if (!verifying) {
+                    verification = null
+                    message = "已取消安全验证，请重新获取验证码后再试"
+                }
+            },
+            onVerified = { cookies ->
+                if (!verifying) {
+                    verifying = true
+                    vm.completeLoginVerification(source, cookies) { r ->
+                        verifying = false
+                        r.fold(
+                            onSuccess = {
+                                verification = null
+                                onResult(r)
+                            },
+                            onFailure = { err ->
+                                verification = null
+                                message = "${err.message ?: "安全验证未完成"}，请重新获取验证码后再试"
+                            },
+                        )
+                    }
+                }
+            },
+        )
+        return
+    }
 
     fun submitSend() {
         busy = true
@@ -356,7 +391,18 @@ private fun PlatformLoginDialog(
                         busy = true
                         vm.loginWithSmsCode(source, phone, code) { r ->
                             busy = false
-                            onResult(r)
+                            r.fold(
+                                onSuccess = { onResult(r) },
+                                onFailure = { err ->
+                                    if (err is PickupError.NeedsVerification) {
+                                        message = null
+                                        verification = err
+                                    } else {
+                                        message = err.message ?: "登录失败"
+                                        onResult(r)
+                                    }
+                                },
+                            )
                         }
                     },
                     enabled = phone.length == 11 && code.length >= 4 && !busy,

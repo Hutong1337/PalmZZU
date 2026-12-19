@@ -10,19 +10,20 @@ import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
 /**
- * 版本探测与选源：**默认源 GitHub，赞助者默认源 CNB 镜像**。
+ * 版本探测与选源：**所有用户默认优先 CNB 镜像，CNB 不可用或失败时自动回退 GitHub**。
  *
  * 设计取舍：
- *  · **版本只认一个源**：GitHub Releases 是唯一发版平台，镜像按同名 tag 同步，
- *    所以「哪个版本更新」永远以 GitHub 为准，不使用镜像清单去抬高版本。
- *  · **镜像只对赞助者开放**：`isSponsor == false` 时整条链路不碰 CNB——
- *    不追加镜像下载源，GitHub 失败也不回落镜像清单。
- *  · **GitHub 探测要留兜底**：`api.github.com` 在国内经常不可达，赞助者此时改读镜像
- *    `latest.json`，否则会静默返回 null，用户看到的是「已是最新」（误报）。
+ *  · **探测先走 CNB**：先读镜像 `latest.json`；网络失败、非 2xx、解析失败或清单没有可用安装包时，
+ *    自动改读 GitHub `releases/latest`。
+ *  · **下载同样镜像优先**：无论版本来自 CNB 清单还是 GitHub 回退，下载列表都把 CNB 镜像直链排在
+ *    第一项、GitHub Release 资产排在后面；镜像失败或哈希/签名校验不通过时由 [UpdateDownloader]
+ *    自动换下一个源。
+ *  · **CNB 只是镜像**：版本仍由 GitHub Releases 发布后同步，镜像不构成第二个发版源，也不抬高版本。
+ *  · **探测失败要留兜底**：`api.github.com` 在国内可能不可达或触发限流，所以 CNB 正常时完全
+ *    不依赖 GitHub API；CNB 失败时再用 GitHub 兜底，避免静默返回 null。
  *  · 失败**不抛异常**，只返回 null：这是「有没有新版」的检查，不是关键业务；
  *    静默失败符合既有约定（红点不误报、不弹错误）。
- *  · 不做本地缓存：节流在 [UpdateCenter] 用持久化时间戳做（24 小时），
- *    手动检查必须拿到最新结果，缓存反而会让「我明明发了新版却查不到」。
+ *  · 不做本地缓存：手动检查必须拿到最新结果，缓存反而会让「我明明发了新版却查不到」。
  */
 object UpdateClient {
 
@@ -35,29 +36,42 @@ object UpdateClient {
         .build()
 
     /**
-     * 拉最新 Release。
+     * 拉最新 Release：CNB 清单优先，CNB 不可用/请求失败时自动回退 GitHub。
      *
-     * [isSponsor] 决定默认源：**false → 只用 GitHub**（默认路径）；
-     * **true → 下载默认走 CNB 镜像**，GitHub 不可达时探测也回落镜像清单。
-     *
-     * [preferCnb] 仅本地赞助测试包（`-PsponsorTest=true`）使用：跳过 GitHub 探测、
-     * 直接读镜像清单，好让 CNB 链路在没有 GitHub Release 的阶段也能被验证。
+     * 返回的 [AppRelease.downloads] 始终是「CNB 镜像在前、GitHub 在后」：
+     * · CNB 清单完整时：清单里的镜像直链 + 按发布约定拼出的 GitHub 资产回退源；
+     * · 回退 GitHub API 时：镜像直链（若启用）+ GitHub 资产列表。
      *
      * 网络失败/非 2xx/解析失败都返回 null（调用方保持静默）。
      */
-    suspend fun fetch(isSponsor: Boolean, preferCnb: Boolean = false): AppRelease? = withContext(Dispatchers.IO) {
-        if (preferCnb && UpdateEndpoints.CNB_ENABLED) {
-            val cnb = runCatching { fetchCnbManifest() }.getOrNull()
-            if (cnb != null) return@withContext cnb
+    suspend fun fetch(): AppRelease? = withContext(Dispatchers.IO) {
+        resolveLatest(
+            fetchCnb = { if (UpdateEndpoints.CNB_ENABLED) fetchCnbManifest() else null },
+            fetchGithub = ::fetchGithub,
+        )
+    }
+
+    /**
+     * 渠道选择的纯决策：CNB 清单优先；CNB 抛异常、返回 null 或没有可用安装包时回退 GitHub。
+     *
+     * 拆出来便于单测覆盖「CNB 成功不请求 GitHub」「CNB 失败自动回退」「两侧都失败」等分支。
+     * 返回的下载列表保持「CNB 在前、GitHub 在后」。
+     */
+    internal fun resolveLatest(
+        fetchCnb: () -> AppRelease?,
+        fetchGithub: () -> AppRelease?,
+    ): AppRelease? {
+        val cnb = runCatching(fetchCnb).getOrNull()
+        // CNB 清单完整（有版本且有可下载安装包）：直接采用，下载失败时由列表里的 GitHub 源兜底。
+        if (cnb != null && cnb.downloads.isNotEmpty()) {
+            return cnb.withGithubFallback()
         }
-        val github = runCatching { fetchGithub() }.getOrNull()
+        val github = runCatching(fetchGithub).getOrNull()
         if (github != null) {
-            return@withContext if (isSponsor) github.withCnbMirror() else github
+            return github.withCnbMirror()
         }
-        // 默认源是 GitHub：非赞助者到此为止，不碰镜像（强约束）
-        if (!isSponsor || !UpdateEndpoints.CNB_ENABLED) return@withContext null
-        // 镜像也失败就是 null，由界面走「打开 Releases 页」兜底
-        runCatching { fetchCnbManifest() }.getOrNull()
+        // GitHub 也失败时，如果 CNB 至少给出了版本信息，仍返回它（界面可展示版本并跳发布页）
+        return cnb
     }
 
     private fun fetchGithub(): AppRelease? {
@@ -85,25 +99,46 @@ object UpdateClient {
             UpdateParsers.parseCnbManifest(body)
         }
     }
+}
 
-    /**
-     * 给 GitHub 的 release 追加一条国内镜像下载源（**只对赞助者调用**）。
-     *
-     * 顺序是**镜像在前**：赞助者的默认源是 CNB，先走国内链路，失败再回 GitHub。
-     * 这不违反「不优先」——那条约束讲的是**版本先后**，这里讲的是同一版本从哪条链路
-     * 取字节更快。镜像尚未同步该 tag 时是快速 404，下载器会自动换下一个源，
-     * 代价远小于国内直连 GitHub 的超时。
-     *
-     * 附件名固定为 [UpdateEndpoints.CNB_APK_NAME]（不沿用 GitHub 资产名）：
-     * 版本是否对得上由 SHA-256 判定，镜像滞后时哈希不匹配即回退 GitHub，
-     * 因此镜像仓不需要解析版本号来命名文件。
-     */
-    private fun AppRelease.withCnbMirror(): AppRelease {
-        if (!UpdateEndpoints.CNB_ENABLED || tag.isBlank()) return this
-        if (downloads.isEmpty()) return this
-        val mirrorUrl = UpdateEndpoints.cnbApkUrl(tag, UpdateEndpoints.CNB_APK_NAME)
-        if (downloads.any { it.url == mirrorUrl }) return this
-        val mirrored = UpdateDownload(UpdateParsers.labelOf(mirrorUrl), mirrorUrl)
-        return copy(downloads = listOf(mirrored) + downloads)
+/**
+ * 给 CNB 清单得到的 release 追加 GitHub Release 资产作为回退源。
+ *
+ * CNB 清单只带镜像直链，若镜像下载失败/哈希不符，需要同版本的 GitHub 资产兜底；
+ * 资产名按 `scripts/release.sh` 的约定拼出（`PalmZZU-{version}.apk`）。
+ * 清单里的发布页若指向镜像站（或为空），浏览器兜底也改指 GitHub Release 页面，
+ * 避免 CNB 不可用时「浏览器下载」仍跳回镜像站。顺序保持「CNB 在前、GitHub 在后」。
+ */
+internal fun AppRelease.withGithubFallback(): AppRelease {
+    if (tag.isBlank() || version.isBlank()) return this
+    val githubUrl = UpdateEndpoints.githubApkUrl(tag, version)
+    val fallback = if (downloads.any { it.url == githubUrl }) {
+        null
+    } else {
+        UpdateDownload(UpdateParsers.labelOf(githubUrl), githubUrl)
     }
+    val githubPage = UpdateEndpoints.githubReleasePage(tag)
+    val preferredPage = pageUrl.takeIf {
+        it.isNotBlank() && !it.contains("cnb.cool", ignoreCase = true)
+    } ?: githubPage
+    return copy(
+        pageUrl = preferredPage,
+        downloads = if (fallback == null) downloads else downloads + fallback,
+    )
+}
+
+/**
+ * 给 GitHub 探测结果的下载列表前置 CNB 镜像源（**所有用户生效，不再看赞助身份**）。
+ *
+ * 顺序是**镜像在前**：默认先走国内链路，失败或校验不通过再由下载器换到后面的 GitHub 资产。
+ * 附件名固定为 [UpdateEndpoints.CNB_APK_NAME]（不沿用 GitHub 资产名）：
+ * 版本是否对得上由 SHA-256 判定，镜像滞后时哈希不匹配即回退 GitHub，
+ * 因此镜像仓不需要解析版本号来命名文件。
+ */
+internal fun AppRelease.withCnbMirror(): AppRelease {
+    if (!UpdateEndpoints.CNB_ENABLED || tag.isBlank()) return this
+    val mirrorUrl = UpdateEndpoints.cnbApkUrl(tag, UpdateEndpoints.CNB_APK_NAME)
+    if (downloads.any { it.url == mirrorUrl }) return this
+    val mirrored = UpdateDownload(UpdateParsers.labelOf(mirrorUrl), mirrorUrl)
+    return copy(downloads = listOf(mirrored) + downloads)
 }

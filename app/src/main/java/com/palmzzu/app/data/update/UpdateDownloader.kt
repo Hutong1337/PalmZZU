@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
  *
  * ## 为什么必须校验三层（顺序即防线）
  *
- * 1. **SHA-256**（GitHub Release 资产自带 digest）：防传输损坏、防缓存串包。
+ * 1. **SHA-256**（GitHub Release 资产 digest 或 CNB 镜像清单）：防传输损坏、防缓存串包。
  * 2. **签名摘要与本机一致**：这是根本防线 —— 下载链路或任何缓存节点被替换，
  *    签名对不上就装不上。
  * 3. **versionCode 严格递增**：防降级攻击（拿旧版覆盖新版，旧版可能有已知漏洞）。

@@ -83,6 +83,7 @@ import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.ui.components.rememberSheetDismiss
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /** 列表页只依赖这份不可变快照，可直接由 StateFlow 收集后传入。 */
@@ -124,6 +125,32 @@ fun NewsScreen(
     isTab: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalDuiTheme) {
+        DuiNewsScreen(
+            state = state,
+            onToggleTopic = onToggleTopic,
+            onOnlyFollowedChange = onOnlyFollowedChange,
+            onSortModeChange = onSortModeChange,
+            onRefresh = onRefresh,
+            onApplyPending = onApplyPending,
+            onOpenArticle = onOpenArticle,
+            onOpenOriginal = onOpenOriginal,
+            onBack = onBack,
+            onResetFilters = onResetFilters,
+            onClearFilters = onClearFilters,
+            aiOverview = aiOverview,
+            aiOverviewOpen = aiOverviewOpen,
+            aiOverviewFilterKey = aiOverviewFilterKey,
+            aiConfigured = aiConfigured,
+            onAiOverview = onAiOverview,
+            onRegenerateAiOverview = onRegenerateAiOverview,
+            onOpenAiSettings = onOpenAiSettings,
+            onDismissAiOverview = onDismissAiOverview,
+            isTab = isTab,
+            modifier = modifier,
+        )
+        return
+    }
     var showFilters by remember { mutableStateOf(false) }
     val motionScale = LocalMotionScale.current
     // 用户点「有新新闻」后，等新列表真正落位再滚到顶部；先滚会让旧列表锚点

@@ -15,16 +15,13 @@ import kotlinx.coroutines.flow.map
 private val Context.sponsorPrefs: DataStore<Preferences> by preferencesDataStore(name = "sponsor_prefs")
 
 /**
- * 「赞助者」状态的本地真源，同时决定更新走哪条源。
+ * 「赞助者」状态的本地真源。
  *
  * 为什么只能放本地：本项目没有后端服务器（README 的隐私口径），无法在线核验订单，
  * 所以赞助状态是**本机记录的事实**——用户录入赞助凭据后写入，有效期自录入之日起 4 年。
  *
- * 它是 `UpdateClient` 的分支条件：**非赞助者只用 GitHub；赞助者默认 CNB 镜像**。
- *
- * 边界要说清：这是产品口径上的闸门，不是密码学防护。镜像仓是公开仓，
- * 手工构造地址仍可能取到包；真正的防线是签名与 SHA-256/versionCode 三层校验，
- * 由此保证「最坏情况只是装不上，不可能装上伪造包」。
+ * 赞助状态只用于赞助者标识与专属主题等感谢性内容，**不参与更新渠道选择**：
+ * 所有用户默认优先 CNB 镜像，CNB 不可用或失败时自动回退 GitHub（见 `UpdateClient.fetch`）。
  */
 class SponsorStore(context: Context) {
 
@@ -33,7 +30,7 @@ class SponsorStore(context: Context) {
     /** 是否在有效期内；界面用它决定是否显示「赞助者」标识 */
     val isSponsorFlow: Flow<Boolean> = store.data.map { prefs -> isActive(prefs[KEY_UNTIL]) }
 
-    /** 是否在有效期内（更新链路用它选源，见 `UpdateClient.fetch`） */
+    /** 是否在有效期内（关于页/赞助中心用它决定是否显示「赞助者」标识） */
     suspend fun isSponsor(): Boolean = isActive(store.data.first()[KEY_UNTIL])
 
     /** 到期日（ISO-8601）；从未录入返回 null */

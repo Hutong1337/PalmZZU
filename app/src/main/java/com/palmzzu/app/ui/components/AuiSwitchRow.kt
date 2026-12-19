@@ -25,8 +25,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiSwitchRow
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.AuiSpacing
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /**
@@ -44,6 +46,17 @@ fun AuiSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
+    if (LocalDuiTheme) {
+        AiSwitchRow(
+            title = title,
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = modifier,
+            subtitle = subtitle,
+            enabled = enabled,
+        )
+        return
+    }
     Row(
         modifier = modifier
             .fillMaxWidth()

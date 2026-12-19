@@ -473,6 +473,8 @@ internal fun rememberHomeworkWebView(
                                 "https://i.chaoxing.com/",
                                 "https://mooc1-api.chaoxing.com/",
                                 "https://notice.chaoxing.com/",
+                                // 定位签到接口在 mobilelearn.chaoxing.com（P0-1：采集域名补齐）
+                                "https://mobilelearn.chaoxing.com/",
                             ).forEach { domain ->
                                 val header = cm.getCookie(domain)
                                 if (!header.isNullOrBlank()) cookies[domain] = header

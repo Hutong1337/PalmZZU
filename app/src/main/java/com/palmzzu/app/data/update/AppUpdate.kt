@@ -2,7 +2,6 @@ package com.palmzzu.app.data.update
 
 import android.content.Context
 import com.palmzzu.app.AppGraph
-import com.palmzzu.app.BuildConfig
 import com.palmzzu.app.domain.AppRelease
 import com.palmzzu.app.domain.UpdateDownloadPhase
 import com.palmzzu.app.domain.UpdateDownloadState
@@ -63,18 +62,6 @@ object UpdateCenter {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * 读本地赞助状态；任何异常一律按**非赞助者**处理。
-     *
-     * 失败方向必须朝「只走 GitHub」：误判成赞助者会让非赞助者用到镜像源，
-     * 而误判成非赞助者只是少一条加速链路，不影响更新能否完成。
-     */
-    private suspend fun sponsorActive(): Boolean =
-        runCatching { AppGraph.sponsorStore.isSponsor() }.getOrDefault(false)
-
-    /** 本地赞助测试包（`-PsponsorTest=true`）直接读 CNB 清单；发布构建恒为 false */
-    private val preferCnbForTest: Boolean = BuildConfig.FORCE_SPONSOR
-
     private val _release = MutableStateFlow<AppRelease?>(null)
 
     /** 最近一次成功拉到的远端 release；null = 还没查到过（不等于没有新版） */
@@ -120,8 +107,8 @@ object UpdateCenter {
      * 开屏自动检测：**每个进程最多一次**。
      *
      * 转屏/深浅色切换会重建 Activity、再走一次 onCreate，但那不是"再次启动"，
-     * 不该再打一次 GitHub；真正的冷启动进程是新的，标志自然复位。
-     * 开关关掉时连请求都不发（GitHub 未登录接口 60 次/小时/IP，没必要浪费配额）。
+     * 不该再打一次更新服务器；真正的冷启动进程是新的，标志自然复位。
+     * 开关关掉时连请求都不发。
      */
     fun checkOnLaunch() {
         if (!launchCheckStarted.compareAndSet(false, true)) return
@@ -131,10 +118,7 @@ object UpdateCenter {
             }.getOrDefault(true)
             if (!enabled) return@launch
 
-            val result = UpdateClient.fetch(
-                isSponsor = sponsorActive(),
-                preferCnb = preferCnbForTest,
-            ) ?: return@launch
+            val result = UpdateClient.fetch() ?: return@launch
             _release.value = result
             // 只记成功：失败不写时间戳（仍是诊断信息，不再用于节流）
             runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }
@@ -165,10 +149,7 @@ object UpdateCenter {
     fun checkExplicit() {
         scope.launch {
             _phase.value = UpdatePhase.Checking
-            val result = UpdateClient.fetch(
-                isSponsor = sponsorActive(),
-                preferCnb = preferCnbForTest,
-            )
+            val result = UpdateClient.fetch()
             if (result != null) {
                 _release.value = result
                 runCatching { AppGraph.uiPrefsStore.setUpdateLastCheckMs(System.currentTimeMillis()) }

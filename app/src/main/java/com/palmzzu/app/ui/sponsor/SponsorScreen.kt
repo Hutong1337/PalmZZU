@@ -31,7 +31,6 @@ import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,7 +75,6 @@ import com.palmzzu.app.ui.components.LampMark
 import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.components.SponsorLightCard
 import com.palmzzu.app.ui.components.StaggerEnter
-import com.palmzzu.app.ui.components.StatusPill
 import com.palmzzu.app.ui.components.StickyCtaBar
 import com.palmzzu.app.ui.components.numberStyle
 import com.palmzzu.app.ui.components.pressScale
@@ -137,9 +135,8 @@ fun SponsorScreen(onBack: () -> Unit) {
                 if (sponsorActive) {
                     StaggerEnter(0) { ThanksHero(dark) }
                     StaggerEnter(1) { SignatureCard(sponsorUntil) }
-                    StaggerEnter(2) { MirrorStatusCard() }
-                    StaggerEnter(3) { UsageCard("你的支持变成了") }
-                    StaggerEnter(4) { Footnote(Modifier.padding(horizontal = 4.dp)) }
+                    StaggerEnter(2) { UsageCard("你的支持变成了") }
+                    StaggerEnter(3) { Footnote(Modifier.padding(horizontal = 4.dp)) }
                 } else {
                     StaggerEnter(0) { SponsorHero(dark) }
                     StaggerEnter(1) { UsageCard("赞助用在哪儿") }
@@ -343,52 +340,6 @@ private fun SignatureCard(until: String?) {
 
 private fun formatUntil(until: String): String = until.replace('-', '.')
 
-/** 国内镜像状态：只陈述事实，不做可用性探测 */
-@Composable
-private fun MirrorStatusCard() {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                IconBox(Icons.Filled.CloudDownload)
-                Column(Modifier.weight(1f)) {
-                    Text("国内镜像", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        text = "更新默认走 CNB · 不早于官方源",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                StatusPill("可用")
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(start = 50.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "当前 v${AppGraph.localVersionName()}",
-                    style = numberStyle(MaterialTheme.typography.labelSmall),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "可在「更多 → 检测更新」查看",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun UsageCard(title: String) {
     GlassCard(Modifier.fillMaxWidth()) {
@@ -427,7 +378,7 @@ private fun TierCard() {
             TierRow(
                 price = "¥6.66",
                 tagline = "请胡同喝一杯奶茶",
-                perks = listOf("国内镜像更新，GitHub 慢时也能下载", "赞助者标识"),
+                perks = listOf("赞助者标识"),
             )
             TierDivider()
             TierRow(
@@ -442,7 +393,7 @@ private fun TierCard() {
                 perks = listOf("含 ¥6.66 档全部内容", "富哥专属（详见爱发电页面）"),
             )
             Text(
-                text = "兑换到 App 后，赞助者标识与国内镜像有效期 4 年。" +
+                text = "兑换到 App 后，赞助者标识有效期 4 年。" +
                     "档位内容以爱发电页面为准，请确认金额再支付。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -503,11 +454,6 @@ private fun RightsCard() {
                 icon = Icons.Filled.Star,
                 title = "感谢标识",
                 desc = "本页显示「赞助者」标识",
-            )
-            IconRow(
-                icon = Icons.Filled.SystemUpdate,
-                title = "国内镜像",
-                desc = "更新默认走 CNB，国内下载更快；GitHub 不可达时也能更新",
             )
             IconRow(
                 icon = Icons.Filled.Lightbulb,

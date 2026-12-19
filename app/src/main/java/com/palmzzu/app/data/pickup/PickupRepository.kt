@@ -1,6 +1,7 @@
 package com.palmzzu.app.data.pickup
 
 import android.util.Log
+import com.palmzzu.app.core.log.AppLog
 import com.palmzzu.app.data.pickup.notify.ArrivalNotifier
 import com.palmzzu.app.data.pickup.notify.PickupArrivalNotifier
 import com.palmzzu.app.data.pickup.platform.PlatformAdapter
@@ -14,10 +15,12 @@ import com.palmzzu.app.domain.pickup.PickupCredential
 import com.palmzzu.app.domain.pickup.PickupDetail
 import com.palmzzu.app.domain.pickup.PickupError
 import com.palmzzu.app.domain.pickup.PickupGrouping
+import com.palmzzu.app.domain.pickup.PickupManualAddRules
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSearchOutcome
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupStationRules
+import com.palmzzu.app.domain.pickup.PickupSyncReport
 import com.palmzzu.app.domain.pickup.PickupTrackingRules
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.PlatformLoginState
@@ -58,6 +61,12 @@ class PickupRepository(
 
     private val credentials = LinkedHashMap<PickupSource, PickupCredential>()
     private var baselineSources: Set<String> = emptySet()
+    private var authInitialized = false
+
+    private val _authLoaded = MutableStateFlow(false)
+
+    /** 凭证是否已完成首次读取（登录状态卡在 false 时显示「读取中」，避免首帧闪现「未登录」） */
+    val authLoaded: StateFlow<Boolean> = _authLoaded.asStateFlow()
 
     private val _packages = MutableStateFlow<List<PickupPackage>>(emptyList())
 
@@ -106,11 +115,33 @@ class PickupRepository(
             _lastSyncAt.value = snap.lastSyncAt
             _lastForegroundSyncAt.value = snap.lastForegroundSyncAt
             baselineSources = snap.baselineSources
-            credentials.clear()
-            val loadedCreds = runCatching { credentialStore.loadAll() }.getOrDefault(emptyMap())
-            credentials.putAll(loadedCreds)
-            _loginStates.value = loadedCreds.mapValues { (source, _) ->
-                PlatformLoginState(source, loggedIn = true, needRelogin = false)
+            // 凭证只首次加载：页面每次 onResume 都会调 load()，不能重置运行期的 needRelogin/刷新后的 Cookie
+            if (!authInitialized) {
+                val loadedCreds = runCatching { credentialStore.loadAll() }.getOrNull()
+                if (loadedCreds != null) {
+                    credentials.putAll(loadedCreds)
+                    val existing = _loginStates.value
+                    val mergedStates = LinkedHashMap<PickupSource, PlatformLoginState>()
+                    loadedCreds.keys.forEach { source ->
+                        mergedStates[source] = existing[source]
+                            ?: PlatformLoginState(source, loggedIn = true, needRelogin = false)
+                    }
+                    _loginStates.value = mergedStates
+                    authInitialized = true
+                    _authLoaded.value = true
+                    if (loadedCreds.isEmpty()) {
+                        logPickupBehavior("加载完成", "暂无已登录平台凭证")
+                    } else {
+                        loadedCreds.keys.forEach { source ->
+                            val state = mergedStates[source]
+                            logLoginBehavior(
+                                source,
+                                "恢复本地登录态",
+                                if (state?.needRelogin == true) "需重新登录" else "已登录",
+                            )
+                        }
+                    }
+                }
             }
             if (cleaned != snap.packages) persistPackages(cleaned)
             if (notified != snap.notifiedIds) runCatching { prefs.saveNotifiedIds(notified) }
@@ -136,6 +167,10 @@ class PickupRepository(
             }
             _packages.value = current
             persistPackages(current)
+            logPickupBehavior(
+                "本地刷新",
+                "短信权限=${if (hasSmsPermission) "有" else "无"}，当前包裹 ${current.size} 件",
+            )
         }
     }
 
@@ -148,6 +183,7 @@ class PickupRepository(
             val current = PickupGrouping.mergeList(PickupGrouping.cleanup(_packages.value, now), listOf(incoming))
             _packages.value = current
             persistPackages(current)
+            logPickupBehavior("本地监听入库", "${source.displayName} · 当前包裹 ${current.size} 件")
         }
     }
 
@@ -173,6 +209,7 @@ class PickupRepository(
             if (current == _packages.value) return
             _packages.value = current
             persistPackages(current)
+            logPickupOperation("标记包裹已取")
         }
     }
 
@@ -187,6 +224,7 @@ class PickupRepository(
             }
             _packages.value = current
             persistPackages(current)
+            logPickupOperation("恢复包裹状态")
         }
     }
 
@@ -196,6 +234,7 @@ class PickupRepository(
             if (current.size == _packages.value.size) return
             _packages.value = current
             persistPackages(current)
+            logPickupOperation("删除包裹")
         }
     }
 
@@ -203,9 +242,13 @@ class PickupRepository(
 
     /** 退出登录：清凭证 + 删该平台全部包裹 + 移出基线/已通知/未看集合。 */
     suspend fun logout(source: PickupSource) {
+        logLoginOperation(source, "退出登录")
         mutex.withLock {
+            authInitialized = true
+            _authLoaded.value = true
             credentials.remove(source)
             runCatching { credentialStore.clear(source) }
+                .onFailure { logLoginBehavior(source, "清理本地凭证失败", safeError(it)) }
             val remaining = _packages.value.filter { it.source != source }
             val notified = PickupGrouping.pruneIds(_notifiedIds.value, remaining)
             val unseen = PickupGrouping.pruneIds(_unseenArrivalIds.value, remaining)
@@ -219,26 +262,60 @@ class PickupRepository(
             runCatching { prefs.saveNotifiedIds(notified) }
             runCatching { prefs.saveUnseenArrivalIds(unseen) }
             runCatching { prefs.saveBaselineSources(baselineSources) }
+            logLoginBehavior(source, "退出登录完成", "已清除凭证与本地包裹")
         }
     }
 
     /**
      * 平台同步（前台 10 分钟节流；force 绕过）。开头用独立 `syncMutex`，不占用本地写锁。
-     * 任何平台级异常都降级为状态/错误文案，不向 UI/Worker 抛。
+     * 只同步「已登录且未被判定失效」的平台；未登录平台不发起请求，也不参与成功判定。
+     * 任何平台级异常都降级为状态/错误文案，不向 UI/Worker 抛；返回本次 [PickupSyncReport]。
      */
-    suspend fun refreshPlatforms(force: Boolean = false) {
+    suspend fun refreshPlatforms(force: Boolean = false): PickupSyncReport {
         syncMutex.withLock {
             val now = clock()
-            if (!force && now - _lastForegroundSyncAt.value < FOREGROUND_THROTTLE_MS) return
+            if (!force && now - _lastForegroundSyncAt.value < FOREGROUND_THROTTLE_MS) {
+                return PickupSyncReport()
+            }
 
             val creds = mutex.withLock {
-                if (credentials.isEmpty()) {
-                    runCatching { credentialStore.loadAll() }.getOrDefault(emptyMap()).let { credentials.putAll(it) }
+                if (!authInitialized && credentials.isEmpty()) {
+                    val loaded = runCatching { credentialStore.loadAll() }.getOrNull()
+                    if (loaded != null) {
+                        credentials.putAll(loaded)
+                        val mergedStates = _loginStates.value.toMutableMap()
+                        loaded.keys.forEach { source ->
+                            if (mergedStates[source] == null) {
+                                mergedStates[source] = PlatformLoginState(source, true, false)
+                            }
+                        }
+                        _loginStates.value = mergedStates
+                        authInitialized = true
+                        _authLoaded.value = true
+                    }
                 }
                 credentials.toMap()
             }
 
-            for (source in PLATFORM_ORDER) {
+            val states = _loginStates.value
+            val eligible = PLATFORM_ORDER.filter { source ->
+                adapters[source] != null &&
+                    creds[source] != null &&
+                    states[source]?.needRelogin != true &&
+                    states[source]?.loggedIn != false
+            }
+            if (eligible.isEmpty()) {
+                // 没有已登录平台：不发请求、不写同步时间、不参与成功判定
+                if (force) logSyncSummary("手动同步", "无已登录平台，跳过")
+                return PickupSyncReport()
+            }
+            logSyncSummary("开始同步", "已登录平台：${eligible.joinToString("、") { it.displayName }}")
+
+            val succeeded = ArrayList<PickupSource>()
+            val relogin = ArrayList<PickupSource>()
+            val failed = LinkedHashMap<PickupSource, String>()
+
+            for (source in eligible) {
                 val adapter = adapters[source] ?: continue
                 val credential = creds[source] ?: continue
                 try {
@@ -279,38 +356,65 @@ class PickupRepository(
                         runCatching { prefs.saveNotifiedIds(notified) }
                         runCatching { prefs.saveUnseenArrivalIds(unseen) }
                     }
+                    succeeded += source
+                    logSync(source, "同步成功", "${rows.size} 件")
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: PickupError.NeedsRelogin) {
-                    _loginStates.value = _loginStates.value + (source to PlatformLoginState(source, false, true, now))
-                    _platformErrors.value = _platformErrors.value - source
+                    // 单次接口报登录失效先用轻量探测复核，避免把瞬时风控/异常误判为自动掉线
+                    val stillAlive = runCatching { adapter.checkAlive(credential) }.getOrDefault(true)
+                    if (stillAlive) {
+                        val msg = "本次同步登录校验异常，已保留登录状态，请稍后重试"
+                        failed[source] = msg
+                        _loginStates.value = _loginStates.value +
+                            (source to PlatformLoginState(source, true, false, now))
+                        _platformErrors.value = _platformErrors.value + (source to msg)
+                        logSync(source, "接口提示登录失效，会话探测仍存活，保留登录态")
+                    } else {
+                        relogin += source
+                        _loginStates.value = _loginStates.value +
+                            (source to PlatformLoginState(source, false, true, now))
+                        _platformErrors.value = _platformErrors.value - source
+                        logLoginBehavior(source, "登录态失效", "同步触发重登复核，会话探测失败")
+                    }
                 } catch (e: Exception) {
-                    _platformErrors.value = _platformErrors.value + (source to (e.message ?: e.javaClass.simpleName))
+                    val msg = e.message ?: e.javaClass.simpleName
+                    failed[source] = msg
+                    _loginStates.value = _loginStates.value +
+                        (source to PlatformLoginState(source, true, false, now))
+                    _platformErrors.value = _platformErrors.value + (source to msg)
+                    logSync(source, "同步失败", safeError(e))
+                } finally {
+                    // 淘宝等平台响应可能轮换 Cookie：请求结束即回写存储，避免重启后旧会话失效
+                    persistRefreshedCredential(source, adapter, credential)
                 }
             }
 
-            // 手动保存的包裹：用已登录平台重查轨迹，最多 10 条，失败保留原样
+            // 手动保存的包裹：只用已登录平台重查轨迹，最多 10 条，失败保留原样
+            val loggedInCreds = creds.filterKeys { it in eligible && it !in relogin }
             val manuals = mutex.withLock {
                 _packages.value.filter { it.source == PickupSource.MANUAL && !it.trackingNo.isNullOrBlank() }
                     .take(MAX_MANUAL_REFRESH)
             }
-            for (pkg in manuals) {
-                val no = PickupTrackingRules.normalizeTrackingNo(pkg.trackingNo.orEmpty())
-                if (no.isEmpty()) continue
-                val outcome = queryPlatforms(no, phoneTail = null, creds = creds)
-                if (outcome is PickupSearchOutcome.Found) {
-                    mutex.withLock {
-                        val existing = _packages.value.firstOrNull { it.id == pkg.id } ?: return@withLock
-                        val updated = existing.copy(
-                            detail = outcome.detail,
-                            status = if (existing.status == PickupUiStatus.PICKED) PickupUiStatus.PICKED else outcome.suggestedStatus,
-                            courier = outcome.detail.courier?.takeIf { it.isNotBlank() } ?: existing.courier,
-                            summary = outcome.detail.goodsName?.takeIf { it.isNotBlank() } ?: existing.summary,
-                            updatedAt = now,
-                        )
-                        val merged = PickupGrouping.mergeByTrackingNo(PickupGrouping.mergeList(_packages.value, listOf(updated)))
-                        _packages.value = merged
-                        persistPackages(merged)
+            if (loggedInCreds.isNotEmpty()) {
+                for (pkg in manuals) {
+                    val no = PickupTrackingRules.normalizeTrackingNo(pkg.trackingNo.orEmpty())
+                    if (no.isEmpty()) continue
+                    val outcome = queryPlatforms(no, phoneTail = null, creds = loggedInCreds)
+                    if (outcome is PickupSearchOutcome.Found) {
+                        mutex.withLock {
+                            val existing = _packages.value.firstOrNull { it.id == pkg.id } ?: return@withLock
+                            val updated = existing.copy(
+                                detail = outcome.detail,
+                                status = if (existing.status == PickupUiStatus.PICKED) PickupUiStatus.PICKED else outcome.suggestedStatus,
+                                courier = outcome.detail.courier?.takeIf { it.isNotBlank() } ?: existing.courier,
+                                summary = outcome.detail.goodsName?.takeIf { it.isNotBlank() } ?: existing.summary,
+                                updatedAt = now,
+                            )
+                            val merged = PickupGrouping.mergeByTrackingNo(PickupGrouping.mergeList(_packages.value, listOf(updated)))
+                            _packages.value = merged
+                            persistPackages(merged)
+                        }
                     }
                 }
             }
@@ -332,12 +436,65 @@ class PickupRepository(
                 runCatching { prefs.setLastSyncAt(now) }
                 runCatching { prefs.setLastForegroundSyncAt(now) }
             }
+
+            val summary = buildList {
+                if (succeeded.isNotEmpty()) add("成功 ${succeeded.joinToString("、") { it.displayName }}")
+                if (failed.isNotEmpty()) add("失败 ${failed.keys.joinToString("、") { it.displayName }}")
+                if (relogin.isNotEmpty()) add("需重登 ${relogin.joinToString("、") { it.displayName }}")
+            }.joinToString("；")
+            logSyncSummary("同步结束", summary.ifBlank { "无变化" })
+
+            return PickupSyncReport(
+                loggedIn = eligible,
+                succeeded = succeeded,
+                failed = failed,
+                relogin = relogin,
+            )
+        }
+    }
+
+    /** 平台请求后刷新过 Cookie 时回写内存与加密存储（不覆盖并发重新登录的新凭证）。 */
+    private suspend fun persistRefreshedCredential(
+        source: PickupSource,
+        adapter: PlatformAdapter,
+        base: PickupCredential,
+    ) {
+        val refreshed = runCatching { adapter.updatedCredential(base) }.getOrNull() ?: return
+        if (refreshed == base) return
+        mutex.withLock {
+            val current = credentials[source] ?: return@withLock
+            if (current.token == base.token && current.extra["unb"] == base.extra["unb"]) {
+                credentials[source] = refreshed
+                runCatching { credentialStore.save(refreshed) }
+                    .onSuccess { logLoginBehavior(source, "会话凭证已刷新并回写") }
+                    .onFailure {
+                        Log.w(TAG, "回写平台会话 Cookie 失败: ${it.javaClass.simpleName}")
+                        logLoginBehavior(source, "会话凭证回写失败", safeError(it))
+                    }
+            }
+        }
+    }
+
+    /** 已登录（含凭证且未被判定失效）平台凭证快照。 */
+    private suspend fun usableCredsSnapshot(): Map<PickupSource, PickupCredential> = mutex.withLock {
+        val states = _loginStates.value
+        credentials.toMap().filterKeys { source ->
+            states[source]?.needRelogin != true && states[source]?.loggedIn != false
         }
     }
 
     suspend fun sendSmsCode(source: PickupSource, phone: String, payload: Map<String, String> = emptyMap()) {
         val adapter = adapters[source] ?: throw PickupError.Unsupported(source)
-        adapter.sendSmsCode(phone, payload)
+        logLoginOperation(source, "发送登录验证码")
+        try {
+            adapter.sendSmsCode(phone, payload)
+            logLoginBehavior(source, "登录验证码发送成功")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logLoginBehavior(source, "登录验证码发送失败", safeError(e))
+            throw e
+        }
     }
 
     suspend fun loginWithSmsCode(
@@ -347,16 +504,50 @@ class PickupRepository(
         payload: Map<String, String> = emptyMap(),
     ) {
         val adapter = adapters[source] ?: throw PickupError.Unsupported(source)
-        val credential = adapter.loginWithSmsCode(phone, code, payload)
+        logLoginOperation(source, "提交短信验证码登录")
+        val credential = try {
+            adapter.loginWithSmsCode(phone, code, payload)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logLoginBehavior(source, "短信验证码登录失败", safeError(e))
+            throw e
+        }
+        onLoggedIn(source, credential)
+    }
+
+    /** 平台要求网页安全验证时，用 WebView 取得的 Cookie 完成登录收尾。 */
+    suspend fun completeLoginVerification(
+        source: PickupSource,
+        cookies: Map<String, String>,
+    ) {
+        val adapter = adapters[source] ?: throw PickupError.Unsupported(source)
+        logLoginOperation(source, "完成登录安全验证")
+        val credential = try {
+            adapter.completeVerification(cookies)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logLoginBehavior(source, "登录安全验证未完成", safeError(e))
+            throw e
+        }
         onLoggedIn(source, credential)
     }
 
     private suspend fun onLoggedIn(source: PickupSource, credential: PickupCredential) {
+        var saveError: Throwable? = null
         mutex.withLock {
+            authInitialized = true
+            _authLoaded.value = true
             credentials[source] = credential
-            runCatching { credentialStore.save(credential) }
+            runCatching { credentialStore.save(credential) }.onFailure { saveError = it }
             _loginStates.value = _loginStates.value + (source to PlatformLoginState(source, true, false, clock()))
             _platformErrors.value = _platformErrors.value - source
+        }
+        if (saveError != null) {
+            logLoginBehavior(source, "登录成功但凭证落盘失败", safeError(saveError!!))
+        } else {
+            logLoginBehavior(source, "登录成功，凭证已保存，触发首次同步")
         }
         scope.launch { runCatching { refreshPlatforms(force = true) } }
     }
@@ -366,7 +557,11 @@ class PickupRepository(
         val credential = mutex.withLock { credentials[PickupSource.TAOBAO] }
             ?: throw PickupError.NeedsRelogin(PickupSource.TAOBAO)
         val adapter = adapters[PickupSource.TAOBAO] ?: throw PickupError.Unsupported(PickupSource.TAOBAO)
-        return adapter.fetchIdentityCode(credential)
+        return try {
+            adapter.fetchIdentityCode(credential)
+        } finally {
+            persistRefreshedCredential(PickupSource.TAOBAO, adapter, credential)
+        }
     }
 
     /**
@@ -377,7 +572,11 @@ class PickupRepository(
         val adapter = adapters[pkg.source]
         val credential = mutex.withLock { credentials[pkg.source] }
         if (adapter != null && credential != null && adapter.supportsDetail) {
-            val detail = adapter.fetchDetail(credential, pkg)
+            val detail = try {
+                adapter.fetchDetail(credential, pkg)
+            } finally {
+                persistRefreshedCredential(pkg.source, adapter, credential)
+            }
             val now = clock()
             mutex.withLock {
                 val existing = _packages.value.firstOrNull { it.id == pkg.id }
@@ -401,7 +600,7 @@ class PickupRepository(
         }
         val no = PickupTrackingRules.normalizeTrackingNo(pkg.trackingNo.orEmpty())
         if (no.isNotBlank()) {
-            val creds = mutex.withLock { credentials.toMap() }
+            val creds = usableCredsSnapshot()
             when (val outcome = queryPlatforms(no, null, creds)) {
                 is PickupSearchOutcome.Found -> return outcome.detail
                 is PickupSearchOutcome.Failed -> throw PickupError.Parse(pkg.source, outcome.message)
@@ -428,8 +627,16 @@ class PickupRepository(
                 source = local.source,
             )
         }
-        val creds = mutex.withLock { credentials.toMap() }
-        return queryPlatforms(no, phoneTail, creds)
+        val creds = usableCredsSnapshot()
+        logPickupOperation("单号查询")
+        val outcome = queryPlatforms(no, phoneTail, creds)
+        val detail = when (outcome) {
+            is PickupSearchOutcome.Found -> "命中 ${outcome.source.displayName}"
+            is PickupSearchOutcome.Failed -> "失败：${outcome.message.take(80)}"
+            else -> "无可用平台或需补充信息"
+        }
+        logPickupBehavior("单号查询结果", detail)
+        return outcome
     }
 
     private suspend fun queryPlatforms(
@@ -465,6 +672,8 @@ class PickupRepository(
                 lastError = e.message
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName
+            } finally {
+                persistRefreshedCredential(source, adapter, credential)
             }
         }
         return PickupSearchOutcome.Failed(lastError?.take(80) ?: "查询失败")
@@ -492,6 +701,44 @@ class PickupRepository(
             detail = detail,
         )
         mergeAll(listOf(pkg))
+        logPickupOperation("保存单号查询结果")
+        return mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
+    }
+
+    /**
+     * 手动添加「自定义包裹」：按快递公司 + 订单号/运单号生成待取件卡；
+     * 取件码与驿站位置选填，驿站未填时按取件码推导（松园/柳园），否则归「其他驿站」。
+     */
+    suspend fun addCustomPackage(
+        courier: String,
+        orderNo: String,
+        pickupCode: String = "",
+        station: String = "",
+    ): PickupPackage {
+        val normalized = PickupManualAddRules.normalizeOrderNo(orderNo)
+            ?: throw PickupError.Parse(PickupSource.MANUAL, "请输入有效的订单号或运单号（6–32 位字母数字）")
+        val courierName = courier.trim()
+        if (courierName.isEmpty()) throw PickupError.Parse(PickupSource.MANUAL, "请选择快递公司")
+        val code = PickupManualAddRules.normalizePickupCode(pickupCode)
+        val resolvedStation = PickupManualAddRules.resolveStation(station, code)
+        val now = clock()
+        val pkg = PickupPackage(
+            id = "manual:$normalized",
+            source = PickupSource.MANUAL,
+            code = code,
+            station = resolvedStation,
+            summary = "${courierName}包裹",
+            trackingNo = normalized,
+            courier = courierName,
+            arrivedAt = now,
+            status = PickupUiStatus.WAIT_PICKUP,
+            updatedAt = now,
+        )
+        mergeAll(listOf(pkg))
+        logPickupOperation(
+            "手动添加自定义包裹",
+            "$courierName · 驿站：$resolvedStation · 取件码${if (code.isBlank()) "未填" else "已填"}",
+        )
         return mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
     }
 
@@ -535,6 +782,7 @@ class PickupRepository(
     private suspend fun persistPackages(list: List<PickupPackage>) {
         runCatching { prefs.savePackages(list) }.onFailure {
             Log.w(TAG, "写入取件包裹失败: ${it.javaClass.simpleName}")
+            logPickupBehavior("写入取件包裹失败", safeError(it))
         }
     }
 
@@ -544,11 +792,53 @@ class PickupRepository(
         }
     }
 
+    // ── 诊断日志（脱敏：不记录手机号、验证码、Cookie/Token、订单号） ──
+
+    private fun sourceLog(source: PickupSource, action: String, detail: String = ""): String =
+        if (detail.isBlank()) "${source.displayName} · $action" else "${source.displayName} · $action · $detail"
+
+    private fun logLoginOperation(source: PickupSource, action: String, detail: String = "") =
+        AppLog.operation(TAG_LOGIN, sourceLog(source, action, detail))
+
+    private fun logLoginBehavior(source: PickupSource, action: String, detail: String = "") =
+        AppLog.behavior(TAG_LOGIN, sourceLog(source, action, detail))
+
+    private fun logSync(source: PickupSource, action: String, detail: String = "") =
+        AppLog.behavior(TAG_SYNC, sourceLog(source, action, detail))
+
+    private fun logSyncSummary(action: String, detail: String = "") =
+        AppLog.behavior(TAG_SYNC, if (detail.isBlank()) action else "$action · $detail")
+
+    private fun logPickupOperation(action: String, detail: String = "") =
+        AppLog.operation(TAG_PICKUP, if (detail.isBlank()) action else "$action · $detail")
+
+    private fun logPickupBehavior(action: String, detail: String = "") =
+        AppLog.behavior(TAG_PICKUP, if (detail.isBlank()) action else "$action · $detail")
+
+    private fun safeError(e: Throwable): String {
+        val raw = e.message.orEmpty()
+            .replace(PHONE_REGEX, "1**********")
+            .replace(SENSITIVE_KV_REGEX) { m -> "${m.groupValues[1]}=***" }
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .trim()
+        return if (raw.isBlank()) e.javaClass.simpleName else "${e.javaClass.simpleName}: ${raw.take(120)}"
+    }
+
     private companion object {
         const val TAG = "PickupRepository"
+        const val TAG_LOGIN = "PICKUP_LOGIN"
+        const val TAG_SYNC = "PICKUP_SYNC"
+        const val TAG_PICKUP = "PICKUP"
         const val FOREGROUND_THROTTLE_MS = 10 * 60 * 1000L
         const val MAX_PAGES = 3
         const val MAX_MANUAL_REFRESH = 10
+        /** 日志脱敏：11 位手机号只保留首尾（避免把登录手机号写进导出日志） */
+        val PHONE_REGEX = Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""")
+        /** 日志脱敏兜底：任何异常文案带出 Cookie / Token 键值对时一律抹掉值 */
+        val SENSITIVE_KV_REGEX = Regex(
+            """(?i)\b(cookie2|unb|_m_h5_tk(?:_enc)?|ck_[A-Za-z0-9_]+|[A-Za-z0-9_]*token[A-Za-z0-9_]*|anti_content|t)=([^;\s|&]+)""",
+        )
         /** 当前支持短信登录的平台（仅保留受支持且可用的三种登录方式，不包含 JD）。 */
         val PLATFORM_ORDER = listOf(PickupSource.PDD, PickupSource.TAOBAO, PickupSource.SF)
         val SEARCH_ORDER = listOf(PickupSource.TAOBAO, PickupSource.PDD, PickupSource.SF)

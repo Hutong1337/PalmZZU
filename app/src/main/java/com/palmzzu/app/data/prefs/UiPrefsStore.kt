@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.palmzzu.app.core.WeekSettings
+import com.palmzzu.app.domain.AppTheme
 import com.palmzzu.app.domain.BlockBorder
 import com.palmzzu.app.domain.CourseColorMode
 import com.palmzzu.app.domain.CourseTextMode
@@ -68,9 +69,10 @@ class UiPrefsStore(context: Context) {
             backgroundVersion = p[KEY_BG_VERSION] ?: 0,
             themePreset = p[KEY_THEME_PRESET]?.let { runCatching { ThemePreset.valueOf(it) }.getOrNull() }
                 ?: ThemePreset.DYNAMIC,
-            themeStyle = p[KEY_THEME_STYLE]?.let {
-                runCatching { com.palmzzu.app.domain.ThemeStyle.valueOf(it) }.getOrNull()
-            } ?: com.palmzzu.app.domain.ThemeStyle.DEFAULT,
+            appTheme = resolveStoredTheme(
+                stored = p[KEY_APP_THEME],
+                legacyThemeStyle = p[KEY_THEME_STYLE],
+            ),
             darkMode = p[KEY_DARK_MODE]?.let { runCatching { DarkMode.valueOf(it) }.getOrNull() }
                 ?: DarkMode.SYSTEM,
             darkContrast = p[KEY_DARK_CONTRAST]?.let { runCatching { DarkContrast.valueOf(it) }.getOrNull() }
@@ -211,8 +213,8 @@ class UiPrefsStore(context: Context) {
 
     suspend fun setThemePreset(v: ThemePreset) = store.edit { p -> p[KEY_THEME_PRESET] = v.name }
 
-    suspend fun setThemeStyle(v: com.palmzzu.app.domain.ThemeStyle) =
-        store.edit { p -> p[KEY_THEME_STYLE] = v.name }
+    /** 写新主题键；旧键 `theme_style` 保持只读不删除，降级回旧版本时仍可用 */
+    suspend fun setAppTheme(v: AppTheme) = store.edit { p -> p[KEY_APP_THEME] = v.storageKey }
 
     /**
      * 绑定/清除一节课教室的导航点。
@@ -435,7 +437,10 @@ class UiPrefsStore(context: Context) {
         val KEY_ENERGY_PRICE = floatPreferencesKey("energy_price_per_kwh")
         val KEY_BG_VERSION = intPreferencesKey("grid_bg_version")
         val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
+        /** 旧二元主题键（DEFAULT / LAMP）：只读兼容，新写入走 app_theme */
         val KEY_THEME_STYLE = stringPreferencesKey("theme_style")
+        /** 新三主题键（AppTheme.storageKey） */
+        val KEY_APP_THEME = stringPreferencesKey("app_theme")
         val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
         val KEY_DARK_CONTRAST = stringPreferencesKey("dark_contrast")
         val KEY_DARK_TINTED = booleanPreferencesKey("dark_tinted")
@@ -518,6 +523,20 @@ class UiPrefsStore(context: Context) {
 }
 
 /**
+ * 三主题迁移解析（纯函数，单测覆盖）：
+ *  - 新键 `app_theme` 有效（DUI_1_0 / AUI_1_0 / AUI_2_0，或兼容别名）→ 原值；
+ *  - 无新键：旧 `theme_style = LAMP` → AUI_2_0；旧 DEFAULT / 无值 / 非法 → AUI_1_0（默认）；
+ *  - 新键为非法字符串且无旧键 → AUI_1_0。
+ */
+internal fun resolveStoredTheme(stored: String?, legacyThemeStyle: String?): AppTheme {
+    stored?.let { raw -> AppTheme.fromKey(raw)?.let { return it } }
+    return when (legacyThemeStyle) {
+        "LAMP" -> AppTheme.AUI_2_0
+        else -> AppTheme.AUI_1_0
+    }
+}
+
+/**
  * 底栏第三格的偏好解析（纯函数，单测直接覆盖）。
  *
  * 旧版本只有一个布尔键 `show_focus_in_dock`：
@@ -538,6 +557,7 @@ internal fun resolveDockThirdSlot(stored: String?, legacyShowFocusInDock: Boolea
 // data 侧保留**同名** typealias，既有调用点与单测零改动；
 // 新增代码应直接 import com.palmzzu.app.domain.*。
 typealias UiPrefs = com.palmzzu.app.domain.UiPrefs
+typealias AppTheme = com.palmzzu.app.domain.AppTheme
 typealias DockThirdSlot = com.palmzzu.app.domain.DockThirdSlot
 typealias CourseTextMode = com.palmzzu.app.domain.CourseTextMode
 typealias GridDensity = com.palmzzu.app.domain.GridDensity

@@ -12,13 +12,15 @@ import com.palmzzu.app.domain.pickup.PickupSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -28,14 +30,14 @@ import kotlin.coroutines.resume
 class PddAntiContent(private val context: Context) {
     @Volatile
     private var webView: WebView? = null
-    private val started = AtomicBoolean(false)
+    private val initMutex = Mutex()
     private var pageReady: CompletableDeferred<Unit>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun ensureWebView() = withContext(Dispatchers.Main) {
-        if (webView != null) return@withContext
-        if (!started.compareAndSet(false, true)) return@withContext
-        try {
+        initMutex.withLock {
+            if (webView != null) return@withContext
+            try {
             val app = context.applicationContext
             val js1 = app.assets.open("pdd/module_8oxB.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
             val js2Raw = app.assets.open("pdd/module_fbeZ.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -74,25 +76,26 @@ class PddAntiContent(private val context: Context) {
             }
             wv.loadDataWithBaseURL("https://mdkd.pinduoduo.com/weixin/package", html, "text/html", "utf-8", null)
             webView = wv
-        } catch (e: Exception) {
-            started.set(false)
-            throw PickupError.Parse(PickupSource.PDD, "anti-content 初始化失败：${e.message}")
+            } catch (e: Exception) {
+                pageReady = null
+                throw PickupError.Parse(PickupSource.PDD, "anti-content 初始化失败：${e.message}")
+            }
         }
     }
 
     private suspend fun fetchServerTime(): Long {
         return withContext(Dispatchers.IO) {
+            val fallback = System.currentTimeMillis()
             try {
                 val conn = (URL("https://api.pinduoduo.com/api/server/_stm").openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5000
                     readTimeout = 5000
                     requestMethod = "GET"
                 }
-                conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-                    .trim().trim('"').toLongOrNull()
-                    ?: System.currentTimeMillis()
+                val text = conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+                parsePddServerTimeMs(text, fallback)
             } catch (_: Exception) {
-                System.currentTimeMillis()
+                fallback
             }
         }
     }
@@ -101,8 +104,11 @@ class PddAntiContent(private val context: Context) {
         suspendCancellableCoroutine { cont ->
             val wv = webView ?: return@suspendCancellableCoroutine cont.resume(null)
             wv.evaluateJavascript(js) { value ->
-                val s = value?.trim()?.trim('"')?.replace("\\u0027", "'")?.replace("\\\"", "\"")
-                if (cont.isActive) cont.resume(s)
+                // evaluateJavascript 回调是 JSON 字符串字面量；用 JSONTokener 正确还原，避免手工替换转义符破坏内容
+                val decoded = value?.let { raw ->
+                    runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull() ?: raw.trim('"')
+                }
+                if (cont.isActive) cont.resume(decoded)
             }
         }
     }

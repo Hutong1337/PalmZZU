@@ -1,19 +1,26 @@
 package com.palmzzu.app.ui.homework
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.util.Log
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +46,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Refresh
@@ -82,6 +88,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -101,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.viewinterop.AndroidView
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.ui.components.GlassCard
@@ -157,6 +165,7 @@ fun HomeworkScreen(
      * 返回到底直接回上一页（不退回欢迎页）。null = 原有行为。
      */
     startUrl: String? = null,
+    onOpenAiSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -233,6 +242,9 @@ fun HomeworkScreen(
     // 检查页做成覆盖层而不是导航路由：路由会把本页销毁，
     // 返回时 WebView 重新加载入口地址，雨课堂就"退回课程列表"。
     var showCheck by rememberSaveable { mutableStateOf(false) }
+    var capturingQuestion by remember { mutableStateOf(false) }
+    // 作用域是作业路由的 BackStackEntry：检查覆盖层开关不丢草稿，也不重复创建 VM。
+    val checkVm: HomeworkCheckViewModel = viewModel(factory = HomeworkCheckViewModel.factory())
     var pageTitle by remember { mutableStateOf<String?>(null) }
     // 用户在课程列表里点过的那门课（雨课堂的课程页只有班级名，拿不到课程名）
     var courseHint by remember { mutableStateOf<String?>(null) }
@@ -328,6 +340,34 @@ fun HomeworkScreen(
         }
         shots = AppGraph.captureStore.list()
         selection = CaptureSelection.initial(shots, current.maxSelection)
+    }
+
+    /**
+     * 点悬浮球 = 截题 + 自动读题 + 打开检查覆盖层。
+     *
+     * 只截 WebView 当前可见区（不含顶栏/dock/悬浮球），不调用任何 JS、不申请截屏权限；
+     * 截题失败留在作业页用 Snackbar 说明，不会把登录页或空白页当题目上传。
+     */
+    fun openCheckWithAutoCapture() {
+        if (capturingQuestion || fabEditing) return
+        capturingQuestion = true
+        scope.launch {
+            val result = captureCurrentHomeworkQuestion(
+                webView = webView,
+                url = pageUrl ?: webView.url,
+                title = pageTitle ?: webView.title,
+                pageError = pageError,
+                save = { bitmap -> AppGraph.captureStore.saveCheckQuestion(bitmap) },
+            )
+            capturingQuestion = false
+            when (result) {
+                is QuestionCaptureResult.Success -> {
+                    checkVm.startFromAutoQuestion(result.shot)
+                    showCheck = true
+                }
+                is QuestionCaptureResult.Failure -> toast(result.message)
+            }
+        }
     }
 
     BackHandler {
@@ -540,10 +580,11 @@ fun HomeworkScreen(
                 if (platformChosen) CheckEntryFab(
                     fab = fabState,
                     editing = fabEditing,
+                    capturing = capturingQuestion,
                     areaWidth = areaWidth,
                     areaHeight = areaHeight,
-                    onTap = { showCheck = true },
-                    onEnterEdit = { fabEditing = true },
+                    onTap = ::openCheckWithAutoCapture,
+                    onEnterEdit = { if (!capturingQuestion) fabEditing = true },
                     onMove = { dx, dy -> fabState = fabState.movedBy(dx, dy) },
                     onDragEnd = { scope.launch { AppGraph.homeworkFabStore.save(fabState) } },
                 )
@@ -633,7 +674,11 @@ fun HomeworkScreen(
     }
 
     if (showCheck) {
-        HomeworkCheckScreen(onBack = { showCheck = false })
+        HomeworkCheckScreen(
+            vm = checkVm,
+            onBack = { showCheck = false },
+            onOpenAiSettings = onOpenAiSettings,
+        )
     }
 
     if (showTargetDialog) {
@@ -866,6 +911,7 @@ private fun SaveCurrentTargetDialog(
 private fun CheckEntryFab(
     fab: HomeworkFab,
     editing: Boolean,
+    capturing: Boolean,
     areaWidth: Dp,
     areaHeight: Dp,
     onTap: () -> Unit,
@@ -880,11 +926,20 @@ private fun CheckEntryFab(
     // 这里按「容器色叠在白色网页上」的合成色判断该用深色还是浅色图标。
     val container = MaterialTheme.colorScheme.primaryContainer
     val blendedOverPage = lerp(Color.White, container, fab.alpha)
-    val iconTint = if (blendedOverPage.luminance() > 0.45f) {
-        Color(0xFF2B2340)
-    } else {
-        Color.White
-    }
+    val light = checkIconUsesLight(blendedOverPage.luminance())
+    val iconDp = size.value * 0.55f
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val motionScale = LocalMotionScale.current
+    val active = pressed || hovered
+    val animationsOn = ValueAnimator.areAnimatorsEnabled() && motionScale > 0f
+    val hoverAnim by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = motionTween(150, motionScale),
+        label = "checkFabHover",
+    )
+    val hover = if (animationsOn) hoverAnim else if (active) 1f else 0f
     // 可移动区间 = 容器减掉球本身，所以比例 1 时球正好贴边、不会被切掉一半。
     val travelX = (areaWidth - size).coerceAtLeast(0.dp)
     val travelY = (areaHeight - size).coerceAtLeast(0.dp)
@@ -898,31 +953,40 @@ private fun CheckEntryFab(
         )
     }
 
-    val gesture = if (editing) {
-        // 调整态：按上就能拖，不需要再长按一次。
-        Modifier.pointerInput(travelX, travelY) {
-            detectDragGestures(
-                onDragEnd = onDragEnd,
-                onDragCancel = onDragEnd,
-            ) { change, drag ->
-                change.consume()
-                moveBy(drag.x, drag.y)
-            }
-        }
-    } else {
-        Modifier
-            .pointerInput(travelX, travelY) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { onEnterEdit() },
-                    onDrag = { change, drag ->
-                        change.consume()
-                        moveBy(drag.x, drag.y)
-                    },
+    val gesture = when {
+        capturing -> Modifier
+        editing -> {
+            // 调整态：按上就能拖，不需要再长按一次。
+            Modifier.pointerInput(travelX, travelY) {
+                detectDragGestures(
                     onDragEnd = onDragEnd,
                     onDragCancel = onDragEnd,
-                )
+                ) { change, drag ->
+                    change.consume()
+                    moveBy(drag.x, drag.y)
+                }
             }
-            .clickable(onClick = onTap)
+        }
+        else -> {
+            Modifier
+                .pointerInput(travelX, travelY) {
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { onEnterEdit() },
+                        onDrag = { change, drag ->
+                            change.consume()
+                            moveBy(drag.x, drag.y)
+                        },
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragEnd,
+                    )
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onTap,
+                )
+        }
     }
 
     Box(
@@ -934,7 +998,8 @@ private fun CheckEntryFab(
             // 轮廓改用下面那圈随浓度回补的描边来交代。
             .clip(CircleShape)
             // 只让背景透明，图标保持不透明 —— 否则淡到 0.35 时图标先糊掉。
-            .background(container.copy(alpha = fab.alpha))
+            // 截题期间只把背景降到半透明以示禁用，不做旋转动画。
+            .background(container.copy(alpha = fab.alpha * if (capturing) 0.55f else 1f))
             // 越淡越要有一圈描边：0.35 的白底圆几乎看不见，
             // 描边随透明度回补，保证"这里有个按钮"始终成立。
             .border(
@@ -945,6 +1010,7 @@ private fun CheckEntryFab(
                 shape = CircleShape,
             )
             .then(gesture)
+            .hoverable(interaction)
             // 调整态加一圈实心描边：一眼能看出"现在拖的是它"。
             .then(
                 if (editing) {
@@ -955,11 +1021,12 @@ private fun CheckEntryFab(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            Icons.Filled.FactCheck,
-            contentDescription = "检查一下",
-            tint = iconTint,
-            modifier = Modifier.size(size * 0.5f),
+        CheckIcon(
+            light = light,
+            simple = checkIconUsesSimple(iconDp),
+            hover = hover,
+            sizeDp = iconDp,
+            contentDescription = if (capturing) "正在截取题目" else "检查一下",
         )
     }
 }

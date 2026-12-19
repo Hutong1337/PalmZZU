@@ -1,5 +1,7 @@
 package com.palmzzu.app.data.pickup
 
+import com.palmzzu.app.core.log.AppLog
+import com.palmzzu.app.core.log.AppLogEntry
 import com.palmzzu.app.data.pickup.notify.ArrivalNotifier
 import com.palmzzu.app.data.pickup.platform.PlatformAdapter
 import com.palmzzu.app.data.pickup.sms.PickupSmsScanner
@@ -124,14 +126,40 @@ class PickupRepositoryTest {
         var searchFailure: Exception? = null
         var loginResult: PickupCredential? = null
         var lastPhoneTail: String? = null
+        var alive = false
+        var aliveCalls = 0
+        var searchCalls = 0
+        var smsCodeCalls = 0
+        var refreshedCredential: PickupCredential? = null
+        var loginFailure: Exception? = null
+        var completeCookies: Map<String, String>? = null
+
+        override suspend fun sendSmsCode(phone: String, payload: Map<String, String>) {
+            smsCodeCalls++
+        }
 
         override suspend fun loginWithSmsCode(
             phone: String,
             code: String,
             payload: Map<String, String>,
-        ): PickupCredential = loginResult ?: PickupCredential(source, "tok-$phone", capturedAt = 1L)
+        ): PickupCredential {
+            loginFailure?.let { throw it }
+            return loginResult ?: PickupCredential(source, "tok-$phone", capturedAt = 1L)
+        }
 
-        override suspend fun checkAlive(credential: PickupCredential): Boolean = true
+        override suspend fun completeVerification(cookies: Map<String, String>): PickupCredential {
+            completeCookies = cookies
+            return PickupCredential(source, "web-tok", capturedAt = 2L)
+        }
+
+        override suspend fun checkAlive(credential: PickupCredential): Boolean {
+            aliveCalls++
+            return alive
+        }
+
+        override fun updatedCredential(credential: PickupCredential): PickupCredential =
+            refreshedCredential ?: credential
+
         override suspend fun fetchExpressList(credential: PickupCredential, page: Int): List<PickupPackage> {
             fetchCalls++
             failure?.let { throw it }
@@ -143,6 +171,7 @@ class PickupRepositoryTest {
             trackingNo: String,
             phoneTail: String?,
         ): PickupDetail {
+            searchCalls++
             lastPhoneTail = phoneTail
             searchFailure?.let { throw it }
             return searchResult ?: PickupDetail(trackingNo = trackingNo, statusDesc = "运输中")
@@ -441,10 +470,188 @@ class PickupRepositoryTest {
             adapterList = listOf(adapter),
         )
         runCurrent()
-        h.repo.refreshPlatforms(force = true)
+        val report = h.repo.refreshPlatforms(force = true)
         val state = h.repo.loginStates.value[PickupSource.SF]
         assertEquals(PlatformLoginState(PickupSource.SF, loggedIn = false, needRelogin = true, lastCheckAt = h.now), state)
         assertEquals(listOf("sf:1"), h.repo.packages.value.map { it.id })
+        assertEquals(1, adapter.aliveCalls)
+        assertEquals(listOf(PickupSource.SF), report.relogin)
+        assertTrue(report.failed.isEmpty())
+        assertFalse(report.allSucceeded)
+
+        // 重复 load（onResume 触发）不能把运行期 needRelogin 重置掉
+        h.repo.load()
+        assertEquals(state, h.repo.loginStates.value[PickupSource.SF])
+        assertEquals("tok", h.credentialStore.stored[PickupSource.SF]?.token)
+    }
+
+    @Test
+    fun `临时登录异常但会话探测仍存活时保留登录状态 只记错误`() = runTest {
+        val adapter = FakeAdapter(PickupSource.SF)
+        adapter.failure = PickupError.NeedsRelogin(PickupSource.SF)
+        adapter.alive = true
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(pkg(id = "sf:1", source = PickupSource.SF))),
+            creds = mapOf(PickupSource.SF to PickupCredential(PickupSource.SF, "tok")),
+            adapterList = listOf(adapter),
+        )
+        runCurrent()
+        val report = h.repo.refreshPlatforms(force = true)
+        val state = h.repo.loginStates.value[PickupSource.SF]
+        assertEquals(PlatformLoginState(PickupSource.SF, loggedIn = true, needRelogin = false, lastCheckAt = h.now), state)
+        assertTrue(report.failed.containsKey(PickupSource.SF))
+        assertTrue(report.relogin.isEmpty())
+        assertTrue(h.repo.platformErrors.value.containsKey(PickupSource.SF))
+        assertEquals(listOf("sf:1"), h.repo.packages.value.map { it.id })
+    }
+
+    @Test
+    fun `同步只包含已登录平台 未登录平台不参与同步与成功判定`() = runTest {
+        val pdd = FakeAdapter(PickupSource.PDD)
+        pdd.rows = listOf(pkg(id = "pdd:1", source = PickupSource.PDD))
+        val tb = FakeAdapter(PickupSource.TAOBAO)
+        val sf = FakeAdapter(PickupSource.SF)
+        val h = Harness(
+            this,
+            creds = mapOf(PickupSource.PDD to PickupCredential(PickupSource.PDD, "tok")),
+            adapterList = listOf(pdd, tb, sf),
+        )
+        runCurrent()
+
+        val report = h.repo.refreshPlatforms(force = true)
+        assertEquals(listOf(PickupSource.PDD), report.loggedIn)
+        assertEquals(listOf(PickupSource.PDD), report.succeeded)
+        assertTrue(report.failed.isEmpty())
+        assertTrue(report.relogin.isEmpty())
+        assertTrue(report.allSucceeded)
+        assertEquals(1, pdd.fetchCalls)
+        assertEquals(0, tb.fetchCalls)
+        assertEquals(0, sf.fetchCalls)
+        assertEquals(h.now, h.repo.lastSyncAt.value)
+        assertFalse(h.repo.loginStates.value.containsKey(PickupSource.TAOBAO))
+        assertFalse(h.repo.loginStates.value.containsKey(PickupSource.SF))
+    }
+
+    @Test
+    fun `需重新登录的平台不再参与后续同步`() = runTest {
+        val pdd = FakeAdapter(PickupSource.PDD)
+        pdd.rows = listOf(pkg(id = "pdd:1", source = PickupSource.PDD))
+        val tb = FakeAdapter(PickupSource.TAOBAO)
+        tb.failure = PickupError.NeedsRelogin(PickupSource.TAOBAO)
+        val h = Harness(
+            this,
+            creds = mapOf(
+                PickupSource.PDD to PickupCredential(PickupSource.PDD, "a"),
+                PickupSource.TAOBAO to PickupCredential(PickupSource.TAOBAO, "b"),
+            ),
+            adapterList = listOf(pdd, tb),
+        )
+        runCurrent()
+
+        val first = h.repo.refreshPlatforms(force = true)
+        assertEquals(listOf(PickupSource.PDD, PickupSource.TAOBAO), first.loggedIn)
+        assertEquals(listOf(PickupSource.PDD), first.succeeded)
+        assertEquals(listOf(PickupSource.TAOBAO), first.relogin)
+        assertEquals(1, tb.fetchCalls)
+        assertFalse(first.allSucceeded)
+
+        h.now += 1000L
+        val second = h.repo.refreshPlatforms(force = true)
+        assertEquals(listOf(PickupSource.PDD), second.loggedIn)
+        assertEquals(listOf(PickupSource.PDD), second.succeeded)
+        assertTrue(second.allSucceeded)
+        assertEquals(1, tb.fetchCalls)
+        assertEquals(2, pdd.fetchCalls)
+    }
+
+    @Test
+    fun `同步后刷新的会话凭证会回写存储 重复 load 不丢失`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO)
+        val credential = PickupCredential(PickupSource.TAOBAO, "tok-old", mapOf("unb" to "2201"))
+        tb.refreshedCredential = credential.copy(token = "tok-new", extra = mapOf("unb" to "2201", "ck_cookie2" to "v2"))
+        val h = Harness(
+            this,
+            creds = mapOf(PickupSource.TAOBAO to credential),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+        h.repo.refreshPlatforms(force = true)
+        assertEquals("tok-new", h.credentialStore.stored[PickupSource.TAOBAO]?.token)
+        assertEquals("v2", h.credentialStore.stored[PickupSource.TAOBAO]?.extra?.get("ck_cookie2"))
+
+        h.repo.load()
+        assertEquals("tok-new", h.credentialStore.stored[PickupSource.TAOBAO]?.token)
+        assertEquals(true, h.repo.loginStates.value[PickupSource.TAOBAO]?.loggedIn)
+    }
+
+    @Test
+    fun `手动包裹刷新只用已登录平台`() = runTest {
+        val pdd = FakeAdapter(PickupSource.PDD)
+        pdd.searchResult = PickupDetail(trackingNo = "JT5558472700371", courier = "极兔速递", statusDesc = "待取件", goodsName = "书")
+        val tb = FakeAdapter(PickupSource.TAOBAO)
+        val manual = PickupPackage(
+            id = "manual:JT5558472700371",
+            source = PickupSource.MANUAL,
+            code = "617-4-5403",
+            station = "柳园驿站",
+            summary = "极兔速递包裹",
+            trackingNo = "JT5558472700371",
+            courier = "极兔速递",
+            status = PickupUiStatus.WAIT_PICKUP,
+            arrivedAt = baseNow,
+            updatedAt = baseNow,
+        )
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(manual)),
+            creds = mapOf(PickupSource.PDD to PickupCredential(PickupSource.PDD, "tok")),
+            adapterList = listOf(pdd, tb),
+        )
+        runCurrent()
+        h.repo.refreshPlatforms(force = true)
+        assertEquals(1, pdd.searchCalls)
+        assertEquals(0, tb.searchCalls)
+    }
+
+    @Test
+    fun `手动添加自定义包裹 展示取件码驿站位置与来源`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+        val added = h.repo.addCustomPackage(
+            courier = "极兔速递",
+            orderNo = "jt 5558-4727-00371",
+            pickupCode = "取件码：617-4-5403",
+            station = "",
+        )
+        assertEquals("manual:JT5558472700371", added.id)
+        assertEquals(PickupSource.MANUAL, added.source)
+        assertEquals("自定义包裹", added.source.displayName)
+        assertEquals("617-4-5403", added.code)
+        assertEquals("柳园驿站", added.station)
+        assertEquals("JT5558472700371", added.trackingNo)
+        assertEquals("极兔速递", added.courier)
+        assertEquals("极兔速递包裹", added.summary)
+        assertEquals(PickupUiStatus.WAIT_PICKUP, added.status)
+        assertEquals(1, h.repo.packages.value.size)
+        assertEquals(1, h.prefs.stored.packages.size)
+
+        val withStation = h.repo.addCustomPackage(
+            courier = "圆通速递",
+            orderNo = "YT7663033696189",
+            pickupCode = "A1-8823",
+            station = "菜鸟驿站（东门）",
+        )
+        assertEquals("菜鸟驿站（东门）", withStation.station)
+        assertEquals("A1-8823", withStation.code)
+        assertEquals("圆通速递包裹", withStation.summary)
+
+        val other = h.repo.addCustomPackage(courier = "中通快递", orderNo = "ZTO79170658606858")
+        assertEquals("其他驿站", other.station)
+
+        val bad = runCatching { h.repo.addCustomPackage("极兔速递", "13800000000") }
+        assertTrue(bad.isFailure)
+        assertEquals(3, h.repo.packages.value.size)
     }
 
     @Test
@@ -562,5 +769,87 @@ class PickupRepositoryTest {
         assertEquals("SF1234567890123", saved.trackingNo)
         assertEquals("运输中", saved.station)
         assertEquals(1, h.repo.packages.value.size)
+    }
+
+    @Test
+    fun `平台登录与同步写入脱敏日志`() = runTest {
+        val adapter = FakeAdapter(PickupSource.TAOBAO)
+        adapter.rows = listOf(pkg(id = "tb:1", source = PickupSource.TAOBAO))
+        val h = Harness(this, adapterList = listOf(adapter))
+        runCurrent()
+
+        val logs = mutableListOf<AppLogEntry>()
+        AppLog.installSink { logs.add(it) }
+        try {
+            h.repo.sendSmsCode(PickupSource.TAOBAO, "13800000000")
+            h.repo.loginWithSmsCode(PickupSource.TAOBAO, "13800000000", "654321")
+            runCurrent()
+        } finally {
+            AppLog.installSink(null)
+        }
+
+        val text = logs.joinToString("\n") { "${it.kind.label} ${it.tag} ${it.message}" }
+        assertTrue(text.contains("操作 PICKUP_LOGIN 淘宝 · 发送登录验证码"))
+        assertTrue(text.contains("行为 PICKUP_LOGIN 淘宝 · 登录验证码发送成功"))
+        assertTrue(text.contains("操作 PICKUP_LOGIN 淘宝 · 提交短信验证码登录"))
+        assertTrue(text.contains("行为 PICKUP_LOGIN 淘宝 · 登录成功，凭证已保存"))
+        assertTrue(text.contains("行为 PICKUP_SYNC 开始同步 · 已登录平台：淘宝"))
+        assertTrue(text.contains("行为 PICKUP_SYNC 淘宝 · 同步成功 · 1 件"))
+        assertTrue(text.contains("行为 PICKUP_SYNC 同步结束"))
+        assertFalse(text.contains("13800000000"))
+        assertFalse(text.contains("654321"))
+    }
+
+    @Test
+    fun `安全验证回传Cookie完成登录且不记录敏感值`() = runTest {
+        val adapter = FakeAdapter(PickupSource.TAOBAO)
+        val h = Harness(this, adapterList = listOf(adapter))
+        runCurrent()
+        val logs = mutableListOf<AppLogEntry>()
+        AppLog.installSink { logs.add(it) }
+        try {
+            h.repo.completeLoginVerification(
+                PickupSource.TAOBAO,
+                mapOf("unb" to "secret-unb-2201", "cookie2" to "secret-c2"),
+            )
+            runCurrent()
+        } finally {
+            AppLog.installSink(null)
+        }
+        assertEquals("secret-unb-2201", adapter.completeCookies?.get("unb"))
+        assertEquals(true, h.repo.loginStates.value[PickupSource.TAOBAO]?.loggedIn)
+        val text = logs.joinToString("\n") { "${it.kind.label} ${it.tag} ${it.message}" }
+        assertTrue(text.contains("操作 PICKUP_LOGIN 淘宝 · 完成登录安全验证"))
+        assertTrue(text.contains("行为 PICKUP_LOGIN 淘宝 · 登录成功，凭证已保存"))
+        assertFalse(text.contains("secret-unb-2201"))
+        assertFalse(text.contains("secret-c2"))
+    }
+
+    @Test
+    fun `登录失败日志兜底脱敏Cookie与Token`() = runTest {
+        val adapter = FakeAdapter(PickupSource.TAOBAO).apply {
+            loginFailure = PickupError.Parse(
+                PickupSource.TAOBAO,
+                "失败 cookie2=secret-c2; unb=secret-unb; access_token=secret-tok",
+            )
+        }
+        val h = Harness(this, adapterList = listOf(adapter))
+        runCurrent()
+        val logs = mutableListOf<AppLogEntry>()
+        AppLog.installSink { logs.add(it) }
+        try {
+            runCatching { h.repo.loginWithSmsCode(PickupSource.TAOBAO, "13800000000", "1234") }
+            runCurrent()
+        } finally {
+            AppLog.installSink(null)
+        }
+        val text = logs.joinToString("\n") { it.message }
+        assertTrue(text.contains("短信验证码登录失败"))
+        assertTrue(text.contains("cookie2=***"))
+        assertTrue(text.contains("unb=***"))
+        assertTrue(text.contains("access_token=***"))
+        assertFalse(text.contains("secret-c2"))
+        assertFalse(text.contains("secret-unb"))
+        assertFalse(text.contains("secret-tok"))
     }
 }

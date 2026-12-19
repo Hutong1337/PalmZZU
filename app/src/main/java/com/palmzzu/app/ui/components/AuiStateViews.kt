@@ -21,7 +21,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiButton
+import com.palmzzu.app.ui.components.ai.AiButtonSize
+import com.palmzzu.app.ui.components.ai.AiButtonVariant
+import com.palmzzu.app.ui.components.ai.AiEmptyState
+import com.palmzzu.app.ui.components.ai.AiErrorCard
+import com.palmzzu.app.ui.components.ai.AiMarkPool
+import com.palmzzu.app.ui.components.dui.DuiRing72
+import com.palmzzu.app.ui.theme.AiRadius
 import com.palmzzu.app.ui.theme.AuiSpacing
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 @Composable
@@ -34,6 +43,37 @@ fun AuiEmptyState(
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    if (LocalDuiTheme) {
+        AiEmptyState(
+            title = title,
+            modifier = modifier,
+            description = description,
+            compact = true,
+            mark = {
+                AiMarkPool(size = 72.dp, shape = androidx.compose.foundation.shape.RoundedCornerShape(AiRadius.Card)) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            },
+            action = if (actionText != null && onAction != null) {
+                {
+                    AiButton(
+                        text = actionText,
+                        onClick = onAction,
+                        variant = AiButtonVariant.Tonal,
+                        size = AiButtonSize.M,
+                    )
+                }
+            } else {
+                null
+            },
+        )
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -74,6 +114,24 @@ fun AuiLoading(
     modifier: Modifier = Modifier,
     message: String? = null,
 ) {
+    if (LocalDuiTheme) {
+        Column(
+            modifier = modifier.fillMaxWidth().padding(AuiSpacing.Card),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DuiRing72(size = 24.dp)
+            if (message != null) {
+                Text(
+                    text = message,
+                    style = com.palmzzu.app.ui.theme.AiType.Meta,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -104,6 +162,17 @@ fun AuiError(
     message: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
+    if (LocalDuiTheme) {
+        AiErrorCard(
+            title = title,
+            message = message.orEmpty(),
+            modifier = modifier,
+            primaryLabel = if (onRetry != null) "重试" else null,
+            onPrimary = onRetry,
+            compact = true,
+        )
+        return
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()

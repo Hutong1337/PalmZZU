@@ -144,11 +144,14 @@ class AiProviderViewModel : ViewModel() {
             val result = runCatching { client.test(config) }
             _ui.update { current ->
                 // 测试期间用户可能改了配置：只有当前输入仍与发起测试时一致，才认这次测试结果。
+                // 首次填写的新 Key 还没存进 store，不能拿 store 里的旧空值来比对，
+                // 否则第一次配置永远会被判成「配置已修改」，保存按钮一直不可用。
+                val currentEffectiveKey = current.keyInput.ifBlank { store.config.value.apiKey }
                 val unchanged = current.provider == state.provider &&
                     current.baseUrl == state.baseUrl &&
                     current.model == state.model &&
                     current.keyInput == state.keyInput &&
-                    store.config.value.apiKey == config.apiKey
+                    currentEffectiveKey == config.apiKey
                 val passed = result.isSuccess && unchanged
                 current.copy(
                     testing = false,

@@ -17,6 +17,20 @@ class CaptureNamingTest {
         assertEquals(id, shot?.id)
         assertEquals(1_799_000_000_000L, shot?.createdAtMs)
         assertEquals(32_768L, shot?.byteSize)
+        assertEquals(CaptureOrigin.CAPTURE, shot?.origin)
+    }
+
+    @Test
+    fun `自动题图用 chk 前缀并能解析出来源`() {
+        val id = CaptureNaming.newId(
+            createdAtMs = 1_799_000_000_000L,
+            suffix = "a1b2c3d4",
+            origin = CaptureOrigin.AUTO_QUESTION,
+        )
+        assertEquals("chk_1799000000000_a1b2c3d4.jpg", id)
+        val shot = CaptureNaming.parse(id, byteSize = 2048L)
+        assertEquals(CaptureOrigin.AUTO_QUESTION, shot?.origin)
+        assertEquals(1_799_000_000_000L, shot?.createdAtMs)
     }
 
     @Test
@@ -25,6 +39,8 @@ class CaptureNamingTest {
         assertNull(CaptureNaming.parse("IMG_0001.jpg", 1024))
         assertNull(CaptureNaming.parse("cap_1799000000000_x.jpg", 1024))
         assertNull(CaptureNaming.parse("cap_1799000000000_a1b2c3d4.png", 1024))
+        assertNull(CaptureNaming.parse("chk_1799000000000_a1b2c3d4.png", 1024))
+        assertNull(CaptureNaming.parse("foo_1799000000000_a1b2c3d4.jpg", 1024))
     }
 
     @Test

@@ -80,8 +80,13 @@ import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.ui.components.rememberTapHaptic
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
+import com.palmzzu.app.ui.components.ai.AiButton
+import com.palmzzu.app.ui.components.ai.AiButtonSize
+import com.palmzzu.app.ui.components.ai.AiButtonVariant
 import com.palmzzu.app.ui.components.numberStyle
+import com.palmzzu.app.ui.theme.AiSize
 import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -138,6 +143,7 @@ fun LiuShuiScreen(
     vm: LiuShuiViewModel = viewModel(),
 ) {
     val context = LocalContext.current
+    val isDui = LocalDuiTheme
     val txns by vm.txns.collectAsStateWithLifecycle()
     val motionScale = LocalMotionScale.current
     val tapHaptic = rememberTapHaptic()
@@ -222,12 +228,27 @@ fun LiuShuiScreen(
         if (uri != null) vm.import(context, uri, LiuShuiViewModel.Channel.WECHAT)
     }
 
+    val openAddSheet = {
+        addError = null
+        showAddSheet = true
+    }
+
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
             AuiTopBar(
                 title = "流水",
                 actions = {
+                    if (isDui) {
+                        AiButton(
+                            text = "记一笔",
+                            onClick = openAddSheet,
+                            leadingIcon = Icons.Filled.Add,
+                            variant = AiButtonVariant.Tonal,
+                            size = AiButtonSize.S,
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
+                    }
                     AuiTopBarAction(
                         icon = Icons.Filled.DeleteSweep,
                         contentDescription = "删除流水",
@@ -238,15 +259,12 @@ fun LiuShuiScreen(
         },
         floatingActionButton = {
             // 多选删除时把「记一笔」收起来：它和底部的「已选 N 笔 / 删除 / 取消」浮条抢位置，
-            // 会挡住「取消」。
-            if (selectionMode) return@Scaffold
+            // 会挡住「取消」。DUI 下入口在顶栏，不再用悬浮按钮压住卡片。
+            if (selectionMode || isDui) return@Scaffold
             // 底栏是浮层（不在 Scaffold 的 bottomBar 里），所以这里手动让出 DOCK_CLEARANCE 的高度。
             // 48dp 触控胶囊，底边与 dock 上沿留 8dp；导入卡已移到页面底部，首屏不再被它挡住。
             Surface(
-                onClick = {
-                    addError = null
-                    showAddSheet = true
-                },
+                onClick = openAddSheet,
                 shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -308,6 +326,9 @@ fun LiuShuiScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .then(
+                    if (isDui) Modifier.padding(bottom = AiSize.DockClearance) else Modifier,
+                )
                 .padding(horizontal = 16.dp),
         ) {
             item(key = "liushui_top_spacer") {
@@ -587,7 +608,7 @@ fun LiuShuiScreen(
                         },
                     )
 
-                    Spacer(Modifier.height(DOCK_CLEARANCE + 56.dp))
+                    Spacer(Modifier.height(if (isDui) 24.dp else DOCK_CLEARANCE + 56.dp))
                 }
             }
         }
@@ -603,7 +624,13 @@ fun LiuShuiScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = DOCK_CLEARANCE + 8.dp)
+                    .padding(
+                        bottom = if (isDui) {
+                            AiSize.DockClearance + 8.dp
+                        } else {
+                            DOCK_CLEARANCE + 8.dp
+                        },
+                    )
                     .padding(horizontal = 16.dp),
             )
         }

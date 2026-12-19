@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
  * 快递取件的来源。
  *
  * - [SMS] / [NOTIFICATION]：本机短信与通知栏提取（本地兜底，天然覆盖任意快递公司/驿站）；
- * - [MANUAL]：单号查询后手动保存的包裹；
+ * - [MANUAL]：单号查询后手动保存的包裹，以及取件页右下角手动添加的「自定义包裹」；
  * - [PDD] / [TAOBAO] / [SF]：平台账号同步（拼多多、淘宝/菜鸟驿站、顺丰，仅支持短信验证码登录）；
  * - [JD]：历史本地数据兼容保留，不再提供登录或平台同步入口。
  */
@@ -14,7 +14,7 @@ import kotlinx.serialization.Serializable
 enum class PickupSource(val displayName: String) {
     SMS("短信"),
     NOTIFICATION("通知"),
-    MANUAL("手动"),
+    MANUAL("自定义包裹"),
     PDD("拼多多"),
     TAOBAO("淘宝"),
     JD("京东"),
@@ -121,13 +121,28 @@ data class PickupCredential(
     val capturedAt: Long = 0L,
 )
 
-/** 平台登录状态（UI 账号页 StatusPill 用）。 */
+/** 平台登录状态（UI 账号页 StatusPill / 取件页登录状态卡用）。 */
 data class PlatformLoginState(
     val source: PickupSource,
     val loggedIn: Boolean,
     val needRelogin: Boolean,
     val lastCheckAt: Long? = null,
 )
+
+/**
+ * 一次平台同步的结果（只统计「已登录且未被判定失效」的平台）：
+ * 未登录平台不参与同步，也不参与成功判定。
+ */
+data class PickupSyncReport(
+    val loggedIn: List<PickupSource> = emptyList(),
+    val succeeded: List<PickupSource> = emptyList(),
+    val failed: Map<PickupSource, String> = emptyMap(),
+    val relogin: List<PickupSource> = emptyList(),
+) {
+    val allSucceeded: Boolean
+        get() = loggedIn.isNotEmpty() && failed.isEmpty() && relogin.isEmpty() &&
+            succeeded.size == loggedIn.size
+}
 
 enum class PickupLoginMode { SMS_CODE, SMS_AND_CAPTCHA }
 
@@ -140,6 +155,12 @@ sealed class PickupError(message: String) : Exception(message) {
     class Parse(val source: PickupSource, val detail: String) : PickupError("解析失败：$detail")
     class Unsupported(val source: PickupSource) : PickupError("不支持")
     class LoginFailed(val reason: String) : PickupError(reason)
+    /** 短信验证已通过，但平台要求继续在官方页面完成一次安全校验（淘宝 login_check / 拼多多风控）。 */
+    class NeedsVerification(
+        val source: PickupSource,
+        val verificationUrl: String,
+        val cookies: Map<String, String> = emptyMap(),
+    ) : PickupError("需要完成安全验证")
     /** 顺丰单号查询需要收件手机后 4 位（Repository 转成 PickupSearchOutcome.NeedPhoneTail）。 */
     class PhoneTailRequired(val source: PickupSource) : PickupError("需要验证收件手机后 4 位")
 }

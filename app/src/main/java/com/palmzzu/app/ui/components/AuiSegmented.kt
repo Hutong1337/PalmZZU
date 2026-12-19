@@ -34,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.palmzzu.app.ui.components.ai.AiSegmented
 import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.theme.PalmZZUTheme
 
 /**
@@ -57,6 +59,15 @@ fun AuiSegmented(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (LocalDuiTheme) {
+        AiSegmented(
+            options = options,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
+        return
+    }
     val scheme = MaterialTheme.colorScheme
     val motionScale = LocalMotionScale.current
     val dark = scheme.surface.luminance() < 0.5f

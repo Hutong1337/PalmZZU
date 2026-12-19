@@ -44,7 +44,9 @@ class AiVisionClientTest {
             images = listOf(AiImage.of(jpeg), AiImage.of(png)),
         )
 
-        assertEquals("识别完成", result)
+        assertEquals("识别完成", result.content)
+        assertEquals("stop", result.finishReason)
+        assertTrue(!result.reasoningPresent)
         val payload = Json.parseToJsonElement(factory.bodies.single()).jsonObject
         assertEquals("deepseek-chat", payload["model"]!!.jsonPrimitive.content)
 

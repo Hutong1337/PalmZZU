@@ -79,24 +79,33 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         } catch (e: java.io.IOException) {
             throw PickupError.Network(PickupSource.PDD, e)
         }
-        if (resp.code == 401 || resp.code == 403) throw PickupError.NeedsRelogin(PickupSource.PDD)
+        if (resp.code == 401) throw PickupError.NeedsRelogin(PickupSource.PDD)
+        if (resp.code == 403) throw PickupError.Parse(PickupSource.PDD, "拼多多接口被风控拦截（HTTP 403），请稍后重试")
+        if (resp.code !in 200..299) throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
         val json = parseJsonObjectOrNull(resp.body)
             ?: throw PickupError.Parse(PickupSource.PDD, "响应非 JSON：${resp.body.take(120)}")
         val err = json.str("error_code").orEmpty()
+        val msg = json.str("error_msg").orEmpty()
         when (err) {
             "", "0" -> Unit
             "40001" -> throw PickupError.NeedsRelogin(PickupSource.PDD)
             "43001", "43002", "46001", "52001" -> throw PickupError.RateLimited(PickupSource.PDD)
-            "54001", "54002", "56001" -> throw PickupError.Parse(PickupSource.PDD, "需要完成拼多多验证：${json.str("error_msg").orEmpty()} ($err)")
+            "54001", "54002", "56001" -> throw PickupError.Parse(PickupSource.PDD, "需要完成拼多多验证：$msg ($err)")
             else -> {
-                val msg = json.str("error_msg").orEmpty()
                 if (json.str("success") == "false" || err.isNotBlank()) {
-                    if (msg.contains("登录") || msg.contains("token", ignoreCase = true)) throw PickupError.NeedsRelogin(PickupSource.PDD)
+                    if (isLoginError(err, msg)) throw PickupError.NeedsRelogin(PickupSource.PDD)
                     throw PickupError.Parse(PickupSource.PDD, "$msg ($err)")
                 }
             }
         }
         return json
+    }
+
+    /** 只有明确的登录/token 失效才判掉线；避免把风控提示、普通业务失败误判为需要重新登录。 */
+    private fun isLoginError(code: String, msg: String): Boolean {
+        if (code == "40001") return true
+        val text = msg.lowercase(Locale.ROOT)
+        return PDD_LOGIN_KEYWORDS.any { text.contains(it) }
     }
 
     private fun parseTime(raw: String?): Long? {
@@ -212,7 +221,7 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         }
     }
 
-    private suspend fun postLogin(path: String, phone: String, code: String?): JsonObject {
+    private suspend fun postLogin(path: String, phone: String, code: String?): PddLoginPayload {
         val antiContent = anti.generate()
         val body = JSONObject().apply {
             put("mobile", phone)
@@ -229,8 +238,11 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
                 url = "$PROXY_BASE$path?pdduid=0",
                 method = "POST",
                 headers = mapOf(
+                    "User-Agent" to WX_UA,
+                    "Accept" to "application/json, text/plain, */*",
                     "anti-content" to antiContent,
                     "Referer" to "https://mobile.yangkeduo.com/login.html",
+                    "Origin" to "https://mobile.yangkeduo.com",
                     "Content-Type" to "application/json;charset=UTF-8",
                 ),
                 body = body.toString(),
@@ -239,12 +251,41 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             throw PickupError.Network(PickupSource.PDD, e)
         }
         val json = parseJsonObjectOrNull(resp.body)
-            ?: throw PickupError.Parse(PickupSource.PDD, "登录响应非 JSON：${resp.body.take(120)}")
-        val err = json.str("error_code").orEmpty()
-        if (err.isNotBlank() && err != "0") {
-            throw PickupError.Parse(PickupSource.PDD, "${json.str("error_msg").orEmpty()} ($err)")
+        if (json == null) {
+            if (resp.code == 403) {
+                throw PickupError.NeedsVerification(PickupSource.PDD, PDD_WEB_LOGIN_URL)
+            }
+            if (resp.code !in 200..299) {
+                throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
+            }
+            throw PickupError.LoginFailed("拼多多登录响应格式异常，请稍后重试")
         }
-        return json
+        val payload = parsePddLoginPayload(json, resp.setCookies)
+        val err = payload.errorCode
+        val msg = payload.errorMessage
+        if (err.isNotBlank() && err != "0") {
+            when (err) {
+                "43001", "43002", "46001", "52001" -> throw PickupError.RateLimited(PickupSource.PDD)
+                "54001", "54002", "56001" -> throw PickupError.NeedsVerification(PickupSource.PDD, PDD_WEB_LOGIN_URL)
+                "40001" -> throw PickupError.LoginFailed("拼多多登录会话已失效，请重新验证")
+                else -> throw PickupError.LoginFailed(msg.ifBlank { "拼多多登录失败（$err）" })
+            }
+        }
+        if (payload.success == false) {
+            val text = msg.lowercase(Locale.ROOT)
+            if (text.contains("验证") && !text.contains("验证码")) {
+                throw PickupError.NeedsVerification(PickupSource.PDD, PDD_WEB_LOGIN_URL)
+            }
+            throw PickupError.LoginFailed(msg.ifBlank { "拼多多登录失败，请重试" })
+        }
+        if (resp.code == 403) {
+            // HTTP 403 但无明确业务错误码：按风控挑战处理，交给官方网页完成安全验证
+            throw PickupError.NeedsVerification(PickupSource.PDD, PDD_WEB_LOGIN_URL)
+        }
+        if (resp.code !in 200..299) {
+            throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
+        }
+        return payload
     }
 
     override suspend fun sendSmsCode(phone: String, payload: Map<String, String>) {
@@ -257,19 +298,35 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         code: String,
         payload: Map<String, String>,
     ): PickupCredential {
-        val json = postLogin("/api/sigerus/login_mobile", phone, code.trim())
-        val token = json.str("access_token") ?: throw PickupError.Parse(PickupSource.PDD, "登录响应缺 access_token")
+        val result = postLogin("/api/sigerus/login_mobile", phone, code.trim())
+        val token = result.accessToken?.takeIf { it.isNotBlank() }
+            ?: throw PickupError.LoginFailed("拼多多登录响应缺少登录凭证，请重试")
         val extra = LinkedHashMap<String, String>()
-        json.str("uid")?.takeIf { it.isNotBlank() }?.let { extra["pdd_user_id"] = it }
-        (json.str("uin") ?: json.str("pdd_uin"))?.takeIf { it.isNotBlank() }?.let { extra["pdd_uin"] = it }
+        result.uid?.takeIf { it.isNotBlank() }?.let { extra["pdd_user_id"] = it }
+        result.uin?.takeIf { it.isNotBlank() }?.let { extra["pdd_uin"] = it }
+        return PickupCredential(PickupSource.PDD, token, extra, System.currentTimeMillis())
+    }
+
+    override suspend fun completeVerification(cookies: Map<String, String>): PickupCredential {
+        val token = cookies["PDDAccessToken"]
+            ?: cookies["pdd_access_token"]
+            ?: cookies["access_token"]
+        if (token.isNullOrBlank()) throw PickupError.LoginFailed("拼多多安全验证未完成，请重试")
+        val extra = LinkedHashMap<String, String>()
+        (cookies["pdd_user_id"] ?: cookies["uid"])?.takeIf { it.isNotBlank() }?.let { extra["pdd_user_id"] = it }
+        (cookies["pdd_user_uin"] ?: cookies["pdd_uin"] ?: cookies["uin"])?.takeIf { it.isNotBlank() }
+            ?.let { extra["pdd_uin"] = it }
         return PickupCredential(PickupSource.PDD, token, extra, System.currentTimeMillis())
     }
 
     override suspend fun checkAlive(credential: PickupCredential): Boolean = try {
         val json = postApi(credential, API_STATION_PACKAGE, "{}")
         json.str("error_code") != "40001"
-    } catch (_: Exception) {
+    } catch (_: PickupError.NeedsRelogin) {
         false
+    } catch (_: Exception) {
+        // 网络/风控等非登录错误：无法判定为掉线，返回 true 让 Repository 保留登录态
+        true
     }
 
     override suspend fun fetchExpressList(credential: PickupCredential, page: Int): List<PickupPackage> {
@@ -531,20 +588,20 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         } catch (e: java.io.IOException) {
             throw PickupError.Network(PickupSource.PDD, e)
         }
-        if (resp.code == 401 || resp.code == 403) throw PickupError.NeedsRelogin(PickupSource.PDD)
+        if (resp.code == 401) throw PickupError.NeedsRelogin(PickupSource.PDD)
+        if (resp.code == 403) throw PickupError.Parse(PickupSource.PDD, "拼多多接口被风控拦截（HTTP 403），请稍后重试")
+        if (resp.code !in 200..299) throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
         val json = parseJsonObjectOrNull(resp.body)
             ?: throw PickupError.Parse(PickupSource.PDD, "响应非 JSON：${resp.body.take(120)}")
         val err = json.str("error_code").orEmpty()
+        val msg = json.str("error_msg").orEmpty()
         if (err.isNotBlank() && err != "0") {
-            if (err == "40001") throw PickupError.NeedsRelogin(PickupSource.PDD)
-            val msg = json.str("error_msg").orEmpty()
-            if (msg.contains("登录") || msg.contains("token", ignoreCase = true)) throw PickupError.NeedsRelogin(PickupSource.PDD)
+            if (isLoginError(err, msg)) throw PickupError.NeedsRelogin(PickupSource.PDD)
             throw PickupError.Parse(PickupSource.PDD, "$msg ($err)")
         }
         if (json.str("success") == "false") {
-            val msg = json.str("error_msg").orEmpty().ifBlank { "请求失败" }
-            if (msg.contains("登录") || msg.contains("token", ignoreCase = true)) throw PickupError.NeedsRelogin(PickupSource.PDD)
-            throw PickupError.Parse(PickupSource.PDD, msg)
+            if (isLoginError(err, msg)) throw PickupError.NeedsRelogin(PickupSource.PDD)
+            throw PickupError.Parse(PickupSource.PDD, msg.ifBlank { "请求失败" })
         }
         return json
     }
@@ -615,6 +672,12 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         const val APPID = "wx913449bbda3b9f9a"
         const val PICK_CODE_PREFIX = "取件码"
         const val PROXY_BASE = "https://mobile.yangkeduo.com/proxy/api"
+        const val PDD_WEB_LOGIN_URL = "https://mobile.yangkeduo.com/login.html"
         const val WX_UA = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/116.0.0.0 Mobile Safari/537.36 MicroMessenger/8.0.49"
+
+        private val PDD_LOGIN_KEYWORDS = listOf(
+            "未登录", "请先登录", "请登录", "登录失效", "登录已失效", "登录过期",
+            "登录超时", "重新登录", "token失效", "token expired", "invalid token", "access_token",
+        )
     }
 }

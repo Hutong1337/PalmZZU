@@ -1,5 +1,6 @@
 package com.palmzzu.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiRadius
 import com.palmzzu.app.ui.theme.AuiSize
+import com.palmzzu.app.ui.theme.AiRadius
+import com.palmzzu.app.ui.theme.LocalDuiTheme
+import com.palmzzu.app.ui.theme.rememberAiColors
 
 /**
  * 全应用统一的「玻璃卡」容器 —— 今天页/更多页/电费/校园卡等所有功能块的底座。
@@ -43,6 +47,28 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    if (LocalDuiTheme) {
+        val scheme = MaterialTheme.colorScheme
+        val dark = scheme.background.luminance() < 0.5f
+        val colors = rememberAiColors(minCardAlpha = 0.88f)
+        val shape = RoundedCornerShape(AiRadius.Card)
+        val highlight = if (dark) scheme.onSurface.copy(alpha = 0.10f) else scheme.surface.copy(alpha = 0.70f)
+        Box(
+            modifier = modifier
+                .clip(shape)
+                .background(colors.cardFill)
+                .border(
+                    BorderStroke(
+                        0.5.dp,
+                        Brush.verticalGradient(listOf(highlight, colors.hairline, colors.hairline)),
+                    ),
+                    shape,
+                ),
+        ) {
+            content()
+        }
+        return
+    }
     // 底色用 Box 手绘，不再走 Surface：Surface 带透明度时会叠一层 elevation 染色，
     // 卡片内部会出现一块比边缘更亮的矩形（用户反馈的"白块"）。
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f

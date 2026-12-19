@@ -195,7 +195,7 @@ private fun WidgetPreviewFrame(spec: WidgetPinSpec, prefs: UiPrefs) {
                 prefs.darkMode,
                 prefs.darkContrast,
                 prefs.darkTinted,
-                prefs.themeStyle,
+                prefs.appTheme,
             ) {
                 { ctx ->
                     val view = if (spec.previewLayoutId != null) {

@@ -34,8 +34,22 @@ interface PlatformAdapter {
         payload: Map<String, String> = emptyMap(),
     ): PickupCredential = throw PickupError.Unsupported(source)
 
+    /**
+     * 完成平台安全验证页（WebView）后的登录收尾：把网页会话 Cookie 交回适配器换取凭证。
+     * 仅当 [loginWithSmsCode]/[sendSmsCode] 抛出 [PickupError.NeedsVerification] 时调用。
+     */
+    suspend fun completeVerification(cookies: Map<String, String>): PickupCredential =
+        throw PickupError.Unsupported(source)
+
     // 数据：只读
     suspend fun checkAlive(credential: PickupCredential): Boolean
+
+    /**
+     * 请求过程中适配器可能收到新的 Set-Cookie（如淘宝 MTOP 轮换 token/cookie2），
+     * 同步后由 Repository 回写凭证存储，避免重启后拿旧 Cookie 被误判掉线。
+     * 默认未变化，原样返回。
+     */
+    fun updatedCredential(credential: PickupCredential): PickupCredential = credential
 
     suspend fun fetchExpressList(credential: PickupCredential, page: Int): List<PickupPackage>
 

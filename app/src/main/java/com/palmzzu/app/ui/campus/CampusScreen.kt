@@ -1,5 +1,8 @@
 package com.palmzzu.app.ui.campus
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +21,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -44,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -59,7 +65,12 @@ import com.palmzzu.app.ui.components.SponsorBadge
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import com.palmzzu.app.ui.theme.AuiAlpha
 import com.palmzzu.app.ui.theme.AuiSize
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 「更多」= 分组入口页。
@@ -84,6 +95,8 @@ fun CampusScreen(
     onOpenClassReminder: () -> Unit = {},
     /** 更多 → 校园服务 → 学习通通知（作业、考试与课程通知，只读同步） */
     onOpenXuexitong: () -> Unit = {},
+    /** 更多 → 校园服务 → 学习通签到（定位签到唯一入口；复用作业系统的学习通会话） */
+    onOpenXuexitongSign: () -> Unit = {},
     /** 更多 → 校园服务 → 取件码（快递取件；首页组件卡片是主入口，这里保留发现入口） */
     onOpenPickup: () -> Unit = {},
     onOpenAiProvider: () -> Unit = {},
@@ -107,6 +120,57 @@ fun CampusScreen(
     }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var pendingLogText by remember { mutableStateOf<String?>(null) }
+    // 导出日志：复用学习统计的 SAF 系统保存框，无需存储权限；失败/取消/无日志都有明确反馈
+    val exportLogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        val content = pendingLogText
+        pendingLogText = null
+        when {
+            uri == null -> {
+                AppGraph.appLogStore.behavior("EXPORT", "已取消日志导出")
+                Toast.makeText(context, "已取消导出", Toast.LENGTH_SHORT).show()
+            }
+            content.isNullOrBlank() -> {
+                Toast.makeText(context, "暂无可导出的日志", Toast.LENGTH_SHORT).show()
+            }
+            else -> scope.launch {
+                val ok = runCatching {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { os ->
+                            os.write(content.toByteArray(Charsets.UTF_8))
+                            os.flush()
+                        } ?: error("openOutputStream returned null")
+                    }
+                }.isSuccess
+                if (ok) {
+                    AppGraph.appLogStore.behavior("EXPORT", "日志导出成功")
+                    Toast.makeText(context, "日志已导出", Toast.LENGTH_SHORT).show()
+                } else {
+                    AppGraph.appLogStore.behavior("EXPORT", "日志导出失败")
+                    Toast.makeText(context, "导出失败，请重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val onExportLogs: () -> Unit = {
+        if (!AppGraph.appLogStore.hasLogs()) {
+            AppGraph.appLogStore.behavior("EXPORT", "无日志可导出")
+            Toast.makeText(context, "暂无可导出的日志", Toast.LENGTH_SHORT).show()
+        } else {
+            AppGraph.appLogStore.operation("MORE", "点击导出日志")
+            val exportText = AppGraph.appLogStore.buildExportText()
+            if (exportText.isNullOrBlank()) {
+                Toast.makeText(context, "暂无可导出的日志", Toast.LENGTH_SHORT).show()
+            } else {
+                pendingLogText = exportText
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+                exportLogLauncher.launch("PalmZZU-logs-$stamp.txt")
+            }
+        }
+    }
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     val sponsorActive by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
@@ -188,6 +252,13 @@ fun CampusScreen(
                     "作业、考试与课程通知",
                     onOpenXuexitong,
                 )
+                // 学习通定位签到唯一下入口：复用作业系统的学习通会话，只支持定位签到
+                Entry(
+                    Icons.Filled.LocationOn,
+                    "学习通签到",
+                    "定位签到 · 课程与活动",
+                    onOpenXuexitongSign,
+                )
             }
 
             GroupTitle("外观与界面")
@@ -209,7 +280,7 @@ fun CampusScreen(
                     Icons.Filled.Favorite,
                     if (sponsorActive) "赞助者中心" else "我要赞助",
                     if (sponsorActive) {
-                        "感谢你点亮它 · 专属主题与国内镜像"
+                        "感谢你点亮它 · 专属主题与感谢标识"
                     } else {
                         "自愿赞助 · 不影响任何功能"
                     },
@@ -229,6 +300,13 @@ fun CampusScreen(
                     // 版本号 / 有无新版是状态，不是描述
                     alwaysShowSubtitle = true,
                     badge = hasUpdate,
+                )
+                Entry(
+                    Icons.Filled.FileDownload,
+                    "导出日志",
+                    "导出近期操作与行为日志，报错时发给开发者",
+                    onExportLogs,
+                    alwaysShowSubtitle = true,
                 )
             }
 

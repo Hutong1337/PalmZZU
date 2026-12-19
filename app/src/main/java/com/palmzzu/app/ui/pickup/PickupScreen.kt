@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContactPage
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -38,6 +40,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -122,6 +126,8 @@ fun PickupScreen(
     val packages by vm.packages.collectAsStateWithLifecycle()
     val lastSyncAt by vm.lastSyncAt.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val loginStates by vm.loginStates.collectAsStateWithLifecycle()
+    val authLoaded by vm.authLoaded.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -135,6 +141,7 @@ fun PickupScreen(
     var identityCode by remember { mutableStateOf<IdentityCode?>(null) }
     var identityLoading by remember { mutableStateOf(false) }
     var identityNotice by remember { mutableStateOf<String?>(null) }
+    var showAddSheet by rememberSaveable { mutableStateOf(false) }
 
     var smsGranted by remember { mutableStateOf(hasSmsPermission(context)) }
     var listenerEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
@@ -217,19 +224,20 @@ fun PickupScreen(
     fun syncNow() {
         if (syncing) return
         vm.refreshPlatforms(force = true) { result ->
-            val states = vm.loginStates.value
-            val errors = vm.platformErrors.value
-            val relogin = states.filterValues { it.needRelogin }.keys
-            result.onSuccess {
+            result.onSuccess { report ->
                 when {
-                    states.isEmpty() -> toast("请先到账号页登录淘宝 / 拼多多账号")
-                    relogin.isNotEmpty() -> toast(
-                        relogin.joinToString("、") { it.displayName } + " 登录已失效，请到账号页重新登录",
-                    )
-                    errors.isNotEmpty() -> toast(
-                        errors.entries.joinToString("；") { "${it.key.displayName}：${it.value}" }.take(140),
-                    )
-                    else -> toast("平台同步完成")
+                    // 只有已登录平台参与同步与成功判定；未登录平台不算失败
+                    report.loggedIn.isEmpty() -> toast("请先到账号页登录平台账号")
+                    report.allSucceeded -> toast("同步成功")
+                    else -> {
+                        val parts = ArrayList<String>()
+                        if (report.succeeded.isNotEmpty()) {
+                            parts += "已同步 " + report.succeeded.joinToString("、") { it.displayName }
+                        }
+                        report.relogin.forEach { parts += "${it.displayName} 登录已失效，请重新登录" }
+                        report.failed.forEach { (source, err) -> parts += "${source.displayName}：$err" }
+                        toast(parts.joinToString("；").take(180))
+                    }
                 }
             }.onFailure { toast("同步失败：${it.message ?: "请稍后重试"}") }
         }
@@ -288,6 +296,13 @@ fun PickupScreen(
                     .padding(horizontal = AuiSpacing.Page),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // 登录状态卡：位于「待取件」摘要卡上方
+                PickupLoginStatusCard(
+                    states = loginStates,
+                    loaded = authLoaded,
+                    onClick = onOpenAccounts,
+                )
+
                 // 摘要卡
                 GlassCard(Modifier.fillMaxWidth()) {
                     Row(
@@ -509,7 +524,7 @@ fun PickupScreen(
                         description = when (selectedFilter) {
                             0 -> "已登录平台后，待发货订单会自动同步到这里"
                             1 -> "已登录平台发往驿站的包裹会显示在这里"
-                            2 -> "开启通知使用权或短信权限后，取件码会自动出现在这里"
+                            2 -> "开启通知使用权或短信权限后，取件码会自动出现在这里；也可点右下角 + 手动添加自定义包裹"
                             else -> "标记已取的包裹会收在这里，保留 15 天"
                         },
                         icon = Icons.Filled.Inventory2,
@@ -662,9 +677,33 @@ fun PickupScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 28.dp),
+                        .padding(top = 4.dp, bottom = 92.dp),
                 )
             }
+        }
+
+        // 手动添加包裹：右下角圆形悬浮按钮
+        FloatingActionButton(
+            onClick = { showAddSheet = true },
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            elevation = FloatingActionButtonDefaults.elevation(
+                defaultElevation = 3.dp,
+                pressedElevation = 1.dp,
+                focusedElevation = 3.dp,
+                hoveredElevation = 4.dp,
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 18.dp, bottom = 18.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = "手动添加包裹",
+                modifier = Modifier.size(26.dp),
+            )
         }
 
         fullscreen?.let { pkg ->
@@ -694,6 +733,18 @@ fun PickupScreen(
                 notice = identityNotice,
                 onRefresh = { loadIdentity() },
                 onDismiss = { identityCode = null },
+            )
+        }
+        if (showAddSheet) {
+            PickupManualAddSheet(
+                vm = vm,
+                onDismiss = { showAddSheet = false },
+                onAdded = { pkg ->
+                    showAddSheet = false
+                    selectedFilter = 2
+                    highlightKey = pkg.id
+                    toast("已添加自定义包裹")
+                },
             )
         }
     }

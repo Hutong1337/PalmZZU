@@ -57,6 +57,22 @@ class AiImage(
     }
 }
 
+/** 一次视觉补全的完整结果；`finishReason == "length"` 时由调用方决定是否加预算重试。 */
+data class AiCompletion(
+    val content: String,
+    val finishReason: String? = null,
+    val reasoningPresent: Boolean = false,
+)
+
+/**
+ * 流式进度：只上报「是否已经收到首个 token」与「已生成的正文字数」。
+ * 不暴露半截 JSON，最终解析仍然等完整内容回来后再做。
+ */
+data class AiStreamProgress(
+    val receivedFirstToken: Boolean = false,
+    val generatedChars: Int = 0,
+)
+
 /**
  * 图片对话入口（OpenAI 兼容的 `content` 数组 + `image_url`）。
  *
@@ -69,6 +85,9 @@ interface AiVisionService {
      * @param images 至少一张；顺序即模型看到的图 1、图 2……
      * @param system 角色与输出约束；留空则不发送 system 消息。
      * @param thinking 仅对 DeepSeek 生效，见 [AiThinking]。
+     * @param timeoutMs 整个请求（含等待模型输出）的超时；识别 45s、简评 150s、详解 180s。
+     * @param onProgress 非空且服务商为官方 DeepSeek 时启用流式，只上报首 token/字数进度；
+     *   自定义服务忽略进度，保持非流式。
      */
     suspend fun vision(
         config: AiProviderConfig,
@@ -77,5 +96,7 @@ interface AiVisionService {
         system: String = "",
         thinking: AiThinking = AiThinking.AUTO,
         maxTokens: Int = 1_500,
-    ): String
+        timeoutMs: Int = 120_000,
+        onProgress: ((AiStreamProgress) -> Unit)? = null,
+    ): AiCompletion
 }

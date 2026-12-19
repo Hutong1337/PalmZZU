@@ -76,6 +76,10 @@ fun AiProviderScreen(
     onBack: () -> Unit,
     vm: AiProviderViewModel = viewModel(),
 ) {
+    if (com.palmzzu.app.ui.theme.LocalDuiTheme) {
+        AiProviderDuiScreen(onBack = onBack, vm = vm)
+        return
+    }
     val ui by vm.ui.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val motionScale = LocalMotionScale.current

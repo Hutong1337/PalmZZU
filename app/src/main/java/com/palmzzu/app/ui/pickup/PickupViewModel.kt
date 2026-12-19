@@ -8,6 +8,7 @@ import com.palmzzu.app.domain.pickup.PickupDetail
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSearchOutcome
 import com.palmzzu.app.domain.pickup.PickupSource
+import com.palmzzu.app.domain.pickup.PickupSyncReport
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.PlatformLoginState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ class PickupViewModel : ViewModel() {
     val platformErrors: StateFlow<Map<PickupSource, String>> = AppGraph.pickupRepository.platformErrors
     val lastSyncAt: StateFlow<Long> = AppGraph.pickupRepository.lastSyncAt
     val unseenArrivalIds: StateFlow<Set<String>> = AppGraph.pickupRepository.unseenArrivalIds
+    val authLoaded: StateFlow<Boolean> = AppGraph.pickupRepository.authLoaded
 
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
@@ -41,7 +43,7 @@ class PickupViewModel : ViewModel() {
     }
 
     /** 平台同步（10 分钟节流；force 用于下拉/刷新按钮）；[onDone] 仅在手动同步时用于结果反馈 */
-    fun refreshPlatforms(force: Boolean = false, onDone: ((Result<Unit>) -> Unit)? = null) {
+    fun refreshPlatforms(force: Boolean = false, onDone: ((Result<PickupSyncReport>) -> Unit)? = null) {
         if (_syncing.value) return
         _syncing.value = true
         viewModelScope.launch {
@@ -87,6 +89,18 @@ class PickupViewModel : ViewModel() {
         }
     }
 
+    /** 安全验证 WebView 完成后回传网页 Cookie 收尾登录 */
+    fun completeLoginVerification(
+        source: PickupSource,
+        cookies: Map<String, String>,
+        onResult: (Result<Unit>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val result = runCatching { AppGraph.pickupRepository.completeLoginVerification(source, cookies) }
+            onResult(result)
+        }
+    }
+
     fun fetchDetail(pkg: PickupPackage, onResult: (Result<PickupDetail>) -> Unit) {
         viewModelScope.launch {
             onResult(runCatching { AppGraph.pickupRepository.fetchDetail(pkg) })
@@ -118,6 +132,23 @@ class PickupViewModel : ViewModel() {
     ) {
         viewModelScope.launch {
             onResult(runCatching { AppGraph.pickupRepository.saveManualPackage(detail, status) })
+        }
+    }
+
+    /** 手动添加自定义包裹（快递公司 + 订单号 + 可选取件码/驿站位置） */
+    fun addCustomPackage(
+        courier: String,
+        orderNo: String,
+        pickupCode: String = "",
+        station: String = "",
+        onResult: (Result<PickupPackage>) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onResult(
+                runCatching {
+                    AppGraph.pickupRepository.addCustomPackage(courier, orderNo, pickupCode, station)
+                },
+            )
         }
     }
 

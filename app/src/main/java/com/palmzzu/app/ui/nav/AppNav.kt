@@ -105,6 +105,9 @@ import com.palmzzu.app.ui.components.AuiDockItem
 import com.palmzzu.app.ui.components.LocalAppBackground
 import com.palmzzu.app.ui.components.LocalCardAlpha
 import com.palmzzu.app.ui.components.LocalLampTheme
+import com.palmzzu.app.ui.components.dui.DuiDock
+import com.palmzzu.app.ui.components.dui.DuiDockItem
+import com.palmzzu.app.ui.theme.LocalDuiTheme
 import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.PhotoBackgroundLayers
 import com.palmzzu.app.ui.components.motionTween
@@ -117,13 +120,13 @@ import com.palmzzu.app.ui.campus.CampusScreen
 import com.palmzzu.app.ui.campus.CardScreen
 import com.palmzzu.app.ui.campus.ElectricityScreen
 import com.palmzzu.app.ui.campus.RoomScreen
-import com.palmzzu.app.ui.homework.HomeworkCheckScreen
 import com.palmzzu.app.ui.homework.HomeworkScreen
 import com.palmzzu.app.ui.pickup.PickupAddressesScreen
 import com.palmzzu.app.ui.pickup.PickupAccountsScreen
 import com.palmzzu.app.ui.pickup.PickupScreen
 import com.palmzzu.app.ui.pickup.PickupSearchScreen
 import com.palmzzu.app.ui.xuexitong.XuexitongScreen
+import com.palmzzu.app.ui.xuexitong.XuexitongSignScreen
 import com.palmzzu.app.ui.library.LibRecordsScreen
 import com.palmzzu.app.ui.library.LibraryScreen
 import com.palmzzu.app.ui.diag.DiagnosticsScreen
@@ -203,7 +206,6 @@ private const val ROUTE_CARD = AppRoutes.CARD
 private const val ROUTE_LIBRARY = "library_web"
 private const val ROUTE_LIB_RECORDS = "library_records"
 private const val ROUTE_HOMEWORK = "homework_upload"
-private const val ROUTE_HOMEWORK_CHECK = "homework_check"
 private const val ROUTE_ABOUT = "about"
 private const val ROUTE_SPONSOR = "sponsor"
 private const val ROUTE_APPEARANCE = "appearance"
@@ -214,6 +216,7 @@ private const val ROUTE_CLASS_REMINDER = "class_reminder"
 // 学习通通知页与任务打开页（同时被新通知深链通过 EXTRA_ROUTE 用到，统一从 AppRoutes 取）
 private const val ROUTE_XUEXITONG = AppRoutes.XUEXITONG
 private const val ROUTE_XUEXITONG_TASK = AppRoutes.XUEXITONG_TASK
+private const val ROUTE_XUEXITONG_SIGN = AppRoutes.XUEXITONG_SIGN
 
 // 快递取件（非 tab 子页）与地址本、账号页、单号查询
 private const val ROUTE_PICKUP = AppRoutes.PICKUP
@@ -237,6 +240,7 @@ private val DETAIL_EXIT_SHADOW = 24.dp
 
 @Composable
 fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId: String? = null) {
+    val isDui = LocalDuiTheme
     val motionScale = LocalMotionScale.current
     val navController = rememberNavController()
     // 流水分区在 AppNav 级共享同一个 ViewModel：应用启动即后台预加载数据与默认派生结果，
@@ -244,6 +248,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
     val liuShuiViewModel: LiuShuiViewModel = viewModel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    // 近期操作/行为日志：记录页面级导航，供「更多 → 导出日志」排查问题。
+    LaunchedEffect(currentRoute) {
+        val route = currentRoute ?: return@LaunchedEffect
+        val label = Destination.entries.firstOrNull { it.route == route }?.label
+        if (label != null) {
+            AppGraph.appLogStore.behavior("NAV", "切换页面：$label（$route）")
+        } else {
+            AppGraph.appLogStore.behavior("NAV", "进入页面：$route")
+        }
+    }
     var pickupHighlight by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pickupHighlightId, routeToken) {
         if (pickupHighlightId != null) pickupHighlight = pickupHighlightId
@@ -404,16 +418,14 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
         }
     }
 
-    // 掌灯视觉层：只有赞助者且选择了「掌灯」才启用；到期自动回落到默认。
-    val sponsorActive by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
-    val lampTheme = prefs.themeStyle == com.palmzzu.app.domain.ThemeStyle.LAMP && sponsorActive
+    // 掌灯视觉层由 MainActivity 按生效主题统一下发（仅 AUI-2.0 为 true）。
+    // AppNav 不再自行采集赞助态或读旧 themeStyle，避免双真源。
 
     // 「显示描述」下发到整棵 Compose 树（含各页面自己的 AlertDialog）：
     // 开关一拨 → prefs 发新值 → 这里重组 → 所有 DescriptionText 立刻随之出现/消失。
     CompositionLocalProvider(
         LocalShowDescriptions provides prefs.showDescriptions,
         LocalCardAlpha provides prefs.cardAlpha,
-        LocalLampTheme provides lampTheme,
         LocalAppBackground provides if (appBgActive && appBackground != null) {
             AppBackgroundSpec(
                 image = appBackground!!,
@@ -461,7 +473,17 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) { innerPadding ->
-            Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            Box(
+                Modifier.fillMaxSize().padding(innerPadding).then(
+                    if (isDui) {
+                        // DUI：页面统一垫一层半透明表面纱，压住壁纸花纹，
+                        // 让没有包卡片的旧页面文字也能保持对比度；卡片仍浮在纱之上。
+                        Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.64f))
+                    } else {
+                        Modifier
+                    },
+                ),
+            ) {
                 NavHost(
                     navController = navController,
                     startDestination = Destination.TODAY.route,
@@ -525,6 +547,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onOpenNews = { navController.navigate(AppRoutes.NEWS_FROM_MORE) },
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                         onOpenXuexitong = { navController.navigate(AppRoutes.XUEXITONG) },
+                        onOpenXuexitongSign = { navController.navigate(AppRoutes.XUEXITONG_SIGN) },
                         onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
@@ -656,6 +679,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         // 不再回到"进入前那一页"
                         onBack = { switchTab(Destination.TODAY.route) },
                         entryToken = homeworkEntryTick,
+                        onOpenAiSettings = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }
                 // 学习通通知页（非 tab 子页：更多 → 校园服务进入，或点新通知深链落到这里）
@@ -668,6 +692,13 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         },
                     )
                 }
+                // 学习通定位签到页（非 tab 子页：仅「更多 → 校园服务 → 学习通签到」进入）
+                composable(ROUTE_XUEXITONG_SIGN) {
+                    XuexitongSignScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenHomework = { switchTab(Destination.HOMEWORK.route) },
+                    )
+                }
                 // 通知条目点开任务页：复用现有作业系统 WebView（不新增 Activity）
                 composable(
                     route = ROUTE_XUEXITONG_TASK,
@@ -678,6 +709,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onBack = { navController.popBackStack() },
                         entryToken = 0,
                         startUrl = Uri.decode(raw),
+                        onOpenAiSettings = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }
                 // 快递取件（首页组件卡片 / 更多页入口 / 新到包裹通知深链都落这里）
@@ -701,9 +733,6 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                 }
                 composable(ROUTE_PICKUP_ADDRESSES) {
                     PickupAddressesScreen(onBack = { navController.popBackStack() })
-                }
-                composable(ROUTE_HOMEWORK_CHECK) {
-
                 }
                 // 底栏 tab（第三格选「资讯雷达」时）
                 composable(Destination.NEWS.route) {
@@ -766,43 +795,63 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                                 detectTapGestures { /* 消费掉 tap，不下传 */ }
                             },
                     ) {
-                        AuiDock(
-                            items = dockDestinations.map { destination ->
-                                AuiDockItem(
-                                    label = if (destination == Destination.HOMEWORK) {
-                                        "作业"
-                                    } else {
-                                        destination.label
-                                    },
-                                    icon = destination.icon,
-                                    outlinedIcon = destination.outlinedIcon,
-                                    contentDescription = destination.label,
-                                    badge = destination == Destination.CAMPUS && hasUpdate,
-                                )
-                            },
-                            selectedIndex = dockDestinations.indexOfFirst { it.route == currentRoute },
-                            onSelect = { index ->
-                                val destination = dockDestinations[index]
-                                if (destination.route == Destination.HOMEWORK.route) {
-                                    homeworkEntryTick++
-                                    // 记住"从哪来"，供选择平台界面的返回手势使用
-                                    currentRoute?.let { previousTabRoute = it }
-                                }
-                                switchTab(destination.route)
-                            },
-                            showLabels = showDockLabels,
-                            containerColor = dockColor,
-                            shadowElevation = dockElevation,
-                            modifier = Modifier
-                                .navigationBarsPadding()
-                                .padding(
-                                    start = 12.dp,
-                                    end = 12.dp,
-                                    top = 8.dp,
-                                    bottom = 12.dp,
-                                )
-                                .fillMaxWidth(),
-                        )
+                        val onDockSelect: (Int) -> Unit = { index ->
+                            val destination = dockDestinations[index]
+                            if (destination.route == Destination.HOMEWORK.route) {
+                                homeworkEntryTick++
+                                // 记住"从哪来"，供选择平台界面的返回手势使用
+                                currentRoute?.let { previousTabRoute = it }
+                            }
+                            switchTab(destination.route)
+                        }
+                        val dockModifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 8.dp,
+                                bottom = if (isDui) 10.dp else 12.dp,
+                            )
+                            .fillMaxWidth()
+                        if (isDui) {
+                            DuiDock(
+                                items = dockDestinations.map { destination ->
+                                    DuiDockItem(
+                                        label = if (destination == Destination.HOMEWORK) "作业" else destination.label,
+                                        icon = destination.icon,
+                                        outlinedIcon = destination.outlinedIcon,
+                                        contentDescription = destination.label,
+                                        badge = destination == Destination.CAMPUS && hasUpdate,
+                                    )
+                                },
+                                selectedIndex = dockDestinations.indexOfFirst { it.route == currentRoute },
+                                onSelect = onDockSelect,
+                                showLabels = showDockLabels,
+                                modifier = dockModifier,
+                            )
+                        } else {
+                            AuiDock(
+                                items = dockDestinations.map { destination ->
+                                    AuiDockItem(
+                                        label = if (destination == Destination.HOMEWORK) {
+                                            "作业"
+                                        } else {
+                                            destination.label
+                                        },
+                                        icon = destination.icon,
+                                        outlinedIcon = destination.outlinedIcon,
+                                        contentDescription = destination.label,
+                                        badge = destination == Destination.CAMPUS && hasUpdate,
+                                    )
+                                },
+                                selectedIndex = dockDestinations.indexOfFirst { it.route == currentRoute },
+                                onSelect = onDockSelect,
+                                showLabels = showDockLabels,
+                                containerColor = dockColor,
+                                shadowElevation = dockElevation,
+                                modifier = dockModifier,
+                            )
+                        }
                     }
                 }
             }

@@ -1,6 +1,8 @@
 package com.palmzzu.app.data.xuexitong
 
 import com.palmzzu.app.data.auth.TokenStore
+import com.palmzzu.app.domain.xuexitong.XuexitongSignRules
+import com.palmzzu.app.domain.xuexitong.XuexitongSignSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -30,6 +32,12 @@ interface XuexitongSessionSource {
 
     /** 退出登录 / 换账号时清空（TokenStore.clearAll() 会连带清掉存储字段） */
     fun clear()
+
+    /**
+     * 签到可用会话：Cookie 必须同时含 `_uid`（或 `UID`）与 `fid`。
+     * 缺字段返回 null（签到页据此引导去「作业系统 → 学习通」重登，且零请求）。
+     */
+    fun signSession(): XuexitongSignSession? = XuexitongSignRules.signSessionOf(current())
 }
 
 /**

@@ -51,6 +51,9 @@ object AppRoutes {
     /** 学习通通知页（非 tab 子页；更多 → 校园服务入口 / 新通知通知深链都落这里） */
     const val XUEXITONG = "xuexitong_notices"
 
+    /** 学习通定位签到页（非 tab 子页；入口仅「更多 → 校园服务 → 学习通签到」一处） */
+    const val XUEXITONG_SIGN = "xuexitong_sign"
+
     /**
      * 从通知条目打开学习通任务页：复用作业系统 WebView（`HomeworkScreen(startUrl = …)`），
      * 不新增 Activity。`url` 是 URL 编码后的目标地址。

@@ -61,18 +61,40 @@ enum class DockThirdSlot {
 }
 
 /**
- * 全应用配色预设。
+ * App 主题（DUI-1.0 / AUI-1.0 / AUI-2.0）。
  *
- * [DYNAMIC] = 跟随系统壁纸的动态取色（最接近原生 Android 的默认观感）；
- * 其余每一项都是**一个种子色**，由 Material 3 算法（HCT）算出整套浅/深配色，
- * 所以颜色之间的关系是"原生那套"，而不是随手挑的色。
+ * AUI-1.0 是免费默认；DUI-1.0 是可选的棱镜釉光新视觉；AUI-2.0 是旧「掌灯」全量视觉，
+ * 仍为赞助者专属（生效处用 [effectiveTheme] 兜底）。
+ * 存进 DataStore 用 [storageKey]（枚举名），旧键 `theme_style` 只读兼容。
  */
-enum class ThemeStyle {
-    /** 原版视觉：不启用掌灯设计层 */
-    DEFAULT,
-    /** 掌灯：AUI 全量视觉（仅赞助者可选） */
-    LAMP,
+enum class AppTheme(val storageKey: String) {
+    /** 棱镜釉光：可选新 UI，免费 */
+    DUI_1_0("DUI_1_0"),
+    /** 原版视觉：免费默认 */
+    AUI_1_0("AUI_1_0"),
+    /** 旧「掌灯」AUI 全量视觉（赞助者专属） */
+    AUI_2_0("AUI_2_0");
+
+    companion object {
+        /** 兼容旧存储值：旧 DEFAULT → AUI_1_0（仅用于迁移映射），旧 LAMP → AUI_2_0 */
+        fun fromLegacy(raw: String?): AppTheme? = when (raw) {
+            "DEFAULT" -> AUI_1_0
+            "LAMP" -> AUI_2_0
+            else -> null
+        }
+
+        /** 新键值优先；非法值返回 null，由调用方决定回退规则 */
+        fun fromKey(raw: String?): AppTheme? =
+            entries.firstOrNull { it.storageKey == raw } ?: fromLegacy(raw)
+    }
 }
+
+/**
+ * 主题生效值：AUI-2.0 仅赞助者可用，其余情况回落免费默认 AUI-1.0。
+ * 全 App 统一走这里，避免各页面自己手写赞助判断。
+ */
+fun effectiveTheme(theme: AppTheme, sponsorActive: Boolean): AppTheme =
+    if (theme == AppTheme.AUI_2_0 && !sponsorActive) AppTheme.AUI_1_0 else theme
 
 enum class ThemePreset(val seedArgb: Int?) {
     DYNAMIC(null),
@@ -131,8 +153,8 @@ data class UiPrefs(
     val backgroundVersion: Int = 0,
     /** 全应用配色预设（默认跟随系统壁纸动态取色） */
     val themePreset: ThemePreset = ThemePreset.DYNAMIC,
-    /** 视觉主题：默认 = 原版；掌灯 = AUI（仅赞助者可选，到期回落默认） */
-    val themeStyle: ThemeStyle = ThemeStyle.DEFAULT,
+    /** App 主题：默认 AUI-1.0（免费）；DUI-1.0 可选；AUI-2.0 旧掌灯（赞助者专属） */
+    val appTheme: AppTheme = AppTheme.AUI_1_0,
     /** 深浅色（默认跟随系统） */
     val darkMode: DarkMode = DarkMode.SYSTEM,
     /** 深色对比度（只在深色下生效，默认标准 = 系统原生观感） */

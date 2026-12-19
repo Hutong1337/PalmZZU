@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -40,6 +41,10 @@ class PhotoCaptureActions(
 fun rememberPhotoCaptureActions(
     onSaved: (CaptureShot) -> Unit,
     onMessage: (String) -> Unit,
+    /** 压缩落盘期间通知外部（检查页用来禁用槽位/档案操作）。 */
+    onBusyChanged: (Boolean) -> Unit = {},
+    /** 没拿到照片（取消相机/取消选图/无相机/保存失败）时通知外部清掉待填槽位。 */
+    onCaptureAborted: () -> Unit = {},
 ): PhotoCaptureActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -48,6 +53,15 @@ fun rememberPhotoCaptureActions(
     var cameraTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var cameraPackage by rememberSaveable { mutableStateOf<String?>(null) }
     val cameraTarget: File? = cameraTargetPath?.let { File(it) }
+    val latestOnSaved by rememberUpdatedState(onSaved)
+    val latestOnMessage by rememberUpdatedState(onMessage)
+    val latestOnBusyChanged by rememberUpdatedState(onBusyChanged)
+    val latestOnCaptureAborted by rememberUpdatedState(onCaptureAborted)
+
+    fun setBusy(value: Boolean) {
+        busy = value
+        latestOnBusyChanged(value)
+    }
 
     fun releaseCameraAccess(pkg: String?, file: File?) {
         if (pkg == null || file == null) return
@@ -63,12 +77,16 @@ fun rememberPhotoCaptureActions(
     }
 
     fun save(block: suspend () -> CaptureShot, failure: String) {
+        if (busy) return
         scope.launch {
-            busy = true
+            setBusy(true)
             runCatching { block() }
-                .onSuccess(onSaved)
-                .onFailure { onMessage(it.message ?: failure) }
-            busy = false
+                .onSuccess { latestOnSaved(it) }
+                .onFailure {
+                    latestOnMessage(it.message ?: failure)
+                    latestOnCaptureAborted()
+                }
+            setBusy(false)
         }
     }
 
@@ -80,25 +98,32 @@ fun rememberPhotoCaptureActions(
         releaseCameraAccess(pkg, target)
         if (saved && target != null) {
             save({ AppGraph.captureStore.ingest(target) }, "拍照失败，请重试")
+        } else {
+            latestOnCaptureAborted()
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             save({ AppGraph.captureStore.importFrom(uri) }, "导入失败，请换一张")
+        } else {
+            latestOnCaptureAborted()
         }
     }
 
     fun takePhoto() {
+        if (busy) return
         val target = runCatching { AppGraph.captureStore.newTempFile() }
             .getOrElse {
-                onMessage("存储不可用，无法保存照片")
+                latestOnMessage("存储不可用，无法保存照片")
+                latestOnCaptureAborted()
                 return
             }
         val photoUri = runCatching {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", target)
         }.getOrElse {
-            onMessage("相机输出路径配置有误")
+            latestOnMessage("相机输出路径配置有误")
+            latestOnCaptureAborted()
             return
         }
         val pkg = runCatching {
@@ -109,7 +134,8 @@ fun rememberPhotoCaptureActions(
         }.getOrNull()
         Log.i("HomeworkCapture", "camera=$pkg uri=$photoUri")
         if (pkg == null) {
-            onMessage("没有可用的相机应用，可从相册导入")
+            latestOnMessage("没有可用的相机应用，可从相册导入")
+            latestOnCaptureAborted()
             return
         }
         runCatching {
@@ -125,18 +151,22 @@ fun rememberPhotoCaptureActions(
             cameraTargetPath = null
             cameraPackage = null
             releaseCameraAccess(pkg, target)
-            onMessage("相机启动失败，可从相册导入")
+            latestOnMessage("相机启动失败，可从相册导入")
+            latestOnCaptureAborted()
         }
+    }
+
+    fun pickFromGallery() {
+        if (busy) return
+        importLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+        )
     }
 
     return remember(busy) {
         PhotoCaptureActions(
             takePhoto = ::takePhoto,
-            pickFromGallery = {
-                importLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            },
+            pickFromGallery = ::pickFromGallery,
             busy = busy,
         )
     }

@@ -3,7 +3,7 @@ package com.palmzzu.app.domain
 import com.palmzzu.app.core.UpdateEndpoints
 
 /**
- * 一次可用的「新版本」信息，字段全部来自 GitHub `releases/latest`。
+ * 一次可用的「新版本」信息，字段来自 GitHub `releases/latest` 或 CNB 镜像 `latest.json`。
  *
  * 为什么不再有 `versionCode` / `minSdk`：GitHub 的 Release 接口不提供构建号，
  * 唯一可靠的来源是 APK 自身 —— 安装校验时用 `PackageManager` 直接读包里的
@@ -45,8 +45,8 @@ data class AppRelease(
 /**
  * 一个下载地址。
  *
- * [label] 是给用户看的来源名；目前只有 GitHub 一个平台，保留这个字段是为了
- * 失败提示里能说清「从哪儿下的」，也方便以后加镜像时不用改模型。
+ * [label] 是给用户看的来源名；CNB 国内镜像默认排在第一项，GitHub 作为回退源。
+ * 失败提示里用它说清「从哪儿下的」。
  */
 data class UpdateDownload(
     val label: String,
