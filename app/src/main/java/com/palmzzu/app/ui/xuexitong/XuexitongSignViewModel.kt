@@ -3,7 +3,10 @@ package com.palmzzu.app.ui.xuexitong
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.data.prefs.XuexitongSignPlacePrefsStore
 import com.palmzzu.app.data.repo.XuexitongSignRepository
+import com.palmzzu.app.domain.NavPoint
+import com.palmzzu.app.domain.xuexitong.DeviceLocationFix
 import com.palmzzu.app.domain.xuexitong.LocationSignRequest
 import com.palmzzu.app.domain.xuexitong.SignActiveInfo
 import com.palmzzu.app.domain.xuexitong.SignActivity
@@ -11,13 +14,18 @@ import com.palmzzu.app.domain.xuexitong.SignCourse
 import com.palmzzu.app.domain.xuexitong.SignFetchResult
 import com.palmzzu.app.domain.xuexitong.SignFlowResult
 import com.palmzzu.app.domain.xuexitong.SignKind
+import com.palmzzu.app.domain.xuexitong.SignPlace
 import com.palmzzu.app.domain.xuexitong.SignSessionState
 import com.palmzzu.app.domain.xuexitong.SignStopReason
+import com.palmzzu.app.domain.xuexitong.SignVerdict
+import com.palmzzu.app.domain.xuexitong.XuexitongCoordinates
 import com.palmzzu.app.domain.xuexitong.XuexitongSignRules
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -56,6 +64,13 @@ data class XuexitongSignUiState(
     val inputError: String? = null,
     val showConfirm: Boolean = false,
     val result: SignFlowResult? = null,
+    // 定位辅助：系统定位 / 粘贴高德 / 常用地点（只用于帮用户换算并填入坐标，提交仍走二次确认）
+    val locating: Boolean = false,
+    val locationNote: String? = null,
+    val locationNoteError: Boolean = false,
+    val locationPermissionDenied: Boolean = false,
+    val savedPlaces: List<SignPlace> = emptyList(),
+    val lastPlace: SignPlace? = null,
 ) {
     /** 当前活动 ID 是否已经填了（链接算已填，真正解析在纯规则里做）。 */
     val hasTarget: Boolean
@@ -71,6 +86,7 @@ data class XuexitongSignUiState(
  */
 class XuexitongSignViewModel(
     private val repo: XuexitongSignRepository = AppGraph.xuexitongSignRepository,
+    private val placeStore: XuexitongSignPlacePrefsStore = AppGraph.xuexitongSignPlacePrefsStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(XuexitongSignUiState())
@@ -88,6 +104,13 @@ class XuexitongSignViewModel(
         }
         viewModelScope.launch {
             repo.submitting.collect { busy -> _state.update { it.copy(submitting = busy) } }
+        }
+        viewModelScope.launch {
+            placeStore.flow
+                .catch { /* 本机存储读失败时退化为空列表，不影响签到 */ }
+                .collect { snap ->
+                    _state.update { it.copy(savedPlaces = snap.places, lastPlace = snap.lastSuccess) }
+                }
         }
     }
 
@@ -115,9 +138,13 @@ class XuexitongSignViewModel(
         coursesJob?.cancel()
         activitiesJob?.cancel()
         activeInfoJob?.cancel()
+        val keepPlaces = _state.value.savedPlaces
+        val keepLast = _state.value.lastPlace
         _state.value = XuexitongSignUiState(
             sessionState = repo.sessionState.value,
             submitting = repo.submitting.value,
+            savedPlaces = keepPlaces,
+            lastPlace = keepLast,
         )
     }
 
@@ -179,6 +206,10 @@ class XuexitongSignViewModel(
                 latitude = "",
                 longitude = "",
                 address = "",
+                locating = false,
+                locationNote = null,
+                locationNoteError = false,
+                locationPermissionDenied = false,
                 inputError = null,
                 result = null,
                 showConfirm = false,
@@ -231,6 +262,10 @@ class XuexitongSignViewModel(
                 latitude = "",
                 longitude = "",
                 address = "",
+                locating = false,
+                locationNote = null,
+                locationNoteError = false,
+                locationPermissionDenied = false,
                 inferredKind = null,
                 activeInfoMessage = null,
                 activeInfoError = false,
@@ -318,6 +353,8 @@ class XuexitongSignViewModel(
                 inferredKind = inferred,
                 activeInfoMessage = note,
                 activeInfoError = unsupported,
+                locationNote = if (lat.isNotBlank() && lon.isNotBlank()) null else s.locationNote,
+                locationNoteError = if (lat.isNotBlank() && lon.isNotBlank()) false else s.locationNoteError,
             )
         }
     }
@@ -327,8 +364,22 @@ class XuexitongSignViewModel(
     fun setActiveId(value: String) = editTarget { it.copy(activeId = value) }
     fun setCourseId(value: String) = editTarget { it.copy(courseId = value) }
     fun setClassId(value: String) = editTarget { it.copy(classId = value) }
-    fun setLatitude(value: String) = editTarget { it.copy(latitude = value) }
-    fun setLongitude(value: String) = editTarget { it.copy(longitude = value) }
+    fun setLatitude(value: String) = editTarget {
+        it.copy(
+            latitude = value,
+            locationNote = null,
+            locationNoteError = false,
+            locationPermissionDenied = false,
+        )
+    }
+    fun setLongitude(value: String) = editTarget {
+        it.copy(
+            longitude = value,
+            locationNote = null,
+            locationNoteError = false,
+            locationPermissionDenied = false,
+        )
+    }
     fun setAddress(value: String) = editTarget { it.copy(address = value) }
     fun setJitter(enabled: Boolean) = editTarget { it.copy(jitter = enabled) }
 
@@ -346,6 +397,131 @@ class XuexitongSignViewModel(
         _state.update { s ->
             transform(s).copy(inputError = null, result = null, showConfirm = false)
         }
+    }
+
+    // ───────────────────────── 定位辅助：系统定位 / 高德粘贴 / 常用地点 ─────────────────────────
+
+    fun beginLocating() {
+        editTarget {
+            it.copy(
+                locating = true,
+                locationNote = "正在获取当前位置…",
+                locationNoteError = false,
+                locationPermissionDenied = false,
+            )
+        }
+    }
+
+    /** 定位协程结束（成功 / 失败 / 取消都由页面 finally 调用），确保按钮不卡在「定位中」。 */
+    fun finishLocating() {
+        _state.update { if (it.locating) it.copy(locating = false) else it }
+    }
+
+    /** 系统定位原始坐标是 WGS-84，填入前换算成学习通要的 BD-09。 */
+    fun applyDeviceFix(fix: DeviceLocationFix) {
+        val (lat, lon) = XuexitongCoordinates.wgs84ToBd09(fix.latitude, fix.longitude)
+        val (latText, lonText) = XuexitongCoordinates.format(lat, lon)
+        if (!XuexitongSignRules.isValidCoordinate(latText, lonText)) {
+            setLocationError("定位结果异常，请重试或改用「粘贴高德位置」")
+            return
+        }
+        val accuracy = fix.accuracyMeters
+        val poorAccuracy = accuracy != null && accuracy > ACCURACY_WARN_M
+        val note = buildString {
+            append("已获取当前位置并换算为学习通使用的百度坐标（BD-09）")
+            if (accuracy != null) append(" · 精度约 ±${accuracy.roundToInt()} 米")
+            append(if (fix.fromLastKnown) " · 最近一次定位，不是刚刷新" else " · 刚刚获取")
+            if (poorAccuracy) append("；精度较差，可重试或粘贴高德位置")
+        }
+        editTarget {
+            it.copy(
+                latitude = latText,
+                longitude = lonText,
+                locating = false,
+                locationNote = note,
+                locationNoteError = poorAccuracy,
+                locationPermissionDenied = false,
+            )
+        }
+    }
+
+    fun setLocationError(message: String) {
+        _state.update {
+            it.copy(
+                locating = false,
+                locationNote = message,
+                locationNoteError = true,
+                locationPermissionDenied = false,
+            )
+        }
+    }
+
+    fun setLocationPermissionDenied() {
+        _state.update {
+            it.copy(
+                locating = false,
+                locationNote = "没有定位权限：可到系统设置开启，或用「粘贴高德位置」。",
+                locationNoteError = true,
+                locationPermissionDenied = true,
+            )
+        }
+    }
+
+    /** 高德分享坐标是 GCJ-02，填入前换算成学习通要的 BD-09。 */
+    fun applyPastedPoint(point: NavPoint) {
+        val (lat, lon) = XuexitongCoordinates.gcj02ToBd09(point.lat, point.lng)
+        val (latText, lonText) = XuexitongCoordinates.format(lat, lon)
+        editTarget {
+            it.copy(
+                latitude = latText,
+                longitude = lonText,
+                locating = false,
+                locationNote = "已填入高德位置并换算为学习通使用的百度坐标（BD-09），请核对。",
+                locationNoteError = false,
+                locationPermissionDenied = false,
+            )
+        }
+    }
+
+    /** 一键填入本机保存的地点 / 上次成功坐标（已是 BD-09，不再换算）。 */
+    fun applySavedPlace(place: SignPlace) {
+        editTarget {
+            it.copy(
+                latitude = place.latitude,
+                longitude = place.longitude,
+                address = place.address,
+                locating = false,
+                locationNote = "已填入「${place.label}」",
+                locationNoteError = false,
+                locationPermissionDenied = false,
+            )
+        }
+    }
+
+    /** 把当前填的坐标保存为常用地点；标签留空时用地址或「常用地点」。 */
+    fun saveCurrentPlace(label: String) {
+        val s = _state.value
+        if (s.kind != SignKind.LOCATION_SUBMIT) return
+        if (!XuexitongSignRules.isValidCoordinate(s.latitude, s.longitude)) return
+        val now = System.currentTimeMillis()
+        val trimmed = label.trim().take(MAX_PLACE_LABEL)
+        val place = SignPlace(
+            id = now.toString(),
+            label = trimmed.ifBlank { s.address.trim().take(MAX_PLACE_LABEL).ifBlank { "常用地点" } },
+            latitude = s.latitude.trim(),
+            longitude = s.longitude.trim(),
+            address = s.address.trim(),
+            savedAt = now,
+        )
+        viewModelScope.launch { placeStore.addPlace(place) }
+    }
+
+    fun deleteSavedPlace(id: String) {
+        viewModelScope.launch { placeStore.removePlace(id) }
+    }
+
+    fun clearLastPlace() {
+        viewModelScope.launch { placeStore.clearLastSuccess() }
     }
 
     // ───────────────────────── 二次确认与提交 ─────────────────────────
@@ -400,6 +576,9 @@ class XuexitongSignViewModel(
             _state.update { it.copy(result = result) }
             syncSession()
             if (result is SignFlowResult.Finished) {
+                if (result.verdict == SignVerdict.CONFIRMED && request.kind == SignKind.LOCATION_SUBMIT) {
+                    rememberLastSuccess(request, current)
+                }
                 val course = _state.value.selectedCourse
                 if (course != null && course.courseId == request.courseId && course.classId == request.classId) {
                     refreshActivitiesSilently(course)
@@ -411,6 +590,23 @@ class XuexitongSignViewModel(
                 syncSession()
             }
         }
+    }
+
+    /** 只有两路对照确认签上（CONFIRMED）才记住这次提交的坐标，供下次一键填入。 */
+    private fun rememberLastSuccess(request: LocationSignRequest, snapshot: XuexitongSignUiState) {
+        if (!XuexitongSignRules.isValidCoordinate(request.latitude, request.longitude)) return
+        val label = snapshot.address.trim().take(MAX_PLACE_LABEL).ifBlank {
+            snapshot.selectedCourse?.name?.trim()?.take(MAX_PLACE_LABEL)?.ifBlank { null } ?: "上次签到位置"
+        }
+        val place = SignPlace(
+            id = "last_success",
+            label = label,
+            latitude = request.latitude.trim(),
+            longitude = request.longitude.trim(),
+            address = snapshot.address.trim(),
+            savedAt = System.currentTimeMillis(),
+        )
+        viewModelScope.launch { placeStore.saveLastSuccess(place) }
     }
 
     private fun refreshActivitiesSilently(course: SignCourse) {
@@ -431,5 +627,10 @@ class XuexitongSignViewModel(
         is SignFetchResult.Rejected -> res.message
         is SignFetchResult.RateLimited -> res.message
         is SignFetchResult.Ok -> ""
+    }
+
+    companion object {
+        private const val ACCURACY_WARN_M = 200f
+        private const val MAX_PLACE_LABEL = 20
     }
 }

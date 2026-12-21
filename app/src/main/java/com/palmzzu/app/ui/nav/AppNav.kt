@@ -116,6 +116,7 @@ import com.palmzzu.app.ui.liushui.LocalLiuShuiDetail
 import com.palmzzu.app.ui.theme.rememberAppBackground
 import com.palmzzu.app.ui.theme.rememberEffectiveDark
 import com.palmzzu.app.ui.components.LocalShowDescriptions
+import com.palmzzu.app.domain.homework.HomeworkExamPolicy
 import com.palmzzu.app.ui.campus.CampusScreen
 import com.palmzzu.app.ui.campus.CardScreen
 import com.palmzzu.app.ui.campus.ElectricityScreen
@@ -143,6 +144,7 @@ import com.palmzzu.app.ui.settings.AppearanceScreen
 import com.palmzzu.app.ui.schedule.WallpaperLayers
 import com.palmzzu.app.ui.schedule.rememberScheduleBackground
 import com.palmzzu.app.ui.today.TodayScreen
+import com.palmzzu.app.ui.todo.TodoScreen
 import com.palmzzu.app.ui.update.AppUpdateDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -212,6 +214,7 @@ private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
 private const val ROUTE_AI_PROVIDER = "ai_provider"
 private const val ROUTE_CLASS_REMINDER = "class_reminder"
+private const val ROUTE_TODO = AppRoutes.TODO
 
 // 学习通通知页与任务打开页（同时被新通知深链通过 EXTRA_ROUTE 用到，统一从 AppRoutes 取）
 private const val ROUTE_XUEXITONG = AppRoutes.XUEXITONG
@@ -506,6 +509,10 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                         // 首页顶栏「学习通通知」图标：与「更多 → 学习通通知」同一路由
                         onOpenXuexitong = { navController.navigate(AppRoutes.XUEXITONG) },
+                        onOpenTodo = { navController.navigate(ROUTE_TODO) },
+                        onOpenTodoTask = { taskId ->
+                            navController.navigate(AppRoutes.todoRoute(taskId))
+                        },
                     )
                 }
                 composable(Destination.SCHEDULE.route) {
@@ -548,6 +555,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onOpenClassReminder = { navController.navigate(ROUTE_CLASS_REMINDER) },
                         onOpenXuexitong = { navController.navigate(AppRoutes.XUEXITONG) },
                         onOpenXuexitongSign = { navController.navigate(AppRoutes.XUEXITONG_SIGN) },
+                        onOpenTodo = { navController.navigate(ROUTE_TODO) },
                         onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
@@ -600,6 +608,22 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                 }
                 composable(ROUTE_AI_PROVIDER) {
                     AiProviderScreen(onBack = { navController.popBackStack() })
+                }
+                composable(
+                    route = AppRoutes.TODO_PATTERN,
+                    arguments = listOf(
+                        navArgument("openId") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
+                    TodoScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenAiSettings = { navController.navigate(ROUTE_AI_PROVIDER) },
+                        openId = entry.arguments?.getString("openId"),
+                    )
                 }
                 composable(
                     route = "$ROUTE_OVERVIEW/{semesterId}",
@@ -687,8 +711,10 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                     XuexitongScreen(
                         onBack = { navController.popBackStack() },
                         onOpenHomework = { switchTab(Destination.HOMEWORK.route) },
-                        onOpenTask = { url ->
-                            navController.navigate("xuexitong_task/${Uri.encode(url)}")
+                        onOpenTask = { url, kind ->
+                            navController.navigate(
+                                "xuexitong_task/${Uri.encode(url)}?kind=${Uri.encode(kind)}",
+                            )
                         },
                     )
                 }
@@ -702,13 +728,21 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                 // 通知条目点开任务页：复用现有作业系统 WebView（不新增 Activity）
                 composable(
                     route = ROUTE_XUEXITONG_TASK,
-                    arguments = listOf(navArgument("url") { type = NavType.StringType }),
+                    arguments = listOf(
+                        navArgument("url") { type = NavType.StringType },
+                        navArgument("kind") {
+                            type = NavType.StringType
+                            defaultValue = ""
+                        },
+                    ),
                 ) { entry ->
                     val raw = entry.arguments?.getString("url") ?: return@composable
+                    val rawKind = entry.arguments?.getString("kind").orEmpty()
                     HomeworkScreen(
                         onBack = { navController.popBackStack() },
                         entryToken = 0,
                         startUrl = Uri.decode(raw),
+                        examHint = HomeworkExamPolicy.isExamTaskKind(Uri.decode(rawKind)),
                         onOpenAiSettings = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }

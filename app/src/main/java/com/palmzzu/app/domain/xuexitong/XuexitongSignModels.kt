@@ -1,5 +1,7 @@
 package com.palmzzu.app.domain.xuexitong
 
+import kotlinx.serialization.Serializable
+
 /**
  * 学习通定位签到的领域模型（纯数据，无 Android / OkHttp 依赖）。
  *
@@ -148,3 +150,29 @@ data class LocationSignRequest(
     /** 签之前活动列表里这条活动的状态文字（用于两路对照）。 */
     val statusBefore: String = "",
 )
+
+/** 本机保存的常用签到地点（坐标已是学习通使用的 BD-09 文本）。 */
+@Serializable
+data class SignPlace(
+    val id: String,
+    val label: String,
+    val latitude: String,
+    val longitude: String,
+    val address: String = "",
+    val savedAt: Long = 0L,
+)
+
+/** 系统定位拿到的一次原始定位（WGS-84，尚未换算 BD-09）。 */
+data class DeviceLocationFix(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMeters: Float?,
+    val timestampMs: Long,
+    val fromLastKnown: Boolean,
+)
+
+/** 系统定位结果：成功带原始坐标，失败带一句能直接给用户看的原因。 */
+sealed interface DeviceLocationResult {
+    data class Ok(val fix: DeviceLocationFix) : DeviceLocationResult
+    data class Failed(val message: String) : DeviceLocationResult
+}

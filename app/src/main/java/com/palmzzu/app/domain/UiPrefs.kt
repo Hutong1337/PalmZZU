@@ -1,7 +1,7 @@
 package com.palmzzu.app.domain
 
 import com.palmzzu.app.core.WidgetStyleDefaults
-import com.palmzzu.app.domain.NestedDisplayMode
+import com.palmzzu.app.domain.todo.TodoRepeat
 
 /*
  * 界面偏好的**数据模型**（纯数据，无 Android 依赖）。
@@ -46,6 +46,9 @@ enum class DarkMode { SYSTEM, LIGHT, DARK }
  * 整体推亮，专治「深色下整体发灰、糊在一块」。只在深色下生效，浅色不受影响。
  */
 enum class DarkContrast { STANDARD, MEDIUM, HIGH }
+
+/** 任务行保存日期的显示格式：默认「年后两位/月/日」，可改为「月/日」。 */
+enum class TodoDateFormat { YEAR_MONTH_DAY, MONTH_DAY }
 
 /**
  * 底栏第三格放什么。
@@ -113,6 +116,13 @@ enum class ThemePreset(val seedArgb: Int?) {
 data class UiPrefs(
     /** 是否显示周六周日（关掉就是只显示工作日 5 列，列宽更宽、字更大） */
     val showWeekend: Boolean = true,
+    /**
+     * 考试信息同步到课表（默认关）。
+     *
+     * 开启后复用现有教务登录拉取当前学期考试（无需二次登录），同步节奏与课表一致；
+     * 关闭时停同步、隐藏并清除本地考试缓存。研究生暂不支持。
+     */
+    val examSyncEnabled: Boolean = false,
     val blockBorder: BlockBorder = BlockBorder.DASHED,
     val courseTextMode: CourseTextMode = CourseTextMode.NAME_ROOM,
     val density: GridDensity = GridDensity.STANDARD,
@@ -324,6 +334,14 @@ data class UiPrefs(
      * 值 = 高德坐标。课表长按课程 →「设置教室导航点」写入，导航时读它。
      */
     val classNavPoints: Map<String, com.palmzzu.app.domain.NavPoint> = emptyMap(),
+    /** 任务设置：任务行保存日期格式（仅影响保存日期，不影响截止/完成时间） */
+    val todoDateFormat: TodoDateFormat = TodoDateFormat.YEAR_MONTH_DAY,
+    /** 任务设置：首页与任务页顶部「现在先做」最多显示几件（1..6，默认 3） */
+    val todoNowLimit: Int = 3,
+    /** 任务设置：新建单条任务时是否预开「到点提醒我」（设了截止时间后生效） */
+    val todoDefaultRemind: Boolean = false,
+    /** 任务设置：新建单条任务时的默认重复规则 */
+    val todoDefaultRepeat: TodoRepeat = TodoRepeat.NONE,
 ) {
     val dayCount: Int get() = if (showWeekend) 7 else 5
 

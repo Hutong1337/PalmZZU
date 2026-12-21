@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.palmzzu.app.AppGraph
+import kotlinx.coroutines.flow.first
 import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
@@ -59,6 +60,13 @@ class ScheduleSyncWorker(
         repo.refreshCourseTable(semester.id)
         // 课表接口不带节次，网格表头要靠它。
         repo.refreshPeriods()
+        // 考试同步与课表同节奏：只有开关开启时才请求；失败只记状态，不影响课表同步结果。
+        val examEnabled = runCatching {
+            graph.uiPrefsStore.flow.first().examSyncEnabled
+        }.getOrDefault(false)
+        if (examEnabled) {
+            runCatching { graph.examRepository.sync(semester.id, force = false) }
+        }
     }
 
     companion object {

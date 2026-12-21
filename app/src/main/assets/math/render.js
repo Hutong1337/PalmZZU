@@ -60,12 +60,18 @@
     return { text: protectedText, formulas: formulas };
   }
 
+  // 行内公式里的分式/根号/求和等按 textstyle 渲染会把分子分母压得很小，
+  // 深色模式下看起来像残缺的灰块；这些结构强制按 displaystyle 排版，保证完整可读。
+  var INLINE_DISPLAY_RE = /\\(?:d|t)?frac(?![A-Za-z])|\\binom(?![A-Za-z])|\\sqrt(?![A-Za-z])|\\[sS]um(?![A-Za-z])|\\prod(?![A-Za-z])|\\int(?![A-Za-z])|\\lim(?![A-Za-z])/;
+
   function renderMath(tex, display) {
     var node = document.createElement(display ? 'div' : 'span');
     if (display) node.className = 'display';
     try {
+      var source = tex;
+      if (!display && INLINE_DISPLAY_RE.test(tex)) source = '\\displaystyle ' + tex;
       if (window.katex && typeof window.katex.render === 'function') {
-        window.katex.render(tex, node, {
+        window.katex.render(source, node, {
           displayMode: !!display,
           throwOnError: false,
           strict: false,

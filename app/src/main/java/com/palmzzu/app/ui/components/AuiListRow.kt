@@ -78,6 +78,8 @@ fun AuiListRow(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** 副标题下的第三行小字（如任务保存日期）；默认不显示。 */
+    meta: String? = null,
     icon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
     tileColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = AuiAlpha.Tint),
@@ -90,6 +92,7 @@ fun AuiListRow(
     val shownSubtitle = subtitle?.takeIf {
         alwaysShowSubtitle || LocalShowDescriptions.current
     }
+    val hasMeta = !meta.isNullOrBlank()
     if (LocalDuiTheme) {
         val scheme = MaterialTheme.colorScheme
         Row(
@@ -104,7 +107,11 @@ fun AuiListRow(
                         Modifier
                     },
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp)
+                .padding(
+                    top = if (hasMeta) 8.dp else 10.dp,
+                    bottom = 10.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -114,7 +121,7 @@ fun AuiListRow(
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(if (hasMeta) 1.dp else 2.dp),
             ) {
                 Text(
                     text = title,
@@ -129,6 +136,15 @@ fun AuiListRow(
                         style = AiType.Meta,
                         color = scheme.onSurfaceVariant,
                         maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (hasMeta) {
+                    Text(
+                        text = meta.orEmpty(),
+                        style = AiType.Caption.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -157,7 +173,10 @@ fun AuiListRow(
                     Modifier
                 },
             )
-            .padding(vertical = AuiSpacing.Row),
+            .padding(
+                top = if (hasMeta) 6.dp else AuiSpacing.Row,
+                bottom = if (hasMeta) 8.dp else AuiSpacing.Row,
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -167,7 +186,7 @@ fun AuiListRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(if (hasMeta) 1.dp else 2.dp),
         ) {
             Text(
                 text = title,
@@ -182,6 +201,15 @@ fun AuiListRow(
                     style = AuiType.Meta,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (hasMeta) {
+                Text(
+                    text = meta.orEmpty(),
+                    style = AuiType.Micro.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

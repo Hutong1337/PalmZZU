@@ -124,6 +124,23 @@ class EasClient(
         val stdCount: Int = 0,
     )
 
+    /** 考试信息（当前学期）。字段对齐 2026-12-20 真机实测返回；多余字段忽略。 */
+    @Serializable
+    data class ExamDto(
+        val id: Long = 0L,
+        val courseCode: String = "",
+        val courseNameZh: String = "",
+        val examDate: String = "",
+        /** HHmm 整数（如 1430） */
+        val startTime: Int = 0,
+        /** HHmm 整数（如 1630） */
+        val endTime: Int = 0,
+        /** 服务端星期口径（展示以 examDate 反推为准） */
+        val weekDay: Int = 0,
+        val place: String? = null,
+        val examType: NamedDto? = null,
+    )
+
     /** 节次定义（含起止时间）。来自 /room/system/course-units */
     @Serializable
     data class PeriodDto(
@@ -165,6 +182,13 @@ class EasClient(
 
     suspend fun fetchCurrentSemester(userToken: String): SemesterDto? =
         getData(CURRENT_SEMESTER_URL, userToken, "当前学期")
+
+    /**
+     * 学生考试安排（固定返回当前学期；传 semesterId 无效，实测 2026-12-20）。
+     * 与课表接口同一套 `Authorization: <userToken>` 与响应信封，无需门户 Cookie。
+     */
+    suspend fun fetchExams(userToken: String): List<ExamDto> =
+        getData(EXAMS_URL, userToken, "考试信息")
 
     /** 节次时刻表（作息）。有了它，"第 3 节"才知道是几点几分。 */
     suspend fun fetchPeriods(userToken: String): List<PeriodDto> =
@@ -573,5 +597,6 @@ class EasClient(
         private const val COURSE_URL = "$JWXT/eams-micro-server/api/v1/lesson/student/course-table"
         private const val CURRENT_SEMESTER_URL = "$JWXT/eams-micro-server/api/v1/semester/current-semester"
         private const val PERIODS_URL = "$JWXT/eams-micro-server/api/v1/room/system/course-units"
+        private const val EXAMS_URL = "$JWXT/eams-micro-server/api/v1/exam/student/exam"
     }
 }

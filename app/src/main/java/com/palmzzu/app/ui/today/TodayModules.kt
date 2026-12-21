@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 object TodayModules {
 
     const val TODAY_MODULE_TIMELINE = "timeline"
+    const val TODAY_MODULE_TODO = "todo"
     const val TODAY_MODULE_PICKUP = "pickup"
     const val TODAY_MODULE_SCHEDULE = "customSchedule"
     const val TODAY_MODULE_LIBRARY = "library"
@@ -48,6 +49,7 @@ object TodayModules {
     /** 默认顺序（快递取件卡片紧跟时间轴，作为取件码的主入口） */
     val DEFAULT_ORDER = listOf(
         TODAY_MODULE_TIMELINE,
+        TODAY_MODULE_TODO,
         TODAY_MODULE_PICKUP,
         TODAY_MODULE_SCHEDULE,
         TODAY_MODULE_LIBRARY,
@@ -58,6 +60,7 @@ object TodayModules {
     /** 展示名（自定义编辑器里用） */
     val LABELS = mapOf(
         TODAY_MODULE_TIMELINE to "今天的时间轴",
+        TODAY_MODULE_TODO to "现在先做（没有任务时自动隐藏）",
         TODAY_MODULE_PICKUP to "快递取件",
         TODAY_MODULE_SCHEDULE to "今天的日程（空时自动隐藏）",
         TODAY_MODULE_LIBRARY to "图书馆 · 座位预约",
@@ -71,7 +74,7 @@ object TodayModules {
      * 其余三项（图书馆 / 空教室 / 电量）锁死可见：它们的第二个入口（「更多」）已移除，
      * 这里再放开隐藏，用户一勾就把功能从 App 里抹掉了。
      */
-    val HIDEABLE = setOf(TODAY_MODULE_SCHEDULE)
+    val HIDEABLE = setOf(TODAY_MODULE_SCHEDULE, TODAY_MODULE_TODO)
 
     /**
      * 把用户的自定义（顺序 CSV + 隐藏集合）解析成实际渲染顺序。

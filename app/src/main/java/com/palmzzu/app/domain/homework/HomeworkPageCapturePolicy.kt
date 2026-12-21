@@ -5,6 +5,7 @@ enum class CaptureBlockReason(val message: String) {
     PAGE_ERROR("页面加载出错，先恢复页面再点检查"),
     NOT_TARGET_PAGE("当前不是作业题目页，先进入题目再点检查"),
     LOGIN_PAGE("当前是登录/认证页，先进入作业题目再点检查"),
+    EXAM_PAGE(HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE),
     NOT_LAID_OUT("页面还没显示好，稍等一下再试"),
     BLANK("页面几乎是空白，可能题目还没加载出来"),
     CAPTURE_FAILED("截图失败，请重试"),
@@ -19,7 +20,7 @@ sealed interface CaptureDecision {
 /**
  * 自动截题前的纯领域策略：能不能把当前 WebView 可见区当作题目图上传。
  *
- * 隐私与无效费用都靠这一层拦截：登录/认证页、加载失败页、未布局页面、
+ * 隐私与无效费用都靠这一层拦截：登录/认证页、考试页、加载失败页、未布局页面、
  * 几乎全白的页面在发请求前就必须返回 Blocked，而不是截完图再补救。
  */
 object HomeworkPageCapturePolicy {
@@ -42,12 +43,16 @@ object HomeworkPageCapturePolicy {
         width: Int,
         height: Int,
         nonBlankRatio: Float,
+        examHint: Boolean = false,
     ): CaptureDecision {
         if (!pageError.isNullOrBlank()) return blocked(CaptureBlockReason.PAGE_ERROR)
         val target = parseHttpUrl(url) ?: return blocked(CaptureBlockReason.NOT_TARGET_PAGE)
         if (!isHomeworkHost(target.host)) return blocked(CaptureBlockReason.NOT_TARGET_PAGE)
         if (isLoginLike(target.host, target.path, title)) {
             return blocked(CaptureBlockReason.LOGIN_PAGE)
+        }
+        if (HomeworkExamPolicy.isExamPage(url, title, examHint)) {
+            return blocked(CaptureBlockReason.EXAM_PAGE)
         }
         if (width <= 0 || height <= 0) return blocked(CaptureBlockReason.NOT_LAID_OUT)
         if (nonBlankRatio < MIN_NON_BLANK_RATIO) return blocked(CaptureBlockReason.BLANK)

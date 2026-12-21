@@ -44,6 +44,10 @@ data class PickupDetail(
     val statusDesc: String? = "",
     val trackingNo: String? = "",
     val tracks: List<TrackPoint> = emptyList(),
+    /** 驿站取件码（淘宝/菜鸟单号查询或回查可得；保存/合并时回填到包裹 [PickupPackage.code]） */
+    val pickupCode: String? = null,
+    /** 驿站名称（查询可得时优先于 statusDesc 作为驿站展示） */
+    val station: String? = null,
 )
 
 @Serializable
@@ -79,6 +83,35 @@ data class PickupPackage(
     /** 最近一次更新（平台同步 / 轨迹刷新 / 本地标记已取）—— 保留期清理按它算 */
     val updatedAt: Long = arrivedAt,
     val detail: PickupDetail? = null,
+    /** 上次按单号查驿站取件码的时间；查不到时用于「暂未入库」标记与每日重查节流 */
+    val codeCheckedAt: Long? = null,
+)
+
+/** 按运单号查驿站的结果（菜鸟等）：取件码 / 驿站 / 是否已取件。 */
+data class StationLookup(
+    val code: String? = null,
+    val station: String? = null,
+    val picked: Boolean = false,
+)
+
+/** 一次「补取件码」的结果统计（界面据此提示）。 */
+data class PickupCodeBackfill(
+    /** 本次实际发起查询的条数 */
+    val checked: Int = 0,
+    /** 查到取件码并回填的条数 */
+    val filled: Int = 0,
+    /** 查到已取件、已移到「已签收」的条数 */
+    val picked: Int = 0,
+    /** 查不到（暂未入库 / 非菜鸟件）的条数 */
+    val notArrived: Int = 0,
+    /** 因每日重查节流被跳过的条数 */
+    val throttled: Int = 0,
+    /** 淘宝未登录（自动补码时静默跳过，手动触发才提示） */
+    val needLogin: Boolean = false,
+    /** 淘宝登录失效 / 被风控，已停止本次补码 */
+    val relogin: Boolean = false,
+    /** 达到单次查询上限，剩余留待下次 */
+    val limitReached: Boolean = false,
 )
 
 /** 取件身份码（只做淘宝渠道的菜鸟驿站身份码）；[type] = QR / BARCODE / IMAGE_URL。 */

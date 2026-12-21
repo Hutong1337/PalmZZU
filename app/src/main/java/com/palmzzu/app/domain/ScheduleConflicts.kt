@@ -31,8 +31,11 @@ data class ScheduleBlock(
     val isConflict: Boolean get() = sessions.size > 1
     val selectedSession: Session?
         get() = sessions.firstOrNull { it.conflictDisplayKey() == selectedSessionKey }
-    val showPlaceholder: Boolean get() = isConflict && selectedSession == null
-    val displaySession: Session get() = selectedSession ?: sessions.first()
+    /** 冲突里存在考试时默认优先显示考试（用户仍可点开看详情/冲突） */
+    val examSession: Session?
+        get() = sessions.firstOrNull { it.source == SOURCE_EXAM }
+    val showPlaceholder: Boolean get() = isConflict && selectedSession == null && examSession == null
+    val displaySession: Session get() = selectedSession ?: examSession ?: sessions.first()
 
     /** 有课内安排 = 渲染层画叠层标记 */
     val hasNested: Boolean get() = nested.isNotEmpty()

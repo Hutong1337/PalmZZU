@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.pickup.IdentityCode
+import com.palmzzu.app.domain.pickup.PickupCodeBackfill
 import com.palmzzu.app.domain.pickup.PickupDetail
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSearchOutcome
@@ -33,6 +34,30 @@ class PickupViewModel : ViewModel() {
 
     private val _syncing = MutableStateFlow(false)
     val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
+    private val _backfilling = MutableStateFlow(false)
+    val backfilling: StateFlow<Boolean> = _backfilling.asStateFlow()
+
+    /**
+     * 无码待取件按快递单号查菜鸟补取件码。
+     * [manual]=true 用于「一键补全」/ 卡片「获取取件码」（结果提示、未登录也提示）；
+     * [targetId] 指定单条（忽略每日重查节流）。
+     */
+    fun backfillPickupCodes(
+        manual: Boolean = true,
+        targetId: String? = null,
+        onResult: (PickupCodeBackfill) -> Unit = {},
+    ) {
+        if (_backfilling.value) return
+        _backfilling.value = true
+        viewModelScope.launch {
+            val result = runCatching {
+                AppGraph.pickupRepository.backfillPickupCodes(manual = manual, targetId = targetId)
+            }.getOrElse { PickupCodeBackfill() }
+            _backfilling.value = false
+            onResult(result)
+        }
+    }
 
     /** 清理过期 +（有短信权限时）扫描近 3 天已读短信；不走节流 */
     fun refreshLocal(hasSmsPermission: Boolean) {

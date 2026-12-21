@@ -16,10 +16,12 @@ import com.palmzzu.app.domain.homework.CheckInput
 import com.palmzzu.app.domain.homework.CheckMode
 import com.palmzzu.app.domain.homework.CheckProgress
 import com.palmzzu.app.domain.homework.CheckVerdict
+import com.palmzzu.app.domain.homework.ChoiceSolveResult
 import com.palmzzu.app.domain.homework.HomeworkAiParser
 import com.palmzzu.app.domain.homework.HomeworkCheckException
 import com.palmzzu.app.domain.homework.HomeworkChecker
 import com.palmzzu.app.domain.homework.HomeworkPrompts
+import com.palmzzu.app.domain.homework.HomeworkSolver
 import com.palmzzu.app.domain.homework.RecognizedProblem
 import com.palmzzu.app.domain.homework.VerdictGuard
 import java.io.IOException
@@ -42,7 +44,7 @@ class HomeworkAiRepository(
     private val readImageBytes: suspend (CaptureShot) -> ByteArray,
     private val vision: AiVisionService,
     private val configProvider: () -> AiProviderConfig,
-) : HomeworkChecker {
+) : HomeworkChecker, HomeworkSolver {
 
     constructor(
         captures: CaptureStore,
@@ -126,12 +128,19 @@ class HomeworkAiRepository(
 
     override suspend fun check(input: CheckInput): CheckVerdict {
         val config = requireConfig()
-        val images = listOf(readImage(input.question), readImage(input.answer))
+        val images = buildList {
+            add(readImage(input.question))
+            input.answers.forEach { add(readImage(it)) }
+        }
         val budget = when (input.mode) {
             CheckMode.CONCISE -> CONCISE_BUDGET
             CheckMode.DETAILED -> DETAILED_BUDGET
         }
-        val prompt = HomeworkPrompts.checkUser(input.problem, input.manuallyEdited)
+        val prompt = HomeworkPrompts.checkUser(
+            problem = input.problem,
+            manuallyEdited = input.manuallyEdited,
+            answerPages = input.answers.size,
+        )
         val system = HomeworkPrompts.checkSystem(input.mode)
         val progress = input.onProgress?.let { callback ->
             { p: AiStreamProgress -> callback(CheckProgress(p.receivedFirstToken, p.generatedChars)) }
@@ -186,6 +195,133 @@ class HomeworkAiRepository(
             }
         // 模型写下的两个最终答案与错点做自洽校验（四态规则见 VerdictGuard）。
         return VerdictGuard.reconcile(parsed)
+    }
+
+    /**
+     * 搜题模式：只发题目截图（不要求手稿），返回可直接渲染的 Markdown 解析。
+     *
+     * 预算按解析强度区分：简评 2500 tokens / 120s，详解 5000 tokens / 180s；
+     * 输出被 max_tokens 截断时自动加预算重试一次，重试失败才按失败返回。
+     */
+    override suspend fun solveQuestion(
+        question: CaptureShot,
+        mode: CheckMode,
+        onProgress: ((CheckProgress) -> Unit)?,
+    ): String {
+        val config = requireConfig()
+        val image = readImage(question)
+        val budget = when (mode) {
+            CheckMode.CONCISE -> SEARCH_CONCISE_BUDGET
+            CheckMode.DETAILED -> SEARCH_DETAILED_BUDGET
+        }
+        val prompt = HomeworkPrompts.searchUser()
+        val system = HomeworkPrompts.searchSystem(mode)
+        val progress = onProgress?.let { callback ->
+            { p: AiStreamProgress -> callback(CheckProgress(p.receivedFirstToken, p.generatedChars)) }
+        }
+        val first = callVision(
+            config = config,
+            prompt = prompt,
+            system = system,
+            images = listOf(image),
+            thinking = AiThinking.AUTO,
+            maxTokens = budget.maxTokens,
+            timeoutMs = budget.timeoutMs,
+            onProgress = progress,
+        )
+        val effective = if (first.finishReason == "length") {
+            try {
+                callVision(
+                    config = config,
+                    prompt = prompt,
+                    system = system,
+                    images = listOf(image),
+                    thinking = AiThinking.AUTO,
+                    maxTokens = budget.retryTokens,
+                    timeoutMs = budget.timeoutMs,
+                    onProgress = progress,
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: HomeworkCheckException) {
+                if (HomeworkAiParser.parseSearch(first.content) != null) first else throw error
+            }
+        } else {
+            first
+        }
+        return HomeworkAiParser.parseSearch(effective.content)
+            ?: throw HomeworkCheckException(
+                CheckFailure(
+                    message = if (effective.finishReason == "length" || first.finishReason == "length") {
+                        "解析生成被截断了，请重试"
+                    } else {
+                        "AI 没有返回可读的解析，请重试一次"
+                    },
+                    kind = if (effective.finishReason == "length" || first.finishReason == "length") {
+                        CheckFailureKind.TRUNCATED
+                    } else {
+                        CheckFailureKind.INVALID_OUTPUT
+                    },
+                    retryable = true,
+                ),
+            )
+    }
+
+    /**
+     * 选择题模式：只发题目截图，要求模型只返回选项字母 JSON。
+     *
+     * 追求快：关掉思考、400 tokens、45s；只有输出被截断才加预算重试一次。
+     * 非选择题返回 [ChoiceSolveResult.NotChoice]，解析失败抛 [HomeworkCheckException]。
+     */
+    override suspend fun solveChoice(question: CaptureShot): ChoiceSolveResult {
+        val config = requireConfig()
+        val image = readImage(question)
+        val prompt = HomeworkPrompts.choiceUser()
+        val system = HomeworkPrompts.choiceSystem()
+        val first = callVision(
+            config = config,
+            prompt = prompt,
+            system = system,
+            images = listOf(image),
+            thinking = AiThinking.DISABLED,
+            maxTokens = CHOICE_TOKENS,
+            timeoutMs = CHOICE_TIMEOUT_MS,
+        )
+        val effective = if (first.finishReason == "length") {
+            try {
+                callVision(
+                    config = config,
+                    prompt = prompt,
+                    system = system,
+                    images = listOf(image),
+                    thinking = AiThinking.DISABLED,
+                    maxTokens = CHOICE_RETRY_TOKENS,
+                    timeoutMs = CHOICE_TIMEOUT_MS,
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: HomeworkCheckException) {
+                if (HomeworkAiParser.parseChoice(first.content) != null) first else throw error
+            }
+        } else {
+            first
+        }
+        return HomeworkAiParser.parseChoice(effective.content)
+            ?: throw HomeworkCheckException(
+                CheckFailure(
+                    message = if (effective.finishReason == "length" || first.finishReason == "length") {
+                        "选择题答案被截断了，请重试"
+                    } else {
+                        "没读出选择题答案，请把这道题对准屏幕中央再试"
+                    },
+                    kind = if (effective.finishReason == "length" || first.finishReason == "length") {
+                        CheckFailureKind.TRUNCATED
+                    } else {
+                        CheckFailureKind.INVALID_OUTPUT
+                    },
+                    retryable = true,
+                ),
+            )
     }
 
     private fun requireConfig(): AiProviderConfig {
@@ -300,5 +436,10 @@ class HomeworkAiRepository(
         const val RECOGNIZE_TIMEOUT_MS = 45_000
         val CONCISE_BUDGET = CheckBudget(maxTokens = 3_000, retryTokens = 4_096, timeoutMs = 150_000)
         val DETAILED_BUDGET = CheckBudget(maxTokens = 5_000, retryTokens = 6_500, timeoutMs = 180_000)
+        val SEARCH_CONCISE_BUDGET = CheckBudget(maxTokens = 2_500, retryTokens = 3_400, timeoutMs = 120_000)
+        val SEARCH_DETAILED_BUDGET = CheckBudget(maxTokens = 5_000, retryTokens = 6_500, timeoutMs = 180_000)
+        const val CHOICE_TOKENS = 400
+        const val CHOICE_RETRY_TOKENS = 700
+        const val CHOICE_TIMEOUT_MS = 45_000
     }
 }

@@ -402,6 +402,8 @@ class DiagnosticsViewModel : ViewModel() {
                     source = SOURCE_GMS,
                     semesterId = GRAD_SEMESTER_ID,
                 )
+                // 考试安排同属按账号抓取的个人数据：退出即清
+                AppGraph.examRepository.clearAll()
             }
         }
         auth.logout()

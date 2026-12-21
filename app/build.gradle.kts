@@ -11,6 +11,8 @@ val keystoreProps = Properties().apply {
 }
 val releaseStoreFile = keystoreProps.getProperty("storeFile")?.let { file(it) }
 val hasReleaseSigning = releaseStoreFile?.exists() == true
+// 原生公式 PoC 默认关闭；本地/CI 对比或验证时用 -PnativeMath=true 开启。
+val nativeMathEnabled = (findProperty("nativeMath") as String?)?.toBoolean() ?: false
 
 plugins {
     alias(libs.plugins.android.application)
@@ -30,14 +32,15 @@ android {
         applicationId = "com.palmzzu.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 169
+        versionCode = 170
         // 版本号不带 -P6 那种阶段后缀（阶段划分是 docs 的事）；预发行用标准 rc 标记（如 1.3.10-rc1），
         // AppUpdate.compareVersions 对它有专门规则：rc < 同号正式版，正式版发布后已装 rc 的用户能看到红点。
         // versionName 递增按特殊进制（次 0-9、修订 10-19），见 docs/process/发版规范.md。
         // ⚠️ 升级判断只认 versionCode（Android 的规则），versionName 是给人看的；
         // 所以改名号（哪怕是"变小"的数字）都不会影响覆盖安装，每次发版 versionCode 必须 +1。
-        versionName = "1.2.13"
+        versionName = "1.2.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "NATIVE_MATH", nativeMathEnabled.toString())
     }
 
     signingConfigs {
@@ -195,6 +198,9 @@ dependencies {
 
     // 快递取件：全屏亮码的 Code128 条码 / 二维码生成（纯 JVM，无 Android 依赖）
     implementation("com.google.zxing:core:3.5.3")
+
+    // 原生公式渲染 PoC（-PnativeMath=true 时 MathArticle 走 NativeMathArticle；默认仍用 WebView+KaTeX）
+    implementation(libs.jlatexmath.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

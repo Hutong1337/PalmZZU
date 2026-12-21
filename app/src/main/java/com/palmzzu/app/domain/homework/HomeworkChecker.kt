@@ -12,20 +12,48 @@ data class CheckProgress(
     val generatedChars: Int = 0,
 )
 
+/** 一份手稿最多支持的页数（1–3 页，按上传顺序连起来看）。 */
+const val MAX_ANSWER_PAGES = 3
+
 /**
- * 判题输入：题目原图 + 手稿 + 识别稿（用户可校正）+ 模式。
+ * 判题输入：题目原图 + 手稿（1–3 页）+ 识别稿（用户可校正）+ 模式。
  *
  * 题目原图必须一起发：手稿只反映学生写的答案，识别稿可能漏项；
  * 题目原图是判断“答案是否等价、过程是否成立”的第一手依据。
+ * 多页手稿按上传顺序作为图 2..图 N 发送，模型按一份连续手稿检查。
  */
 data class CheckInput(
     val problem: RecognizedProblem,
     val question: CaptureShot,
-    val answer: CaptureShot,
+    val answers: List<CaptureShot>,
     val manuallyEdited: Boolean,
     val mode: CheckMode,
     val onProgress: ((CheckProgress) -> Unit)? = null,
-)
+) {
+    init {
+        require(answers.isNotEmpty()) { "至少需要一页手稿" }
+    }
+
+    /** 兼容单页调用方的只读视图；多页请用 [answers]。 */
+    val answer: CaptureShot get() = answers.first()
+
+    /** 兼容单页调用的构造方式（单测与旧调用方）。 */
+    constructor(
+        problem: RecognizedProblem,
+        question: CaptureShot,
+        answer: CaptureShot,
+        manuallyEdited: Boolean,
+        mode: CheckMode,
+        onProgress: ((CheckProgress) -> Unit)? = null,
+    ) : this(
+        problem = problem,
+        question = question,
+        answers = listOf(answer),
+        manuallyEdited = manuallyEdited,
+        mode = mode,
+        onProgress = onProgress,
+    )
+}
 
 /** 检查模块对 AI 仓库的最小依赖；单测可注入假实现，不碰网络与 Android 存储。 */
 interface HomeworkChecker {

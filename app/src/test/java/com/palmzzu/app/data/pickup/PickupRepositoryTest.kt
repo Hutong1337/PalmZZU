@@ -17,11 +17,13 @@ import com.palmzzu.app.domain.pickup.PickupSearchOutcome
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.PlatformLoginState
+import com.palmzzu.app.domain.pickup.StationLookup
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,6 +135,20 @@ class PickupRepositoryTest {
         var refreshedCredential: PickupCredential? = null
         var loginFailure: Exception? = null
         var completeCookies: Map<String, String>? = null
+        var stationLookup: StationLookup? = null
+        var stationFailure: Exception? = null
+        var lookupCalls = 0
+        val lookedUp = ArrayList<String>()
+
+        override suspend fun lookupStation(
+            credential: PickupCredential,
+            trackingNo: String,
+        ): StationLookup? {
+            lookupCalls++
+            lookedUp += trackingNo
+            stationFailure?.let { throw it }
+            return stationLookup
+        }
 
         override suspend fun sendSmsCode(phone: String, payload: Map<String, String>) {
             smsCodeCalls++
@@ -772,6 +788,23 @@ class PickupRepositoryTest {
     }
 
     @Test
+    fun `保存手动包裹 查询自带取件码时回填并保留单号`() = runTest {
+        val h = Harness(this)
+        runCurrent()
+        val detail = PickupDetail(
+            trackingNo = "YT7663033696189",
+            courier = "圆通",
+            statusDesc = "待取件",
+            pickupCode = "642-3-6307",
+            station = "菜鸟驿站",
+        )
+        val saved = h.repo.saveManualPackage(detail)
+        assertEquals("642-3-6307", saved.code)
+        assertEquals("YT7663033696189", saved.trackingNo)
+        assertEquals(PickupUiStatus.WAIT_PICKUP, saved.status)
+    }
+
+    @Test
     fun `平台登录与同步写入脱敏日志`() = runTest {
         val adapter = FakeAdapter(PickupSource.TAOBAO)
         adapter.rows = listOf(pkg(id = "tb:1", source = PickupSource.TAOBAO))
@@ -851,5 +884,183 @@ class PickupRepositoryTest {
         assertFalse(text.contains("secret-c2"))
         assertFalse(text.contains("secret-unb"))
         assertFalse(text.contains("secret-tok"))
+    }
+
+    // ---------- 补取件码（跨来源查菜鸟） ----------
+
+    private fun taobaoCred() = PickupCredential(PickupSource.TAOBAO, "tok", capturedAt = 1L)
+
+    private fun noCodePkg(
+        id: String = "pdd:1",
+        source: PickupSource = PickupSource.PDD,
+        trackingNo: String = "79170658606858",
+        codeCheckedAt: Long? = null,
+    ) = pkg(id = id, source = source).copy(
+        code = "",
+        trackingNo = trackingNo,
+        station = "",
+        codeCheckedAt = codeCheckedAt,
+    )
+
+    @Test
+    fun `补取件码 查到取件码回填 来源与单号不变`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = "21-4-7404", station = "郑大驿站500内松园")
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(noCodePkg())),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.backfillPickupCodes(manual = true)
+        assertEquals(1, result.checked)
+        assertEquals(1, result.filled)
+        val p = h.repo.packages.value.single()
+        assertEquals("21-4-7404", p.code)
+        assertEquals(PickupSource.PDD, p.source)
+        assertEquals("79170658606858", p.trackingNo)
+        assertEquals("郑大驿站500内松园", p.station)
+        assertNull(p.codeCheckedAt)
+        assertEquals(listOf("79170658606858"), tb.lookedUp)
+    }
+
+    @Test
+    fun `补取件码 查到已取件移到已签收`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = null, station = "柳园驿站", picked = true)
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(noCodePkg())),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.backfillPickupCodes(manual = true)
+        assertEquals(1, result.picked)
+        val p = h.repo.packages.value.single()
+        assertEquals(PickupUiStatus.PICKED, p.status)
+        assertEquals(h.now, p.pickedAt)
+    }
+
+    @Test
+    fun `补取件码 查不到标暂未入库 且当天不重查 手动指定可重查`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply { stationLookup = null }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(noCodePkg())),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val first = h.repo.backfillPickupCodes(manual = true)
+        assertEquals(1, first.notArrived)
+        assertEquals(1, tb.lookupCalls)
+        val p = h.repo.packages.value.single()
+        assertEquals("", p.code)
+        assertEquals(h.now, p.codeCheckedAt)
+
+        // 当天再自动补：被节流跳过，不再发请求
+        val second = h.repo.backfillPickupCodes(manual = false)
+        assertEquals(0, second.checked)
+        assertEquals(1, second.throttled)
+        assertEquals(1, tb.lookupCalls)
+
+        // 手动指定单条：忽略节流
+        val third = h.repo.backfillPickupCodes(manual = true, targetId = "pdd:1")
+        assertEquals(1, third.checked)
+        assertEquals(2, tb.lookupCalls)
+    }
+
+    @Test
+    fun `补取件码 淘宝未登录返回 needLogin 且不改数据`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = "21-4-7404")
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(noCodePkg())),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.backfillPickupCodes(manual = true)
+        assertTrue(result.needLogin)
+        assertEquals(0, tb.lookupCalls)
+        assertEquals("", h.repo.packages.value.single().code)
+    }
+
+    @Test
+    fun `补取件码 遇登录失效立即停止并标记需重登`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationFailure = PickupError.NeedsRelogin(PickupSource.TAOBAO)
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(noCodePkg(id = "pdd:1"), noCodePkg(id = "pdd:2", trackingNo = "YT2"))),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.backfillPickupCodes(manual = true)
+        assertTrue(result.relogin)
+        // 第一条就失效：立即停手，不再查第二条
+        assertEquals(1, tb.lookupCalls)
+        assertEquals(true, h.repo.loginStates.value[PickupSource.TAOBAO]?.needRelogin)
+        // 之后手动再点：提示需重新登录而不是「未登录」
+        assertTrue(h.repo.backfillPickupCodes(manual = true).relogin)
+    }
+
+    @Test
+    fun `手动添加自定义包裹后 自动同步淘宝菜鸟并回填取件码`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = "617-4-5403", station = "柳园驿站")
+        }
+        val h = Harness(
+            this,
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val added = h.repo.addCustomPackage("极兔速递", "JT5558472700371")
+        assertEquals("", added.code)
+        runCurrent()
+
+        val synced = h.repo.packages.value.first { it.id == added.id }
+        assertEquals("617-4-5403", synced.code)
+        assertEquals("柳园驿站", synced.station)
+        assertTrue("应自动请求淘宝菜鸟信息", tb.fetchCalls >= 1)
+        assertTrue("应自动按单号查取件码", tb.lookupCalls >= 1)
+    }
+
+    @Test
+    fun `单号查询保存后 自动同步淘宝菜鸟并回填取件码`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = "123-1-0001", station = "松园驿站")
+        }
+        val h = Harness(
+            this,
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val saved = h.repo.saveManualPackage(
+            PickupDetail(trackingNo = "YT7663033696189", courier = "圆通", statusDesc = "运输中"),
+        )
+        runCurrent()
+
+        val synced = h.repo.packages.value.first { it.id == saved.id }
+        assertEquals("123-1-0001", synced.code)
+        assertEquals("松园驿站", synced.station)
+        assertTrue(tb.fetchCalls >= 1)
+        assertTrue(tb.lookupCalls >= 1)
     }
 }

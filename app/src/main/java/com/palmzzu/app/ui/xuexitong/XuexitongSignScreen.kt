@@ -1,5 +1,11 @@
 package com.palmzzu.app.ui.xuexitong
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -27,31 +33,44 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.palmzzu.app.data.amap.AmapShortLinkResolver
+import com.palmzzu.app.data.location.DeviceLocationSource
+import com.palmzzu.app.domain.NavParseResult
+import com.palmzzu.app.domain.NavPoint
+import com.palmzzu.app.domain.xuexitong.DeviceLocationResult
 import com.palmzzu.app.domain.xuexitong.SignActivity
 import com.palmzzu.app.domain.xuexitong.SignCourse
 import com.palmzzu.app.domain.xuexitong.SignFlowResult
 import com.palmzzu.app.domain.xuexitong.SignKind
+import com.palmzzu.app.domain.xuexitong.SignPlace
 import com.palmzzu.app.domain.xuexitong.SignSessionState
 import com.palmzzu.app.domain.xuexitong.SignStopReason
 import com.palmzzu.app.domain.xuexitong.SignVerdict
 import com.palmzzu.app.domain.xuexitong.XuexitongSignRules
+import kotlinx.coroutines.launch
 import com.palmzzu.app.ui.components.AuiDialog
 import com.palmzzu.app.ui.components.AuiEmptyState
 import com.palmzzu.app.ui.components.AuiError
@@ -72,11 +91,14 @@ import com.palmzzu.app.ui.theme.AuiSpacing
  *
  * 唯一入口：更多 → 校园服务 → 学习通签到。结构：
  * 1. 「今日签到」发现区：拉课程 → 选课 → 今日签到活动 → 点选自动填入并取签到要求；
- * 2. 签到信息卡：方式（提交位置 / 不提交位置）、签到要求解析、可折叠手动输入（可粘贴
- *    活动链接或 activeId）、坐标抖动开关（默认 ±8 米）；
+ * 2. 签到信息卡：方式（提交位置 / 不提交位置）、签到要求解析、位置区（获取当前位置 /
+ *    粘贴高德链接或坐标 / 常用地点与上次成功位置一键填入 / 手动改纬度经度地址）、
+ *    可折叠手动输入活动与课程 ID、坐标抖动开关（默认 ±8 米）；
+ *    系统定位与高德坐标都会换算成学习通要的 BD-09，只会帮用户填表，不会自动提交；
  * 3. 结果卡：只认两路对照结论（CONFIRMED / UNCONFIRMED / ALREADY / FAILED），
  *    UNCONFIRMED 明确写「不算签上」；签到前必弹二次确认。
- * 不申请定位权限、不写死学校坐标；未连接 / 失效 / 会话缺字段只引导去「作业系统 → 学习通」重登。
+ * 定位权限只在点「获取当前位置」时申请前台权限、仅用于本次签到；不写死学校坐标；
+ * 未连接 / 失效 / 会话缺字段只引导去「作业系统 → 学习通」重登。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,8 +108,59 @@ fun XuexitongSignScreen(
     vm: XuexitongSignViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val locationSource = remember(context) { DeviceLocationSource(context.applicationContext) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onForeground() }
+
+    // 定位协程挂在当前页面的 rememberCoroutineScope 上：退出页面自动取消，底层请求也会跟着取消。
+    fun locateNow() {
+        if (vm.state.value.locating) return
+        vm.beginLocating()
+        scope.launch {
+            try {
+                when (val result = locationSource.currentLocation()) {
+                    is DeviceLocationResult.Ok -> vm.applyDeviceFix(result.fix)
+                    is DeviceLocationResult.Failed -> vm.setLocationError(result.message)
+                }
+            } finally {
+                vm.finishLocating()
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) locateNow() else vm.setLocationPermissionDenied()
+    }
+
+    val requestLocation = {
+        if (DeviceLocationSource.hasLocationPermission(context)) {
+            locateNow()
+        } else {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                ),
+            )
+        }
+    }
+
+    val openAppSettings = {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.fromParts("package", context.packageName, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+        Unit
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -145,11 +218,16 @@ fun XuexitongSignScreen(
                 SignSessionState.READY -> {
                     ReadyCard()
                     DiscoveryCard(state = state, vm = vm)
-                    TargetCard(state = state, vm = vm)
+                    TargetCard(
+                        state = state,
+                        vm = vm,
+                        onRequestLocation = requestLocation,
+                        onOpenSettings = openAppSettings,
+                    )
                     state.result?.let { ResultCard(it) }
                     Text(
-                        text = "只支持定位签到，其他类型请在学习通 App 内完成；不申请定位权限，" +
-                            "签到会真实提交到学习通，结果以「回包 + 签到列表」两路对照为准。",
+                        text = "只支持定位签到，其他类型请在学习通 App 内完成；「获取当前位置」只在你点击后申请前台定位权限，" +
+                            "坐标按学习通使用的百度坐标（BD-09）换算；签到会真实提交到学习通，结果以「回包 + 签到列表」两路对照为准。",
                         style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -402,8 +480,15 @@ private fun courseChipLabel(course: SignCourse): String {
 // ───────────────────────── 签到信息卡 ─────────────────────────
 
 @Composable
-private fun TargetCard(state: XuexitongSignUiState, vm: XuexitongSignViewModel) {
+private fun TargetCard(
+    state: XuexitongSignUiState,
+    vm: XuexitongSignViewModel,
+    onRequestLocation: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var showSavePlaceDialog by remember { mutableStateOf(false) }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -461,6 +546,14 @@ private fun TargetCard(state: XuexitongSignUiState, vm: XuexitongSignViewModel) 
             )
 
             if (state.kind == SignKind.LOCATION_SUBMIT) {
+                LocationInputSection(
+                    state = state,
+                    vm = vm,
+                    onRequestLocation = onRequestLocation,
+                    onOpenSettings = onOpenSettings,
+                    onPasteClick = { showPasteDialog = true },
+                    onSaveClick = { showSavePlaceDialog = true },
+                )
                 AuiSwitchRow(
                     title = "坐标抖动",
                     subtitle = "提交前在约 ±8 米内微调坐标，默认开启",
@@ -477,7 +570,8 @@ private fun TargetCard(state: XuexitongSignUiState, vm: XuexitongSignViewModel) 
 
             if (!state.hasTarget && !state.showManual) {
                 Text(
-                    text = "从上方选一条签到活动，或展开下方「手动输入」填写活动 / 课程 / 班级 ID。",
+                    text = "从上方选一条签到活动，或展开下方「手动输入」填写活动 / 课程 / 班级 ID；" +
+                        "坐标可点「获取当前位置」或「粘贴高德位置」。",
                     style = AuiType.Meta,
                     color = scheme.onSurfaceVariant,
                 )
@@ -529,34 +623,6 @@ private fun TargetCard(state: XuexitongSignUiState, vm: XuexitongSignViewModel) 
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (state.kind == SignKind.LOCATION_SUBMIT) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = state.latitude,
-                            onValueChange = vm::setLatitude,
-                            label = { Text("纬度") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = state.longitude,
-                            onValueChange = vm::setLongitude,
-                            label = { Text("经度") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    OutlinedTextField(
-                        value = state.address,
-                        onValueChange = vm::setAddress,
-                        label = { Text("地址（可留空）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
 
             state.inputError?.let { error ->
@@ -592,11 +658,317 @@ private fun TargetCard(state: XuexitongSignUiState, vm: XuexitongSignViewModel) 
             }
         }
     }
+
+    if (showPasteDialog) {
+        PasteLocationDialog(
+            onDismiss = { showPasteDialog = false },
+            onPicked = { point ->
+                vm.applyPastedPoint(point)
+                showPasteDialog = false
+            },
+        )
+    }
+    if (showSavePlaceDialog) {
+        SavePlaceDialog(
+            defaultLabel = state.address.trim().ifBlank { "常用地点" }.take(20),
+            onDismiss = { showSavePlaceDialog = false },
+            onConfirm = { label ->
+                vm.saveCurrentPlace(label)
+                showSavePlaceDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun LocationInputSection(
+    state: XuexitongSignUiState,
+    vm: XuexitongSignViewModel,
+    onRequestLocation: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPasteClick: () -> Unit,
+    onSaveClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val canSave = XuexitongSignRules.isValidCoordinate(state.latitude, state.longitude)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "签到位置（学习通使用百度坐标 BD-09）",
+            style = AuiType.RowTitle,
+            color = scheme.onSurface,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                onClick = onRequestLocation,
+                enabled = !state.locating,
+                shape = RoundedCornerShape(AuiRadius.Button),
+                modifier = Modifier.weight(1f),
+            ) {
+                if (state.locating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("定位中…", style = AuiType.Button)
+                } else {
+                    Text("获取当前位置", style = AuiType.Button)
+                }
+            }
+            OutlinedButton(
+                onClick = onPasteClick,
+                enabled = !state.locating,
+                shape = RoundedCornerShape(AuiRadius.Button),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("粘贴高德位置", style = AuiType.Button)
+            }
+        }
+        state.locationNote?.let { note ->
+            Text(
+                text = note,
+                style = AuiType.Meta,
+                color = if (state.locationNoteError) scheme.error else scheme.primary,
+            )
+        }
+        if (state.locationPermissionDenied) {
+            TextButton(onClick = onOpenSettings) {
+                Text("去系统设置开启定位权限", style = AuiType.Button)
+            }
+        }
+        Text(
+            text = "系统定位与高德坐标都会自动换算成学习通要的 BD-09；拒绝定位权限也能用粘贴或手动填。",
+            style = AuiType.Meta,
+            color = scheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = state.latitude,
+                onValueChange = vm::setLatitude,
+                label = { Text("纬度（BD-09）") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = state.longitude,
+                onValueChange = vm::setLongitude,
+                label = { Text("经度（BD-09）") },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        OutlinedTextField(
+            value = state.address,
+            onValueChange = vm::setAddress,
+            label = { Text("地址（可留空）") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextButton(
+            onClick = onSaveClick,
+            enabled = canSave && !state.locating,
+        ) {
+            Text("保存为常用地点", style = AuiType.Button)
+        }
+        if (state.lastPlace != null || state.savedPlaces.isNotEmpty()) {
+            Text(
+                text = "常用地点 / 上次成功位置（仅本机保存）",
+                style = AuiType.RowTitle,
+                color = scheme.onSurface,
+            )
+            state.lastPlace?.let { place ->
+                SavedPlaceRow(
+                    title = "上次成功 · ${place.label.ifBlank { "签到位置" }}",
+                    place = place,
+                    onApply = { vm.applySavedPlace(place) },
+                    onDelete = vm::clearLastPlace,
+                )
+            }
+            state.savedPlaces.forEach { place ->
+                SavedPlaceRow(
+                    title = place.label.ifBlank { "常用地点" },
+                    place = place,
+                    onApply = { vm.applySavedPlace(place) },
+                    onDelete = { vm.deleteSavedPlace(place.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedPlaceRow(
+    title: String,
+    place: SignPlace,
+    onApply: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = AuiType.Meta,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = buildString {
+                append(place.latitude).append(", ").append(place.longitude)
+                if (place.address.isNotBlank()) append(" · ").append(place.address)
+            }
+            Text(
+                text = meta,
+                style = AuiType.Meta,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        TextButton(onClick = onApply) { Text("填入", style = AuiType.Button) }
+        TextButton(onClick = onDelete) {
+            Text("删除", style = AuiType.Button, color = scheme.error)
+        }
+    }
+}
+
+@Composable
+private fun PasteLocationDialog(
+    onDismiss: () -> Unit,
+    onPicked: (NavPoint) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var raw by remember { mutableStateOf("") }
+    var parsing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AuiDialog(onDismissRequest = { if (!parsing) onDismiss() }) {
+        Text("粘贴高德位置", style = AuiType.CardTitle)
+        Text(
+            text = "高德地图里搜到签到地点 → 点「分享」→「复制链接」，整段内容直接粘贴，短链会自动联网展开；" +
+                "也可以粘贴高德坐标，如 34.817,113.531 或 113.531,34.817，两种顺序都能识别。",
+            style = AuiType.Meta,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        OutlinedTextField(
+            value = raw,
+            onValueChange = {
+                raw = it
+                error = null
+            },
+            label = { Text("高德分享链接 / 坐标") },
+            minLines = 3,
+            maxLines = 5,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+        )
+        Text(
+            text = "填入前会把高德坐标（GCJ-02）换算成学习通使用的百度坐标（BD-09）；" +
+                "纯坐标默认按高德坐标处理，百度地图坐标请直接手动填纬度/经度。",
+            style = AuiType.Meta,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        error?.let {
+            Text(
+                text = it,
+                style = AuiType.Meta,
+                color = scheme.error,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !parsing,
+                modifier = Modifier.weight(1f),
+            ) { Text("取消") }
+            Button(
+                onClick = {
+                    if (parsing) return@Button
+                    parsing = true
+                    error = null
+                    scope.launch {
+                        when (val r = AmapShortLinkResolver.resolve(raw)) {
+                            is NavParseResult.Ok -> onPicked(r.point)
+                            is NavParseResult.Failed -> error = r.reason
+                        }
+                        parsing = false
+                    }
+                },
+                enabled = raw.isNotBlank() && !parsing,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(if (parsing) "解析中…" else "换算并填入")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavePlaceDialog(
+    defaultLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var label by remember { mutableStateOf(defaultLabel) }
+    AuiDialog(onDismissRequest = onDismiss) {
+        Text("保存为常用地点", style = AuiType.CardTitle)
+        Text(
+            text = "只保存在本机，下次可一键填入；不会自动提交签到。",
+            style = AuiType.Meta,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        OutlinedTextField(
+            value = label,
+            onValueChange = { if (it.length <= 20) label = it },
+            label = { Text("地点名称（最多 20 字）") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("取消") }
+            Button(
+                onClick = { onConfirm(label) },
+                enabled = label.isNotBlank(),
+                modifier = Modifier.weight(1f),
+            ) { Text("保存") }
+        }
+    }
 }
 
 @Composable
 private fun TargetSummary(state: XuexitongSignUiState) {
-    val scheme = MaterialTheme.colorScheme
     val activeId = XuexitongSignRules.parseManualInput(state.activeId).activeId
     val course = state.selectedCourse
     val sameCourse = course != null &&
@@ -614,18 +986,7 @@ private fun TargetSummary(state: XuexitongSignUiState) {
             },
         )
         SummaryRow("签到方式", state.kind.label)
-        if (state.kind == SignKind.LOCATION_SUBMIT) {
-            val lat = state.latitude.trim()
-            val lon = state.longitude.trim()
-            val missing = lat.isBlank() || lon.isBlank()
-            SummaryRow(
-                label = "坐标",
-                value = if (missing) "未填写（必填）" else "$lat, $lon",
-                valueColor = if (missing) scheme.error else scheme.onSurface,
-            )
-            SummaryRow("地址", XuexitongSignRules.normalizeAddress(state.address).ifBlank { "未填（可留空）" })
-            SummaryRow("坐标抖动", if (state.jitter) "开启（约 ±8 米）" else "关闭")
-        } else {
+        if (state.kind != SignKind.LOCATION_SUBMIT) {
             SummaryRow("坐标", "不提交位置")
         }
     }
@@ -768,7 +1129,7 @@ private fun ConfirmSignDialog(
             )
             SummaryRow("签到方式", state.kind.label)
             if (state.kind == SignKind.LOCATION_SUBMIT) {
-                SummaryRow("坐标", "${state.latitude.trim()}, ${state.longitude.trim()}")
+                SummaryRow("坐标（BD-09）", "${state.latitude.trim()}, ${state.longitude.trim()}")
                 SummaryRow("地址", XuexitongSignRules.normalizeAddress(state.address).ifBlank { "（未填）" })
                 SummaryRow("坐标抖动", if (state.jitter) "开启（约 ±8 米内微调）" else "关闭")
             } else {

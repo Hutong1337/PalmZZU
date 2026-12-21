@@ -1,6 +1,5 @@
 package com.palmzzu.app.data.ai
 
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
@@ -156,6 +155,20 @@ class AiSummaryClient(
         )
     }
 
+    /**
+     * 任务「AI 帮我拆」：只发送当前正在写的这一条目标标题。
+     * 返回模型原文，由调用方用 [com.palmzzu.app.domain.todo.TodoAiParser] 解析并先预览、确认后才入库。
+     */
+    suspend fun completeTodoSteps(
+        config: AiProviderConfig,
+        goalTitle: String,
+    ): String = chat(
+        config = config,
+        system = AiTodoPrompts.system(),
+        user = AiTodoPrompts.user(goalTitle),
+        maxTokens = 600,
+    )
+
     private suspend fun chat(
         config: AiProviderConfig,
         system: String,
@@ -189,12 +202,6 @@ class AiSummaryClient(
         const val TEXT_READ_TIMEOUT_MS = 60_000
         const val TEXT_CALL_TIMEOUT_MS = 90_000
 
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(90, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .build()
+        fun defaultClient(): OkHttpClient = AiHttpClient.shared()
     }
 }

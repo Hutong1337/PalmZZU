@@ -17,6 +17,14 @@ const val SOURCE_EAS = "eas"
 const val SOURCE_GMS = "gms"
 
 /**
+ * 本科教务考试信息（只读叠加到周网格；不落入 course_sessions）。
+ *
+ * 用 [Session] 只是为了让网格复用现有切段/冲突/块渲染管线，
+ * 仓库层从不把考试写进 `course_sessions`，避免污染课程总览、覆盖与提醒。
+ */
+const val SOURCE_EXAM = "exam"
+
+/**
  * 研究生课表的合成学期 ID：负值，避免与数据库里的本科教务学期冲突。
  *
  * 首页/组件的"这一周有没有课"必须同时认它，所以放领域层。

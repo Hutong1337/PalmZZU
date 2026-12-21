@@ -53,6 +53,12 @@ class TodayModulesTest {
             setOf(TodayModules.TODAY_MODULE_SCHEDULE),
         )
         assertFalse(hiddenSchedule.first { it.first == TodayModules.TODAY_MODULE_SCHEDULE }.second)
+        // 「现在先做」同样可关：不想要首页任务卡的人可以关掉，任务页入口仍在「更多」
+        val hiddenTodo = TodayModules.resolved(
+            emptyList(),
+            setOf(TodayModules.TODAY_MODULE_TODO),
+        )
+        assertFalse(hiddenTodo.first { it.first == TodayModules.TODAY_MODULE_TODO }.second)
     }
 
     @Test
@@ -69,6 +75,7 @@ class TodayModulesTest {
                 TodayModules.TODAY_MODULE_TIMELINE,
                 TodayModules.TODAY_MODULE_LIBRARY,
                 TodayModules.TODAY_MODULE_ELECTRICITY,
+                TodayModules.TODAY_MODULE_TODO,
                 TodayModules.TODAY_MODULE_PICKUP,
                 TodayModules.TODAY_MODULE_SCHEDULE,
                 TodayModules.TODAY_MODULE_ROOMS,

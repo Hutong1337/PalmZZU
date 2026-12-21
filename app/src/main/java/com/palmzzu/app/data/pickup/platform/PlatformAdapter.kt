@@ -8,6 +8,7 @@ import com.palmzzu.app.domain.pickup.PickupLoginMode
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupUiStatus
+import com.palmzzu.app.domain.pickup.StationLookup
 
 /**
  * 平台适配器统一契约（报告 v3 §5.2）。
@@ -54,6 +55,12 @@ interface PlatformAdapter {
     suspend fun fetchExpressList(credential: PickupCredential, page: Int): List<PickupPackage>
 
     suspend fun fetchPickupCode(credential: PickupCredential, item: PickupPackage): String? = null
+
+    /**
+     * 按运单号查驿站（菜鸟等）：返回取件码 / 驿站 / 是否已取件；查不到返回 null。
+     * 供「无码待取件」跨来源补码使用（拼多多 / 自定义包裹也能查菜鸟）。
+     */
+    suspend fun lookupStation(credential: PickupCredential, trackingNo: String): StationLookup? = null
 
     suspend fun fetchDetail(credential: PickupCredential, item: PickupPackage): PickupDetail =
         throw PickupError.Unsupported(source)

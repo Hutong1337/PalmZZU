@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +75,7 @@ import com.palmzzu.app.domain.homework.CheckMode
 import com.palmzzu.app.domain.homework.CheckProgress
 import com.palmzzu.app.domain.homework.CheckStage
 import com.palmzzu.app.domain.homework.CheckVerdict
+import com.palmzzu.app.domain.homework.MAX_ANSWER_PAGES
 import com.palmzzu.app.domain.homework.RecognizedProblem
 import com.palmzzu.app.domain.homework.Verdict
 import com.palmzzu.app.ui.components.ai.AiAlertTone
@@ -93,7 +96,6 @@ import com.palmzzu.app.ui.components.ai.AiSparkMark
 import com.palmzzu.app.ui.components.ai.AiTextField
 import com.palmzzu.app.ui.components.ai.aiTween
 import com.palmzzu.app.ui.components.ai.rememberAiMotionScale
-import com.palmzzu.app.ui.components.dui.DuiRing72
 import com.palmzzu.app.ui.components.dui.DuiStatTone
 import com.palmzzu.app.ui.components.dui.DuiStatusChip
 import com.palmzzu.app.ui.theme.AiAlpha
@@ -137,7 +139,7 @@ internal fun DuiProblemStrip(
         else -> DuiStatTone.Neutral
     }
     AiCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(HomeworkCheckTestTags.QUESTION_STRIP),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -180,7 +182,12 @@ internal fun DuiProblemStrip(
                         color = scheme.onSurface,
                     )
                     if (recognizing) {
-                        DuiRing72(size = 10.dp, strokeWidth = 1.5.dp)
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
                     DuiStatusChip(text = status, tone = statusTone)
                 }
@@ -246,7 +253,10 @@ internal fun DuiProblemStrip(
 }
 
 @Composable
-internal fun DuiMissingProblemCard(onRepick: () -> Unit) {
+internal fun DuiMissingProblemCard(
+    onRepick: () -> Unit,
+    autoCapture: Boolean = true,
+) {
     val scheme = MaterialTheme.colorScheme
     AiCard(
         modifier = Modifier.fillMaxWidth(),
@@ -255,24 +265,28 @@ internal fun DuiMissingProblemCard(onRepick: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(
-                imageVector = Icons.Filled.WarningAmber,
+                imageVector = if (autoCapture) Icons.Filled.WarningAmber else Icons.Filled.AddAPhoto,
                 contentDescription = null,
                 tint = scheme.tertiary,
                 modifier = Modifier.size(20.dp),
             )
             Text(
-                text = "题目图已失效",
+                text = if (autoCapture) "题目图已失效" else "还没有题目",
                 style = AiType.CardTitle,
                 color = scheme.onSurface,
             )
         }
         Text(
-            text = "自动截取的题目只保留 24 小时；重拍一张题目图后会重新读题，已有手稿会继续自动检查。",
+            text = if (autoCapture) {
+                "自动截取的题目只保留 24 小时；重拍一张题目图后会重新读题，已有手稿会继续自动检查。"
+            } else {
+                "题目自动截取已关闭；点下方拍一张题目图，或者直接上传手稿开始检查。"
+            },
             style = AiType.Body,
             color = scheme.onSurfaceVariant,
         )
         AiButton(
-            text = "重拍题目",
+            text = if (autoCapture) "重拍题目" else "拍照题目",
             onClick = onRepick,
             variant = AiButtonVariant.Tonal,
             size = AiButtonSize.M,
@@ -318,137 +332,207 @@ internal fun DuiRecognizedProblemCard(problem: RecognizedProblem, edited: Boolea
 
 @Composable
 internal fun DuiAnswerSlot(
-    shot: CaptureShot?,
+    answers: List<CaptureShot>,
     enabled: Boolean,
     busy: Boolean,
     checking: Boolean,
+    canAddPage: Boolean,
+    pendingAutoCheck: Boolean = false,
     onClick: () -> Unit,
     onPickAlbum: () -> Unit,
+    onRemovePage: (Int) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val colors = rememberAiColors(minCardAlpha = 0.88f)
-    val file = remember(shot?.id) { shot?.let { AppGraph.captureStore.file(it) } }
-    val thumbnail = rememberShotThumbnail(file, 720)
     val fontScale = LocalDensity.current.fontScale
 
-    AiCard(
-        modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.60f),
-        onClick = if (enabled) onClick else null,
-        enabled = enabled,
-        contentPadding = PaddingValues(0.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(HomeworkCheckTestTags.ANSWER_SLOT),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(160.dp)
-                .background(colors.sunkenFill.copy(alpha = 0.65f))
-                .semantics { contentDescription = "上传你的手稿，拍照或从相册选择" },
-        ) {
-            if (thumbnail != null) {
-                Image(
-                    bitmap = thumbnail,
-                    contentDescription = "你的手稿",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer.copy(alpha = 0.70f))
-                            .border(1.dp, scheme.primary.copy(alpha = 0.20f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AddAPhoto,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Text(
-                        text = "上传你的手稿",
-                        style = AiType.CardTitle,
-                        color = scheme.onSurface,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    if (fontScale < 1.5f) {
-                        Text(
-                            text = "拍照或从相册选一张，上传后自动检查",
-                            style = AiType.Caption,
-                            color = scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
-            if (shot != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(AiRadius.Pill))
-                        .background(scheme.surface.copy(alpha = 0.86f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "手稿",
-                        style = AiType.Label.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface,
-                    )
-                }
-            }
-            if (checking && !busy) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(AiRadius.Pill))
-                        .background(scheme.primaryContainer)
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = "检查中",
-                        style = AiType.Label.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onPrimaryContainer,
-                    )
-                }
-            }
-            AiIconButton(
-                onClick = onPickAlbum,
-                contentDescription = "从相册选手稿",
-                icon = Icons.Filled.PhotoLibrary,
-                variant = AiButtonVariant.Secondary,
+        if (answers.isEmpty()) {
+            AiCard(
+                modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.60f),
+                onClick = if (enabled) onClick else null,
                 enabled = enabled,
-                size = AiSize.Touch,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(2.dp),
-            )
-            if (busy) {
+                contentPadding = PaddingValues(0.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(scheme.surface.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .background(colors.sunkenFill.copy(alpha = 0.65f))
+                        .semantics { contentDescription = "上传你的手稿，拍照或从相册选择" },
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(scheme.primaryContainer.copy(alpha = 0.70f))
+                                .border(1.dp, scheme.primary.copy(alpha = 0.20f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AddAPhoto,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Text(
+                            text = "上传你的手稿",
+                            style = AiType.CardTitle,
+                            color = scheme.onSurface,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        if (fontScale < 1.5f) {
+                            Text(
+                                text = "拍照或从相册选一张，最多 $MAX_ANSWER_PAGES 页；上传后自动检查",
+                                style = AiType.Caption,
+                                color = scheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                    }
+                    AiIconButton(
+                        onClick = onPickAlbum,
+                        contentDescription = "从相册选手稿",
+                        icon = Icons.Filled.PhotoLibrary,
+                        variant = AiButtonVariant.Secondary,
+                        enabled = enabled,
+                        size = AiSize.Touch,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(2.dp),
+                    )
+                    if (busy) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(scheme.surface.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "正在保存照片…",
+                                    style = AiType.Body,
+                                    color = scheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            AiCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "你的手稿 · 已传 ${answers.size} 页",
+                            style = AiType.CardTitle,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = if (pendingAutoCheck) {
+                                "已收到 ${answers.size} 页，稍后自动按全部页检查；现在还可以继续加页"
+                            } else {
+                                "最多 $MAX_ANSWER_PAGES 页；加页或删页后按全部页自动重查"
+                            },
+                            style = AiType.Caption,
+                            color = if (pendingAutoCheck) scheme.primary else scheme.onSurfaceVariant,
+                        )
+                    }
+                    if (checking && !busy) {
+                        DuiStatusChip(text = "检查中", tone = DuiStatTone.Neutral)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    answers.forEachIndexed { index, shot ->
+                        DuiAnswerPageThumb(
+                            index = index,
+                            shot = shot,
+                            enabled = enabled && !busy,
+                            onRemove = { onRemovePage(index) },
+                        )
+                    }
+                }
+                if (canAddPage) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AiButton(
+                            text = "拍照加一页",
+                            onClick = onClick,
+                            leadingIcon = Icons.Filled.AddAPhoto,
+                            variant = AiButtonVariant.Secondary,
+                            size = AiButtonSize.M,
+                            enabled = enabled && !busy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag(HomeworkCheckTestTags.ADD_ANSWER_PAGE),
+                        )
+                        AiButton(
+                            text = "相册加一页",
+                            onClick = onPickAlbum,
+                            leadingIcon = Icons.Filled.PhotoLibrary,
+                            variant = AiButtonVariant.Secondary,
+                            size = AiButtonSize.M,
+                            enabled = enabled && !busy,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "已达到 $MAX_ANSWER_PAGES 页上限；删除一页后可重新添加。",
+                        style = AiType.Caption,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                if (busy) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        DuiRing72(size = 20.dp)
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
                         Text(
                             text = "正在导入…",
                             style = AiType.Body,
@@ -462,6 +546,62 @@ internal fun DuiAnswerSlot(
 }
 
 @Composable
+private fun DuiAnswerPageThumb(
+    index: Int,
+    shot: CaptureShot,
+    enabled: Boolean,
+    onRemove: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = rememberAiColors(minCardAlpha = 0.88f)
+    val file = remember(shot.id) { AppGraph.captureStore.file(shot) }
+    val thumbnail = rememberShotThumbnail(file, 360)
+    val shape = RoundedCornerShape(AiRadius.Sm)
+    Box(
+        modifier = Modifier
+            .size(width = 104.dp, height = 136.dp)
+            .clip(shape)
+            .background(colors.sunkenFill.copy(alpha = 0.65f))
+            .border(1.dp, colors.hairline, shape)
+            .testTag(HomeworkCheckTestTags.ANSWER_PAGE_PREFIX + index),
+    ) {
+        if (thumbnail != null) {
+            Image(
+                bitmap = thumbnail,
+                contentDescription = "手稿第 ${index + 1} 页",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(6.dp)
+                .clip(RoundedCornerShape(AiRadius.Pill))
+                .background(scheme.surface.copy(alpha = 0.88f))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = "第 ${index + 1} 页",
+                style = AiType.Label.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+            )
+        }
+        AiIconButton(
+            onClick = onRemove,
+            contentDescription = "删除第 ${index + 1} 页",
+            icon = Icons.Filled.Close,
+            variant = AiButtonVariant.Secondary,
+            enabled = enabled,
+            size = AiSize.Touch,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .testTag(HomeworkCheckTestTags.REMOVE_ANSWER_PAGE_PREFIX + index),
+        )
+    }
+}
+
+@Composable
 internal fun DuiModeTabs(
     activeMode: CheckMode,
     enabled: Boolean,
@@ -469,58 +609,34 @@ internal fun DuiModeTabs(
     onSelect: (CheckMode) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        AiPillTabs(
-            tabs = CheckMode.entries.map { it.label },
-            selectedIndex = activeMode.ordinal,
-            onSelect = { index -> onSelect(CheckMode.entries[index]) },
+    Column(
+        modifier = Modifier.testTag(HomeworkCheckTestTags.MODE_SELECTOR),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        CheckModeTabs(
+            activeMode = activeMode,
             enabled = enabled,
+            onSelect = onSelect,
         )
-        Text(
-            text = when {
-                checking -> "正在生成中，完成后可切换简评 / 详解。"
-                activeMode == CheckMode.DETAILED -> "详解：一步一步讲清为什么，不堆公式。"
-                else -> "简评更快；选「详解」会多花一点时间，把思路讲透。"
-            },
-            style = AiType.Meta,
-            color = scheme.onSurfaceVariant,
+        CheckModeHint(
+            activeMode = activeMode,
+            checking = checking,
             modifier = Modifier.heightIn(min = 18.dp),
         )
     }
 }
 
 @Composable
-private fun rememberDuiElapsedSeconds(key: Long): Int {
-    var seconds by remember(key) { mutableIntStateOf(0) }
-    LaunchedEffect(key) {
-        seconds = 0
-        while (true) {
-            delay(1_000)
-            seconds++
-        }
-    }
-    return seconds
-}
-
-@Composable
 internal fun DuiCheckStageCard(
     title: String,
-    subtitle: String,
-    requestKey: Long,
     recognizing: Boolean,
     onCancel: () -> Unit,
     streamProgress: CheckProgress? = null,
+    mode: CheckMode = CheckMode.CONCISE,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val seconds = rememberDuiElapsedSeconds(requestKey)
-    val streamLabel = when {
-        streamProgress == null -> null
-        streamProgress.generatedChars > 0 -> "模型正在生成，已输出 ${streamProgress.generatedChars} 字"
-        streamProgress.receivedFirstToken -> "模型已开始思考，正在组织答案…"
-        else -> "请求已发送，等待模型响应…"
-    }
     AiCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(HomeworkCheckTestTags.BUSY_CARD),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -529,21 +645,12 @@ internal fun DuiCheckStageCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = title, style = AiType.CardTitle, color = scheme.onSurface)
-                Text(
-                    text = "已用时 ${seconds}s",
-                    style = AiType.Meta.copy(fontFeatureSettings = "tnum"),
-                    color = scheme.onSurfaceVariant,
-                )
-                if (streamLabel != null) {
-                    Text(
-                        text = streamLabel,
-                        style = AiType.Meta,
-                        color = scheme.primary,
-                    )
-                }
-            }
+            Text(
+                text = title,
+                style = AiType.CardTitle,
+                color = scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
             AiButton(
                 text = "取消",
                 onClick = onCancel,
@@ -551,13 +658,27 @@ internal fun DuiCheckStageCard(
                 size = AiButtonSize.S,
             )
         }
+        // 与搜题浮层同一套进度条：不再显示已用时 / 已输出字数
+        LucianStreamProgress(
+            fraction = if (streamProgress?.receivedFirstToken == true) {
+                estimatedStreamFraction(streamProgress.generatedChars, mode)
+            } else {
+                null
+            },
+            height = 8.dp,
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (recognizing) {
-                DuiRing72(size = 18.dp)
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
             } else {
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
@@ -586,7 +707,12 @@ internal fun DuiCheckStageCard(
                         .border(1.5.dp, scheme.outlineVariant, CircleShape),
                 )
             } else {
-                DuiRing72(size = 18.dp)
+                Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             Text(
                 text = "检查手稿",
@@ -594,11 +720,6 @@ internal fun DuiCheckStageCard(
                 color = if (recognizing) scheme.onSurfaceVariant else scheme.onSurface,
             )
         }
-        Text(
-            text = subtitle,
-            style = AiType.Body,
-            color = scheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -613,15 +734,17 @@ internal fun DuiCheckFailureCard(
     onOpenAiSettings: (() -> Unit)? = null,
 ) {
     if (interrupted) {
-        AiInlineAlert(
-            text = failure.message.ifBlank {
-                if (stage == CheckStage.RECOGNIZE) "没有自动重新读题；点重试继续。" else "没有自动重新检查；点重试继续。"
-            },
-            title = "上次请求被中断",
-            tone = AiAlertTone.Caution,
-            actionLabel = if (canRetry) "重试" else null,
-            onAction = if (canRetry) onRetry else null,
-        )
+        Box(Modifier.fillMaxWidth().testTag(HomeworkCheckTestTags.FAILURE_CARD)) {
+            AiInlineAlert(
+                text = failure.message.ifBlank {
+                    if (stage == CheckStage.RECOGNIZE) "没有自动重新读题；点重试继续。" else "没有自动重新检查；点重试继续。"
+                },
+                title = "上次请求被中断",
+                tone = AiAlertTone.Caution,
+                actionLabel = if (canRetry) "重试" else null,
+                onAction = if (canRetry) onRetry else null,
+            )
+        }
         return
     }
     val fixedInSettings = failure.kind.fixedInSettings
@@ -691,7 +814,7 @@ internal fun DuiCheckFailureCard(
     AiErrorCard(
         title = title,
         message = message,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(HomeworkCheckTestTags.FAILURE_CARD),
         primaryLabel = primaryLabel,
         onPrimary = primaryAction,
         secondaryLabel = secondaryLabel,
@@ -750,11 +873,14 @@ internal fun DuiCheckVerdictCard(
     activeMode: CheckMode,
     stale: Boolean,
     actionsEnabled: Boolean,
+    canCompare: Boolean = false,
+    answerPages: Int = 0,
     onChangeAnswer: () -> Unit,
     onCopy: (String, String) -> Unit,
     onRecheck: () -> Unit,
     onRequestDetailed: () -> Unit,
     onRetryDetailed: () -> Unit,
+    onCompare: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val accent: Color
@@ -789,7 +915,7 @@ internal fun DuiCheckVerdictCard(
     )
     val showingDetailed = verdict.mode == CheckMode.DETAILED && verdict.hasDetailedExplanation
     Column(
-        modifier = Modifier.fillMaxWidth().alpha(alpha),
+        modifier = Modifier.fillMaxWidth().alpha(alpha).testTag(HomeworkCheckTestTags.VERDICT_CARD),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (stale) {
@@ -894,6 +1020,16 @@ internal fun DuiCheckVerdictCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (showingDetailed) {
+                    if (canCompare && onCompare != null) {
+                        AiButton(
+                            text = "对比简评 / 详解",
+                            onClick = onCompare,
+                            variant = AiButtonVariant.Secondary,
+                            size = AiButtonSize.M,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.testTag(HomeworkCheckTestTags.COMPARE_BUTTON),
+                        )
+                    }
                     AiButton(
                         text = "重新检查",
                         onClick = onRecheck,
@@ -902,11 +1038,11 @@ internal fun DuiCheckVerdictCard(
                         enabled = actionsEnabled,
                     )
                     AiButton(
-                        text = "换手稿",
+                        text = if (answerPages < MAX_ANSWER_PAGES) "加一页手稿" else "手稿已满",
                         onClick = onChangeAnswer,
                         variant = AiButtonVariant.Ghost,
                         size = AiButtonSize.M,
-                        enabled = actionsEnabled,
+                        enabled = actionsEnabled && answerPages < MAX_ANSWER_PAGES,
                     )
                     AiButton(
                         text = "复制详解",
@@ -935,6 +1071,16 @@ internal fun DuiCheckVerdictCard(
                             enabled = actionsEnabled,
                         )
                     }
+                    if (canCompare && onCompare != null) {
+                        AiButton(
+                            text = "对比简评 / 详解",
+                            onClick = onCompare,
+                            variant = AiButtonVariant.Secondary,
+                            size = AiButtonSize.M,
+                            enabled = actionsEnabled,
+                            modifier = Modifier.testTag(HomeworkCheckTestTags.COMPARE_BUTTON),
+                        )
+                    }
                     AiButton(
                         text = "重新检查",
                         onClick = onRecheck,
@@ -943,11 +1089,11 @@ internal fun DuiCheckVerdictCard(
                         enabled = actionsEnabled,
                     )
                     AiButton(
-                        text = "换手稿",
+                        text = if (answerPages < MAX_ANSWER_PAGES) "加一页手稿" else "手稿已满",
                         onClick = onChangeAnswer,
                         variant = AiButtonVariant.Ghost,
                         size = AiButtonSize.M,
-                        enabled = actionsEnabled,
+                        enabled = actionsEnabled && answerPages < MAX_ANSWER_PAGES,
                     )
                     AiButton(
                         text = "复制结果",
@@ -967,7 +1113,7 @@ internal fun DuiCheckVerdictCard(
     }
 }
 
-private fun duiConciseBody(verdict: CheckVerdict): String = buildString {
+internal fun duiConciseBody(verdict: CheckVerdict): String = buildString {
     if (verdict.errorLocation.isNotBlank()) {
         appendLine("**错在哪**：${verdict.errorLocation}")
         appendLine()

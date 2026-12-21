@@ -20,6 +20,7 @@ import com.palmzzu.app.domain.AppTheme
 import com.palmzzu.app.domain.ThemePreset
 import com.palmzzu.app.domain.effectiveTheme
 import com.palmzzu.app.reminder.ClassReminderScheduler
+import com.palmzzu.app.reminder.TodoReminderScheduler
 import com.palmzzu.app.ui.components.LocalLampTheme
 import com.palmzzu.app.ui.nav.AppNav
 import com.palmzzu.app.ui.nav.AppRoutes
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
         if (uptime - lastReminderResumeUptime >= 60_000L) {
             lastReminderResumeUptime = uptime
             ClassReminderScheduler.rescheduleAsync(this)
+            TodoReminderScheduler.rescheduleAsync(this)
         }
     }
 

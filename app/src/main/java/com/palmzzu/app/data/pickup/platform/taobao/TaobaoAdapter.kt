@@ -15,6 +15,7 @@ import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupStationRules
 import com.palmzzu.app.domain.pickup.PickupUiStatus
+import com.palmzzu.app.domain.pickup.StationLookup
 import com.palmzzu.app.domain.pickup.TrackPoint
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -382,8 +383,40 @@ class TaobaoAdapter : PlatformAdapter {
         return find(data)?.toList() ?: emptyList()
     }
 
-    override suspend fun fetchPickupCode(credential: PickupCredential, item: PickupPackage): String? =
-        codeOf(item.code).also { if (it == null) return null }
+    override suspend fun fetchPickupCode(credential: PickupCredential, item: PickupPackage): String? {
+        // 已有有效码直接用；否则按运单号回查菜鸟驿站取件码（脱敏/缺失时补码）
+        codeOf(item.code)?.let { return it }
+        val waybill = item.trackingNo?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { lookupStation(credential, waybill)?.code }.getOrNull()
+    }
+
+    /**
+     * 菜鸟「单号搜索」：按运单号取取件码 / 驿站 / 是否已取件。
+     * 与 App 内「单号查询」同一接口；未登录抛 [PickupError.NeedsRelogin]，查不到返回 null。
+     */
+    override suspend fun lookupStation(credential: PickupCredential, trackingNo: String): StationLookup? {
+        val waybill = trackingNo.trim()
+        if (waybill.isEmpty()) return null
+        if (credential.extra["unb"].isNullOrBlank()) throw PickupError.NeedsRelogin(PickupSource.TAOBAO)
+        val body = buildJsonObject {
+            put("searchValue", waybill)
+            put("stationType", "XN")
+            put("source", "DEFAULT")
+            put("traceId", UUID.randomUUID().toString())
+            put("stationCode", "POINT_0")
+            put("searchKey", "ST_${waybill}_POINT_0_")
+        }.toString()
+        val data = mtop.request(credential, API_MULTI_ONE_SEARCH, "1.0", body)
+        val found = findWaybill(data, waybill) ?: return null
+        val picked = found.str("status") == "3" ||
+            found.str("pickedWaybill").equals("true", ignoreCase = true) ||
+            found.str("signTime")?.isNotBlank() == true
+        return StationLookup(
+            code = codeOf(found.str("pickupCode")),
+            station = found.str("stationName"),
+            picked = picked,
+        )
+    }
 
     override suspend fun fetchIdentityCode(credential: PickupCredential): IdentityCode {
         if (credential.extra["unb"].isNullOrBlank()) throw PickupError.NeedsRelogin(PickupSource.TAOBAO)
@@ -519,6 +552,9 @@ class TaobaoAdapter : PlatformAdapter {
             trackingNo = trackingNo,
             receiver = found.str("receiverName") ?: desc,
             tracks = findTracks(found),
+            // 菜鸟单号查询自带取件码/驿站：带回供保存与合并时自动展示，避免只显单号
+            pickupCode = codeOf(found.str("pickupCode")),
+            station = found.str("stationName"),
         )
     }
 

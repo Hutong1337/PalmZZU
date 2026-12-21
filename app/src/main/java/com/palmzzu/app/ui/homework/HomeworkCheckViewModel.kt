@@ -20,10 +20,12 @@ import com.palmzzu.app.domain.homework.CheckVerdict
 import com.palmzzu.app.domain.homework.HomeworkCheckException
 import com.palmzzu.app.domain.homework.HomeworkChecker
 import com.palmzzu.app.domain.homework.HomeworkPrompts
+import com.palmzzu.app.domain.homework.MAX_ANSWER_PAGES
 import com.palmzzu.app.domain.homework.RecognizedProblem
 import com.palmzzu.app.domain.homework.Verdict
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,7 +56,7 @@ sealed interface CheckPhase {
 data class HomeworkCheckUiState(
     val question: CaptureShot? = null,
     val questionOrigin: CaptureOrigin = CaptureOrigin.AUTO_QUESTION,
-    val answer: CaptureShot? = null,
+    val answers: List<CaptureShot> = emptyList(),
     val phase: CheckPhase = CheckPhase.Idle,
     val problem: RecognizedProblem? = null,
     val manuallyEdited: Boolean = false,
@@ -65,7 +67,12 @@ data class HomeworkCheckUiState(
     val pendingCaptureSlot: CaptureSlot? = null,
     val pendingCaptureFromCamera: Boolean = false,
     val capturesBusy: Boolean = false,
-)
+) {
+    /** 兼容原有单页调用方的只读视图；多页操作请使用 [answers]。 */
+    val answer: CaptureShot? get() = answers.firstOrNull()
+
+    val canAddAnswerPage: Boolean get() = answers.size < MAX_ANSWER_PAGES
+}
 
 val HomeworkCheckUiState.isBusy: Boolean
     get() = phase is CheckPhase.Recognizing || phase is CheckPhase.Checking
@@ -103,7 +110,7 @@ class HomeworkCheckViewModel(
     // ---- 对外动作 ----
 
     /** 悬浮球截题成功后开启全新会话：删旧自动题图、重置所有状态并立刻读题。 */
-    fun startFromAutoQuestion(shot: CaptureShot) {
+    fun startFromAutoQuestion(shot: CaptureShot, initialMode: CheckMode = CheckMode.CONCISE) {
         val old = _state.value
         val oldAuto = old.question?.takeIf {
             old.questionOrigin == CaptureOrigin.AUTO_QUESTION && it.id != shot.id
@@ -117,7 +124,7 @@ class HomeworkCheckViewModel(
                 question = shot,
                 questionOrigin = CaptureOrigin.AUTO_QUESTION,
                 phase = CheckPhase.Recognizing(seq),
-                activeMode = CheckMode.CONCISE,
+                activeMode = initialMode,
                 pendingCaptureSlot = current.pendingCaptureSlot,
                 pendingCaptureFromCamera = current.pendingCaptureFromCamera,
                 capturesBusy = current.capturesBusy,
@@ -126,16 +133,46 @@ class HomeworkCheckViewModel(
         launchRecognize(shot, seq, autoCheck = false)
     }
 
-    /** 手稿落盘完成：读题进行中就挂着等读完；有题面立即判；没题面从读题开始并自动续判。 */
+    /**
+     * 「题目自动截取」关闭时，默认模式点悬浮球直接进空白检查页，由用户自己重拍/选图。
+     *
+     * 会取消在途请求并清掉上一轮的自动题图和结论，避免把上一题的答案误当成新题结果；
+     * [initialMode] 来自「搜题与检查」设置里的解析强度。
+     */
+    fun startBlankSession(initialMode: CheckMode = CheckMode.CONCISE) {
+        val old = _state.value
+        val oldAuto = old.question?.takeIf { old.questionOrigin == CaptureOrigin.AUTO_QUESTION }
+        cancelJob()
+        oldAuto?.let(::deleteAutoAsync)
+        val current = _state.value
+        update {
+            HomeworkCheckUiState(
+                activeMode = initialMode,
+                pendingCaptureSlot = current.pendingCaptureSlot,
+                pendingCaptureFromCamera = current.pendingCaptureFromCamera,
+                capturesBusy = current.capturesBusy,
+            )
+        }
+    }
+
+    /**
+     * 手稿落盘完成：把这张图追加为手稿页（1–3 页），随后按当前全部页自动重查。
+     *
+     * 停点设计：读题进行中就挂着等读完；有题面立即判；没题面从读题开始并自动续判。
+     * 多页在短延迟窗口内合并，避免用户连续加页时白跑一次旧请求。
+     */
     fun onAnswerSaved(shot: CaptureShot) {
         val before = _state.value
+        if (before.answers.size >= MAX_ANSWER_PAGES) return
+        if (before.answers.any { it.id == shot.id }) return
+        val nextAnswers = before.answers + shot
         val question = before.question
         val problem = before.problem
         // 读题请求还在路上：不要取消重发（白花一次读题请求），只挂上手稿，读完自动判。
         if (question != null && problem == null && before.phase is CheckPhase.Recognizing) {
             update {
                 it.copy(
-                    answer = shot,
+                    answers = nextAnswers,
                     verdicts = emptyMap(),
                     pendingAutoCheck = true,
                 )
@@ -145,7 +182,7 @@ class HomeworkCheckViewModel(
         cancelJob()
         update {
             it.copy(
-                answer = shot,
+                answers = nextAnswers,
                 verdicts = emptyMap(),
                 pendingAutoCheck = false,
                 phase = if (question == null) CheckPhase.Idle else it.phase,
@@ -153,12 +190,61 @@ class HomeworkCheckViewModel(
         }
         if (question == null) return
         if (problem != null) {
-            startCheckInternal(before.activeMode)
+            startCheckInternal(
+                before.activeMode,
+                delayMs = if (nextAnswers.size > 1) ANSWER_ADD_DEBOUNCE_MS else 0L,
+            )
             return
         }
         val seq = ++requestSeq
         update { it.copy(phase = CheckPhase.Recognizing(seq), pendingAutoCheck = true) }
         launchRecognize(question, seq, autoCheck = true)
+    }
+
+    /** 删除一页手稿；还有剩余页且题目已识别时自动按剩余页重查。 */
+    fun removeAnswer(index: Int) {
+        val current = _state.value
+        if (index !in current.answers.indices) return
+        val remaining = current.answers.toMutableList().apply { removeAt(index) }
+        // 读题还在路上（或读题失败待重试）：只更新手稿页，不打断读题/不丢失败态。
+        if (current.question != null && current.problem == null) {
+            if (current.phase is CheckPhase.Recognizing) {
+                update {
+                    it.copy(
+                        answers = remaining,
+                        verdicts = emptyMap(),
+                        pendingAutoCheck = remaining.isNotEmpty(),
+                    )
+                }
+            } else {
+                cancelJob()
+                update {
+                    it.copy(
+                        answers = remaining,
+                        verdicts = emptyMap(),
+                        pendingAutoCheck = false,
+                    )
+                }
+            }
+            return
+        }
+        cancelJob()
+        val canCheck = remaining.isNotEmpty() && current.question != null && current.problem != null
+        update {
+            it.copy(
+                answers = remaining,
+                verdicts = emptyMap(),
+                pendingAutoCheck = false,
+                phase = when {
+                    canCheck -> it.phase
+                    current.question == null -> CheckPhase.Idle
+                    current.problem == null -> CheckPhase.Idle
+                    remaining.isEmpty() -> CheckPhase.AwaitingAnswer
+                    else -> it.phase
+                },
+            )
+        }
+        if (canCheck) startCheckInternal(current.activeMode)
     }
 
     /** 检查页内重拍/选图替换题目；旧自动题图删除，保留手稿并自动重读重查。 */
@@ -390,11 +476,12 @@ class HomeworkCheckViewModel(
         }
     }
 
-    private fun startCheckInternal(mode: CheckMode, cancelCurrent: Boolean = true) {
+    private fun startCheckInternal(mode: CheckMode, cancelCurrent: Boolean = true, delayMs: Long = 0L) {
         val current = _state.value
         val problem = current.problem ?: return
         val question = current.question ?: return
-        val answer = current.answer ?: return
+        val answers = current.answers
+        if (answers.isEmpty()) return
         if (cancelCurrent) cancelJob()
         val seq = ++requestSeq
         val previous = current.verdicts[mode]
@@ -403,7 +490,7 @@ class HomeworkCheckViewModel(
         val input = CheckInput(
             problem = problem,
             question = question,
-            answer = answer,
+            answers = answers,
             manuallyEdited = current.manuallyEdited,
             mode = mode,
             onProgress = { progress ->
@@ -418,15 +505,39 @@ class HomeworkCheckViewModel(
                 }
             },
         )
-        update {
-            it.copy(
-                activeMode = mode,
-                pendingAutoCheck = false,
-                phase = CheckPhase.Checking(seq, mode, previous),
-            )
+        if (delayMs <= 0L) {
+            update {
+                it.copy(
+                    activeMode = mode,
+                    pendingAutoCheck = false,
+                    phase = CheckPhase.Checking(seq, mode, previous),
+                )
+            }
+        } else {
+            // 多页合并窗口：先不进入 Checking，手稿槽仍可继续加页；
+            // 窗口结束仍是最新请求才真正开始检查（见下方 coroutine）。
+            update {
+                it.copy(
+                    activeMode = mode,
+                    pendingAutoCheck = true,
+                )
+            }
         }
         job = viewModelScope.launch {
             try {
+                if (delayMs > 0L) {
+                    delay(delayMs)
+                    if (seq != requestSeq) return@launch
+                    val latestPrevious = _state.value.verdicts[mode]
+                        ?: _state.value.verdicts[_state.value.activeMode]
+                        ?: _state.value.verdicts.values.lastOrNull()
+                    update {
+                        it.copy(
+                            pendingAutoCheck = false,
+                            phase = CheckPhase.Checking(seq, mode, latestPrevious),
+                        )
+                    }
+                }
                 val verdict = checker.check(input)
                 if (seq != requestSeq) return@launch
                 update {
@@ -488,7 +599,10 @@ class HomeworkCheckViewModel(
 
     private fun persist(state: HomeworkCheckUiState) {
         writeShot(KEY_QUESTION, state.question)
-        writeShot(KEY_ANSWER, state.answer)
+        savedStateHandle[KEY_ANSWER_COUNT] = state.answers.size
+        state.answers.forEachIndexed { index, shot ->
+            writeShot("$KEY_ANSWER_PREFIX$index", shot)
+        }
         savedStateHandle[KEY_QUESTION_ORIGIN] = state.questionOrigin.name
         val problem = state.problem
         savedStateHandle[KEY_HAS_PROBLEM] = problem != null
@@ -515,7 +629,7 @@ class HomeworkCheckViewModel(
 
     private fun restore(): HomeworkCheckUiState {
         var question = readShot(KEY_QUESTION)
-        var answer = readShot(KEY_ANSWER)
+        var answers = readAnswers()
         val origin = runCatching {
             CaptureOrigin.valueOf(savedStateHandle.get<String>(KEY_QUESTION_ORIGIN).orEmpty())
         }.getOrDefault(CaptureOrigin.AUTO_QUESTION)
@@ -550,8 +664,9 @@ class HomeworkCheckViewModel(
             problem = null
             verdicts = emptyMap()
         }
-        if (answer != null && !shotExists(answer)) {
-            answer = null
+        val existingAnswers = answers.filter { shotExists(it) }
+        if (existingAnswers.size != answers.size) {
+            answers = existingAnswers
             verdicts = emptyMap()
         }
         if (question == null) {
@@ -572,13 +687,13 @@ class HomeworkCheckViewModel(
                 interrupted = true,
             )
             verdicts[activeMode] != null -> CheckPhase.Done(activeMode)
-            problem != null && answer == null -> CheckPhase.AwaitingAnswer
+            problem != null && answers.isEmpty() -> CheckPhase.AwaitingAnswer
             else -> CheckPhase.Idle
         }
         return HomeworkCheckUiState(
             question = question,
             questionOrigin = origin,
-            answer = answer,
+            answers = answers,
             phase = phase,
             problem = problem,
             manuallyEdited = manuallyEdited,
@@ -587,6 +702,16 @@ class HomeworkCheckViewModel(
             pendingCaptureSlot = pendingSlot,
             pendingCaptureFromCamera = pendingFromCamera,
         )
+    }
+
+    /** 读取多页手稿；兼容旧版本只存了单页 `KEY_ANSWER` 的草稿。 */
+    private fun readAnswers(): List<CaptureShot> {
+        val count = savedStateHandle.get<Int>(KEY_ANSWER_COUNT)
+        if (count == null) {
+            return listOfNotNull(readShot(KEY_ANSWER))
+        }
+        return (0 until count.coerceIn(0, MAX_ANSWER_PAGES))
+            .mapNotNull { index -> readShot("$KEY_ANSWER_PREFIX$index") }
     }
 
     private fun writeShot(prefix: String, shot: CaptureShot?) {
@@ -650,6 +775,9 @@ class HomeworkCheckViewModel(
     companion object {
         private const val KEY_QUESTION = "q"
         private const val KEY_ANSWER = "a"
+        private const val KEY_ANSWER_COUNT = "a.count"
+        private const val KEY_ANSWER_PREFIX = "ans."
+        private const val ANSWER_ADD_DEBOUNCE_MS = 600L
         private const val KEY_QUESTION_ORIGIN = "q.origin"
         private const val KEY_HAS_PROBLEM = "problem.has"
         private const val KEY_PROBLEM_NUMBER = "problem.number"

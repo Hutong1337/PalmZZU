@@ -13,7 +13,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -38,6 +37,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +52,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Screenshot
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -88,6 +93,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.CornerRadius
@@ -95,9 +101,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -105,6 +110,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,9 +121,12 @@ import com.palmzzu.app.ui.components.GlassCard
 import com.palmzzu.app.ui.components.LocalMotionScale
 import com.palmzzu.app.ui.components.motionTween
 import com.palmzzu.app.R
+import com.palmzzu.app.domain.homework.AiCheckMode
+import com.palmzzu.app.domain.homework.AiCheckSettings
 import com.palmzzu.app.domain.homework.CaptureSelection
 import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.FileChooserRequest
+import com.palmzzu.app.domain.homework.HomeworkExamPolicy
 import com.palmzzu.app.domain.homework.HomeworkFab
 import com.palmzzu.app.ui.components.RoundSlider
 import com.palmzzu.app.domain.homework.HomeworkPlatform
@@ -128,8 +137,11 @@ import com.palmzzu.app.domain.homework.WebLinkPolicy
 import com.palmzzu.app.ui.nav.BackGuard
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 两个常用入口；具体课程/作业页通常还要再点进去，所以地址允许手动替换。 */
 private const val YUKETANG_HOME = "https://changjiang.yuketang.cn/web"
@@ -165,6 +177,12 @@ fun HomeworkScreen(
      * 返回到底直接回上一页（不退回欢迎页）。null = 原有行为。
      */
     startUrl: String? = null,
+    /**
+     * 已知是考试任务（来自学习通通知附件的 `examOrWork=exam`）。
+     *
+     * 作业/考试共用的网关地址单看 URL 识别不出来，靠这个标记在整个任务页内停用 AI 作业辅助。
+     */
+    examHint: Boolean = false,
     onOpenAiSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -242,9 +260,21 @@ fun HomeworkScreen(
     // 检查页做成覆盖层而不是导航路由：路由会把本页销毁，
     // 返回时 WebView 重新加载入口地址，雨课堂就"退回课程列表"。
     var showCheck by rememberSaveable { mutableStateOf(false) }
+    var showAiCheckSettings by rememberSaveable { mutableStateOf(false) }
     var capturingQuestion by remember { mutableStateOf(false) }
+    // 选择题模式的手动框选兜底：保存整屏截图与是否正在裁切保存。
+    val choiceCropState = remember { mutableStateOf<ChoiceCropSession?>(null) }
+    var choiceCropBusy by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose {
+            choiceCropState.value?.bitmap?.let { if (!it.isRecycled) it.recycle() }
+            choiceCropState.value = null
+        }
+    }
     // 作用域是作业路由的 BackStackEntry：检查覆盖层开关不丢草稿，也不重复创建 VM。
     val checkVm: HomeworkCheckViewModel = viewModel(factory = HomeworkCheckViewModel.factory())
+    val assistVm: HomeworkAssistViewModel = viewModel(factory = HomeworkAssistViewModel.factory())
+    val assistState by assistVm.state.collectAsStateWithLifecycle()
     var pageTitle by remember { mutableStateOf<String?>(null) }
     // 用户在课程列表里点过的那门课（雨课堂的课程页只有班级名，拿不到课程名）
     var courseHint by remember { mutableStateOf<String?>(null) }
@@ -263,11 +293,34 @@ fun HomeworkScreen(
     var fabState by remember { mutableStateOf(fabPrefs) }
     var fabEditing by remember { mutableStateOf(false) }
     LaunchedEffect(fabPrefs) {
-        if (!fabEditing) fabState = fabPrefs
+        // 设置覆盖层里正在拖滑杆时先别被旧偏好拽回去，关掉覆盖层再同步。
+        if (!fabEditing && !showAiCheckSettings) fabState = fabPrefs
+    }
+
+    // 「搜题与检查」设置：先本地乐观更新（点一下立即生效），再写 DataStore 记住。
+    val aiPrefs by AppGraph.homeworkFabStore.aiSettingsFlow.collectAsStateWithLifecycle(
+        initialValue = AiCheckSettings.Default,
+    )
+    var aiSettings by remember { mutableStateOf(aiPrefs) }
+    LaunchedEffect(aiPrefs) {
+        aiSettings = aiPrefs
+    }
+
+    LaunchedEffect(aiSettings.mode) {
+        if (aiSettings.mode != AiCheckMode.CHOICE) {
+            assistVm.clearChoice()
+            if (!choiceCropBusy) choiceCropState.value = null
+        }
     }
 
     fun toast(text: String) {
         scope.launch { snackbarHostState.showSnackbar(text) }
+    }
+
+    // 选择题模式遇到非选择题/失败：悬浮球短暂显示感叹号，同时用 Snackbar 说明下一步。
+    val choiceAlert = assistState.choiceAlert
+    LaunchedEffect(choiceAlert?.requestId) {
+        choiceAlert?.let { toast(it.message) }
     }
 
     // 拍完/导入后刷新列表，并默认选中刚来的那张。
@@ -302,6 +355,91 @@ fun HomeworkScreen(
             webView.webChromeClient = null
             webView.destroy()
         }
+    }
+
+    fun dismissChoiceCrop() {
+        if (choiceCropBusy) return
+        // 截图由 ChoiceCropOverlay 在离开 Composition 时回收，避免绘制中回收。
+        choiceCropState.value = null
+    }
+
+    fun confirmChoiceCrop(rect: NormalizedCropRect) {
+        val session = choiceCropState.value ?: return
+        if (choiceCropBusy) return
+        choiceCropBusy = true
+        val sanitized = sanitizeCropRect(rect)
+        scope.launch {
+            val cropped = withContext(Dispatchers.Default) {
+                // 用户画的框就是最终范围，只轻微外扩一点避免切掉边框/上下标。
+                val pad = (4f * context.resources.displayMetrics.density).roundToInt()
+                cropBitmapForChoice(session.bitmap, sanitized, paddingPx = pad)
+            }
+            if (cropped == null) {
+                choiceCropBusy = false
+                toast("框选区域太小，请重新框选")
+                return@launch
+            }
+            val shot = try {
+                AppGraph.captureStore.saveCheckQuestion(cropped)
+            } catch (cancel: CancellationException) {
+                if (!cropped.isRecycled) cropped.recycle()
+                choiceCropBusy = false
+                throw cancel
+            } catch (error: Throwable) {
+                if (!cropped.isRecycled) cropped.recycle()
+                choiceCropBusy = false
+                toast("截图保存失败，请重试")
+                return@launch
+            } finally {
+                if (!cropped.isRecycled) cropped.recycle()
+            }
+            if (choiceCropState.value === session) choiceCropState.value = null
+            choiceCropBusy = false
+            val nowUrl = webView.url ?: pageUrl ?: url
+            val nowTitle = webView.title ?: pageTitle
+            if (examHint || HomeworkExamPolicy.isExamPage(nowUrl, nowTitle)) {
+                AppGraph.captureStore.deleteAutoQuestion(shot)
+                toast(HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE)
+            } else if (session.sourceUrl != null && nowUrl != session.sourceUrl) {
+                AppGraph.captureStore.deleteAutoQuestion(shot)
+                toast("页面已切换，请重新点击悬浮球")
+            } else if (
+                (session.forSearch && aiSettings.mode != AiCheckMode.SEARCH) ||
+                (!session.forSearch && aiSettings.mode != AiCheckMode.CHOICE)
+            ) {
+                // 框选期间用户切走了模式，这张框选图不再适用，直接作废。
+                AppGraph.captureStore.deleteAutoQuestion(shot)
+            } else if (session.forSearch) {
+                assistVm.startSearch(shot, aiSettings.depth)
+            } else {
+                assistVm.startChoice(shot)
+            }
+        }
+    }
+
+    // 当前页面是否属于考试场景（学习通/雨课堂考试，或通知标明的考试任务）。
+    // 考试页一律停用 AI 作业辅助：不显示悬浮球、不截题、不读题/判题，已在检查页也立即退出。
+    val effectivePageUrl = pageUrl ?: webView.url ?: url.takeIf { platformChosen }
+    val effectivePageTitle = pageTitle ?: webView.title
+    val examPage = platformChosen &&
+        HomeworkExamPolicy.isExamPage(effectivePageUrl, effectivePageTitle, examHint)
+
+    LaunchedEffect(examPage) {
+        if (examPage) {
+            fabEditing = false
+            showCheck = false
+            showAiCheckSettings = false
+            checkVm.onScreenLeft()
+            assistVm.cancelAll()
+            choiceCropBusy = false
+            choiceCropState.value = null
+        }
+    }
+
+    // 翻到新页面就清掉上一页留在球上的选择题答案，避免把上一题字母带过去。
+    LaunchedEffect(effectivePageUrl) {
+        assistVm.clearChoice()
+        if (!choiceCropBusy) choiceCropState.value = null
     }
 
     LaunchedEffect(url, platformChosen) {
@@ -348,22 +486,95 @@ fun HomeworkScreen(
      * 只截 WebView 当前可见区（不含顶栏/dock/悬浮球），不调用任何 JS、不申请截屏权限；
      * 截题失败留在作业页用 Snackbar 说明，不会把登录页或空白页当题目上传。
      */
-    fun openCheckWithAutoCapture() {
-        if (capturingQuestion || fabEditing) return
+    fun handleFabTap() {
+        if (capturingQuestion || fabEditing || choiceCropState.value != null) return
+        // 实时再判一次：页面刚开始跳转、Compose 还没重组时，避免沿用上一帧的「非考试」状态。
+        val liveUrl = webView.url ?: pageUrl ?: url
+        val liveTitle = webView.title ?: pageTitle
+        if (examHint || HomeworkExamPolicy.isExamPage(liveUrl, liveTitle)) {
+            fabEditing = false
+            showCheck = false
+            showAiCheckSettings = false
+            checkVm.onScreenLeft()
+            assistVm.cancelAll()
+            toast(HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE)
+            return
+        }
+        val modeAtTap = aiSettings.mode
+        val depthAtTap = aiSettings.depth
+        if (modeAtTap == AiCheckMode.CHOICE && assistState.choiceProcessing) return
+        // 默认模式关掉自动截题：直接进空白检查页，由用户自己重拍/选图。
+        if (modeAtTap == AiCheckMode.DEFAULT && !aiSettings.autoCapture) {
+            fabEditing = false
+            assistVm.clearChoice()
+            checkVm.startBlankSession(depthAtTap)
+            showCheck = true
+            return
+        }
         capturingQuestion = true
         scope.launch {
+            // 选择题：自动=DOM 预框+核对，手动=不预框完全自画；搜题手动截取也复用同一框选层。
+            val manualSearch = modeAtTap == AiCheckMode.SEARCH && !aiSettings.autoCapture
+            if (modeAtTap == AiCheckMode.CHOICE || manualSearch) {
+                val choiceResult = captureChoiceQuestion(
+                    webView = webView,
+                    url = pageUrl ?: webView.url,
+                    title = pageTitle ?: webView.title,
+                    pageError = pageError,
+                    examHint = examHint,
+                    autoFrame = modeAtTap == AiCheckMode.CHOICE && aiSettings.autoCapture,
+                )
+                capturingQuestion = false
+                when (choiceResult) {
+                    is ChoiceCaptureResult.CropReady -> {
+                        // 截图期间页面若已跳到考试，整屏图立即作废，绝不进框选/读题。
+                        val nowUrl = webView.url ?: pageUrl ?: url
+                        val nowTitle = webView.title ?: pageTitle
+                        if (examHint || HomeworkExamPolicy.isExamPage(nowUrl, nowTitle)) {
+                            if (!choiceResult.bitmap.isRecycled) choiceResult.bitmap.recycle()
+                            toast(HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE)
+                        } else {
+                            // 无论 DOM 是否给出建议选区，都先让用户核对/调整，避免一屏多题时答错题。
+                            choiceCropState.value = ChoiceCropSession(
+                                bitmap = choiceResult.bitmap,
+                                initialRect = choiceResult.suggestedRect ?: NormalizedCropRect.DefaultFallback,
+                                sourceUrl = pageUrl ?: webView.url,
+                                autoFramed = choiceResult.suggestedRect != null,
+                                forSearch = manualSearch,
+                            )
+                        }
+                    }
+                    is ChoiceCaptureResult.Failure -> toast(choiceResult.message)
+                }
+                return@launch
+            }
             val result = captureCurrentHomeworkQuestion(
                 webView = webView,
                 url = pageUrl ?: webView.url,
                 title = pageTitle ?: webView.title,
                 pageError = pageError,
                 save = { bitmap -> AppGraph.captureStore.saveCheckQuestion(bitmap) },
+                examHint = examHint,
             )
             capturingQuestion = false
             when (result) {
                 is QuestionCaptureResult.Success -> {
-                    checkVm.startFromAutoQuestion(result.shot)
-                    showCheck = true
+                    // 截图/保存期间页面若已跳到考试，题图立即作废，绝不进读题/判题。
+                    val nowUrl = webView.url ?: pageUrl ?: url
+                    val nowTitle = webView.title ?: pageTitle
+                    if (examHint || HomeworkExamPolicy.isExamPage(nowUrl, nowTitle)) {
+                        AppGraph.captureStore.deleteAutoQuestion(result.shot)
+                        toast(HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE)
+                    } else {
+                        when (modeAtTap) {
+                            AiCheckMode.DEFAULT -> {
+                                checkVm.startFromAutoQuestion(result.shot, depthAtTap)
+                                showCheck = true
+                            }
+                            AiCheckMode.SEARCH -> assistVm.startSearch(result.shot, depthAtTap)
+                            AiCheckMode.CHOICE -> assistVm.startChoice(result.shot)
+                        }
+                    }
                 }
                 is QuestionCaptureResult.Failure -> toast(result.message)
             }
@@ -374,7 +585,10 @@ fun HomeworkScreen(
         // 同一个手势只处理一次：否则检查页 pop 之后，这次侧滑会继续把 WebView 也退回一页。
         if (BackGuard.allow()) {
             when {
-                // ① 弹窗开着 → 只关弹窗，仍停在作业系统
+                // ① 设置覆盖层开着 → 只关设置，仍停在作业系统
+                showAiCheckSettings -> showAiCheckSettings = false
+                assistState.searchVisible -> assistVm.dismissSearch()
+                // ② 弹窗开着 → 只关弹窗，仍停在作业系统
                 showPlatformDialog -> showPlatformDialog = false
                 // ② 网页里还能退 → 先退一页（进课程、翻作业这类页内跳转）
                 webView.canGoBack() -> webView.goBack()
@@ -423,6 +637,17 @@ fun HomeworkScreen(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("搜题与检查") },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Tune, contentDescription = null)
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    fabEditing = false
+                                    showAiCheckSettings = true
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("刷新页面") },
                                 leadingIcon = {
@@ -507,7 +732,19 @@ fun HomeworkScreen(
         ) {
             // 「当前课程」：只在跳到默认作业页之后出现一行灰字，
             // 让人确认"我现在在哪个课的作业里"，不占网页内容、也不拦点击。
-            if (activeCourseName != null) {
+            // 考试页说明：与「当前课程」同一行样式，明确告诉用户 AI 作业辅助已停用。
+            if (examPage) {
+                Text(
+                    text = HomeworkExamPolicy.EXAM_BLOCKED_MESSAGE,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
+                )
+            } else if (activeCourseName != null) {
                 Text(
                     text = "当前课程：$activeCourseName",
                     style = MaterialTheme.typography.labelSmall,
@@ -577,14 +814,18 @@ fun HomeworkScreen(
                     )
                 }
 
-                if (platformChosen) CheckEntryFab(
+                if (platformChosen && !examPage && choiceCropState.value == null) CheckEntryFab(
                     fab = fabState,
                     editing = fabEditing,
-                    capturing = capturingQuestion,
+                    capturing = capturingQuestion || assistState.choiceProcessing,
+                    answerLetters = assistState.choiceAnswer,
+                    alert = assistState.choiceAlert != null,
                     areaWidth = areaWidth,
                     areaHeight = areaHeight,
-                    onTap = ::openCheckWithAutoCapture,
-                    onEnterEdit = { if (!capturingQuestion) fabEditing = true },
+                    onTap = ::handleFabTap,
+                    onEnterEdit = {
+                        if (!capturingQuestion && !assistState.choiceProcessing) fabEditing = true
+                    },
                     onMove = { dx, dy -> fabState = fabState.movedBy(dx, dy) },
                     onDragEnd = { scope.launch { AppGraph.homeworkFabStore.save(fabState) } },
                 )
@@ -609,7 +850,7 @@ fun HomeworkScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "拖动移动 · 滑杆调大小与浓度",
+                                    "拖动移动 · 滑杆调大小与不透明度",
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -629,7 +870,7 @@ fun HomeworkScreen(
                                 },
                             )
                             RoundSlider(
-                                label = "浓度",
+                                label = "不透明度",
                                 valueText = "${(fabState.alpha * 100).roundToInt()}%",
                                 value = fabState.alpha,
                                 range = HomeworkFab.MIN_ALPHA..HomeworkFab.MAX_ALPHA,
@@ -640,6 +881,22 @@ fun HomeworkScreen(
                             )
                         }
                     }
+                }
+
+                choiceCropState.value?.let { session ->
+                    ChoiceCropOverlay(
+                        bitmap = session.bitmap,
+                        initialRect = session.initialRect,
+                        autoFramed = session.autoFramed,
+                        busy = choiceCropBusy,
+                        onCancel = ::dismissChoiceCrop,
+                        onConfirm = ::confirmChoiceCrop,
+                        // 截图取自 WebView 自身（不含底部 dock 预留区），遮罩必须和它同尺寸，
+                        // 否则归一化框选坐标和 Bitmap 像素会上下错位。
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = DOCK_CLEARANCE),
+                    )
                 }
             }
         }
@@ -673,11 +930,42 @@ fun HomeworkScreen(
         )
     }
 
-    if (showCheck) {
+    if (showCheck && !examPage) {
         HomeworkCheckScreen(
             vm = checkVm,
             onBack = { showCheck = false },
             onOpenAiSettings = onOpenAiSettings,
+            autoCapture = aiSettings.autoCapture,
+        )
+    }
+
+    if (showAiCheckSettings && !examPage) {
+        HomeworkAiCheckSettingsScreen(
+            settings = aiSettings,
+            onSettingsChange = { next ->
+                aiSettings = next
+                scope.launch { AppGraph.homeworkFabStore.saveAiSettings(next) }
+            },
+            fab = fabState,
+            onFabChange = { next -> fabState = next },
+            onFabCommit = { scope.launch { AppGraph.homeworkFabStore.save(fabState) } },
+            onBack = {
+                showAiCheckSettings = false
+                scope.launch { AppGraph.homeworkFabStore.save(fabState) }
+            },
+        )
+    }
+
+    if (assistState.searchVisible) {
+        HomeworkSearchSheet(
+            state = assistState,
+            onSelectMode = assistVm::selectSearchMode,
+            onRetry = assistVm::retrySearch,
+            onDismiss = assistVm::dismissSearch,
+            // 宿主 Activity 的导航栏/手势条实测高度，兜底 Dialog 窗口不下发 insets 的机型。
+            systemBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            starSheenEnabled = aiSettings.starSheenEnabled,
+            starSheenStyle = aiSettings.starSheenStyle,
         )
     }
 
@@ -912,6 +1200,8 @@ private fun CheckEntryFab(
     fab: HomeworkFab,
     editing: Boolean,
     capturing: Boolean,
+    answerLetters: String?,
+    alert: Boolean,
     areaWidth: Dp,
     areaHeight: Dp,
     onTap: () -> Unit,
@@ -921,28 +1211,55 @@ private fun CheckEntryFab(
 ) {
     val density = LocalDensity.current
     val size = fab.sizeDp.dp
-    // 图标深浅不能直接跟主题走：深色主题的 onPrimaryContainer 是浅色，
-    // 而作业网页几乎都是白底 —— 35% 浓度时按钮接近透明，浅色图标就消失了。
-    // 这里按「容器色叠在白色网页上」的合成色判断该用深色还是浅色图标。
-    val container = MaterialTheme.colorScheme.primaryContainer
-    val blendedOverPage = lerp(Color.White, container, fab.alpha)
-    val light = checkIconUsesLight(blendedOverPage.luminance())
-    val iconDp = size.value * 0.55f
+    val scheme = MaterialTheme.colorScheme
+    // 悬浮球直接浮在作业网页上（几乎都是白底），固定用浅底版立体图标；
+    // 不再套跟随 App 主题的半透明底圆，避免深色主题或半透明时出现脏色光圈。
+    val light = true
+    val iconDp = size.value * HomeworkFab.ICON_RATIO
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val motionScale = LocalMotionScale.current
     val active = pressed || hovered
     val animationsOn = ValueAnimator.areAnimatorsEnabled() && motionScale > 0f
-    val hoverAnim by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
+    val pressScale by animateFloatAsState(
+        targetValue = if (active) 0.96f else 1f,
         animationSpec = motionTween(150, motionScale),
-        label = "checkFabHover",
+        label = "checkFabPressScale",
     )
-    val hover = if (animationsOn) hoverAnim else if (active) 1f else 0f
+    val scale = if (animationsOn) pressScale else if (active) 0.96f else 1f
+    val letters = answerLetters
+        ?.trim()
+        ?.uppercase()
+        ?.take(HomeworkFab.MAX_ANSWER_LETTERS)
+        ?.takeIf { it.isNotEmpty() }
+    val answerText = letters?.takeIf { !capturing && !alert }
+    val showAlert = !capturing && alert && answerText == null
+    // 悬浮球没有底圆：调淡的是整个立体图标本身；按下/悬停临时回到 100%，
+    // 截题期间再压到 55% 表示暂不可点。
+    val iconAlpha = when {
+        capturing -> fab.alpha * 0.55f
+        active -> 1f
+        else -> fab.alpha
+    }
     // 可移动区间 = 容器减掉球本身，所以比例 1 时球正好贴边、不会被切掉一半。
     val travelX = (areaWidth - size).coerceAtLeast(0.dp)
     val travelY = (areaHeight - size).coerceAtLeast(0.dp)
+    // 多选答案胶囊以圆球中心向两侧展开，并夹在容器里；单字母/图标保持原尺寸原位。
+    val safeAvailableWidth = (areaWidth.value - 8f).coerceAtLeast(size.value)
+    val pillWidthValue = if (answerText != null) {
+        HomeworkFab.answerPillWidthDp(size.value, answerText.length, safeAvailableWidth)
+    } else {
+        size.value
+    }
+    val visualWidth = pillWidthValue.dp
+    val rawLeft = travelX.value * fab.xFraction
+    val visualLeft = if (answerText != null) {
+        (HomeworkFab.answerPillLeftDp(rawLeft, size.value, pillWidthValue, safeAvailableWidth) + 4f).dp
+    } else {
+        travelX * fab.xFraction
+    }
+    val ballShape = if (answerText != null) RoundedCornerShape(50) else CircleShape
 
     fun moveBy(dxPx: Float, dyPx: Float) {
         val dx = with(density) { dxPx.toDp() }
@@ -982,7 +1299,8 @@ private fun CheckEntryFab(
                 }
                 .clickable(
                     interactionSource = interaction,
-                    indication = LocalIndication.current,
+                    // 不做 ripple：瞬时的圆形水波也会像一圈光圈，按压反馈改由缩放承担。
+                    indication = null,
                     role = Role.Button,
                     onClick = onTap,
                 )
@@ -991,43 +1309,102 @@ private fun CheckEntryFab(
 
     Box(
         modifier = Modifier
-            .offset(x = travelX * fab.xFraction, y = travelY * fab.yFraction)
-            .size(size)
-            // 不要 elevation 投影：Android 用多边形（八边形）近似圆形阴影，
-            // 按钮一旦半透明，背后那块八边形就会透出来，看着像多了一个图标。
-            // 轮廓改用下面那圈随浓度回补的描边来交代。
-            .clip(CircleShape)
-            // 只让背景透明，图标保持不透明 —— 否则淡到 0.35 时图标先糊掉。
-            // 截题期间只把背景降到半透明以示禁用，不做旋转动画。
-            .background(container.copy(alpha = fab.alpha * if (capturing) 0.55f else 1f))
-            // 越淡越要有一圈描边：0.35 的白底圆几乎看不见，
-            // 描边随透明度回补，保证"这里有个按钮"始终成立。
-            .border(
-                width = 1.dp,
-                // 固定深色 + 低透明度：深色主题的 outline 是浅灰，叠在白网页上看不见；
-                // 上限 0.3 是为了不把"淡淡的按钮"变成"一个空心圈"。
-                color = Color(0xFF2B2340).copy(alpha = 0.06f + (1f - fab.alpha) * 0.22f),
-                shape = CircleShape,
-            )
-            .then(gesture)
-            .hoverable(interaction)
-            // 调整态加一圈实心描边：一眼能看出"现在拖的是它"。
+            .offset(x = visualLeft, y = travelY * fab.yFraction)
+            .size(width = visualWidth, height = size)
+            // 没有底圆和常驻描边：视觉就是中间那枚立体图标，整个 Box 仍是点击/拖动热区。
+            // 不要 elevation 投影：Android 用多边形近似圆形阴影，半透明时会露出八边形；
+            // 常驻视觉只靠图标自带的玻璃环与接触影，调整态才临时套一圈选框。
+            .scale(scale)
             .then(
                 if (editing) {
-                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    Modifier.border(2.dp, scheme.primary, ballShape)
                 } else {
                     Modifier
                 },
-            ),
+            )
+            .then(
+                when {
+                    answerText != null -> Modifier.semantics {
+                        contentDescription = "选择题答案 ${answerText.toList().joinToString(" ")}"
+                    }
+                    showAlert -> Modifier.semantics { contentDescription = "没有识别到选择题" }
+                    else -> Modifier
+                },
+            )
+            .then(gesture)
+            .hoverable(interaction),
         contentAlignment = Alignment.Center,
     ) {
-        CheckIcon(
-            light = light,
-            simple = checkIconUsesSimple(iconDp),
-            hover = hover,
-            sizeDp = iconDp,
-            contentDescription = if (capturing) "正在截取题目" else "检查一下",
-        )
+        when {
+            answerText != null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(iconAlpha)
+                        .clip(ballShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    androidx.compose.ui.graphics.lerp(scheme.primary, Color.White, 0.18f),
+                                    scheme.primary,
+                                ),
+                            ),
+                        )
+                        .testTag(HomeworkCheckTestTags.CHOICE_ANSWER),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val fontSize = HomeworkFab.answerFontSizeSp(fab.sizeDp).sp
+                        answerText.forEach { letter ->
+                            Text(
+                                text = letter.toString(),
+                                color = scheme.onPrimary,
+                                fontSize = fontSize,
+                                lineHeight = (fontSize.value + 2f).sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+            showAlert -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(iconAlpha)
+                        .clip(CircleShape)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    androidx.compose.ui.graphics.lerp(scheme.error, Color.White, 0.16f),
+                                    scheme.error,
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "!",
+                        color = scheme.onError,
+                        fontSize = (fab.sizeDp * 0.46f).coerceIn(18f, 36f).sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                    )
+                }
+            }
+            else -> {
+                CheckIcon(
+                    light = light,
+                    sizeDp = iconDp,
+                    contentDescription = if (capturing) "正在截取题目" else "检查一下",
+                    modifier = Modifier.alpha(iconAlpha),
+                )
+            }
+        }
     }
 }
 

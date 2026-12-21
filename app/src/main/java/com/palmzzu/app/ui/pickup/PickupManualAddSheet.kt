@@ -37,6 +37,7 @@ import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupStationRules
 import com.palmzzu.app.ui.components.AuiBottomSheet
 import com.palmzzu.app.ui.components.AuiFilterChip
+import com.palmzzu.app.ui.components.AuiSwitchRow
 import com.palmzzu.app.ui.components.AuiType
 
 /**
@@ -58,20 +59,29 @@ internal fun PickupManualAddSheet(
     var orderNo by rememberSaveable { mutableStateOf("") }
     var pickupCode by rememberSaveable { mutableStateOf("") }
     var station by rememberSaveable { mutableStateOf("") }
+    var autoDetect by rememberSaveable { mutableStateOf(true) }
     var manualCourier by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
-    val detected = remember(orderNo) { PickupManualAddRules.detectCourier(orderNo) }
-    LaunchedEffect(detected) {
-        if (!manualCourier && !detected.isNullOrBlank()) courier = detected
+    val detected = remember(orderNo, autoDetect) {
+        if (autoDetect) PickupManualAddRules.detectCourier(orderNo) else null
+    }
+    val normalizedNo = remember(orderNo) { PickupManualAddRules.normalizeOrderNo(orderNo) }
+    LaunchedEffect(detected, autoDetect, normalizedNo) {
+        if (autoDetect && !manualCourier) {
+            when {
+                !detected.isNullOrBlank() -> courier = detected
+                // 换单号后识别失败：不能沿用上一个单号自动带出的快递公司
+                normalizedNo != null -> courier = ""
+            }
+        }
     }
     val normalizedCode = remember(pickupCode) { PickupManualAddRules.normalizePickupCode(pickupCode) }
     val derivedStation = remember(normalizedCode) { PickupStationRules.stationForPickupCode(normalizedCode) }
 
     fun submit() {
         if (saving) return
-        val normalizedNo = PickupManualAddRules.normalizeOrderNo(orderNo)
         if (normalizedNo == null) {
             error = "请输入有效的订单号或运单号（6–32 位字母数字）"
             return
@@ -101,11 +111,26 @@ internal fun PickupManualAddSheet(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("添加自定义包裹", style = AuiType.CardTitle, color = scheme.onSurface)
                 Text(
-                    text = "选择快递公司并填写订单号，添加后出现在「待取件」",
+                    text = "填写单号即可自动识别快递公司，也可手动改选；添加后自动同步菜鸟补取件码",
                     style = AuiType.Meta,
                     color = scheme.onSurfaceVariant,
                 )
             }
+
+            AuiSwitchRow(
+                title = "自动识别快递公司",
+                subtitle = if (autoDetect) {
+                    "默认开启：输入单号后自动匹配，识别失败仍可手动选择"
+                } else {
+                    "已关闭：请在下方手动选择快递公司"
+                },
+                checked = autoDetect,
+                onCheckedChange = { checked ->
+                    autoDetect = checked
+                    manualCourier = false
+                    error = null
+                },
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("快递公司", style = AuiType.RowTitle, color = scheme.onSurface)
@@ -126,13 +151,25 @@ internal fun PickupManualAddSheet(
                         )
                     }
                 }
-                if (!detected.isNullOrBlank() && courier == detected) {
-                    Text(
-                        text = "已根据单号识别：$detected，可点选其他公司修改",
-                        style = AuiType.Meta,
-                        color = scheme.primary,
-                    )
+                val detectionFailed = autoDetect && normalizedNo != null && detected == null
+                val courierHint = when {
+                    !autoDetect -> "自动识别已关闭，请手动选择快递公司"
+                    orderNo.isBlank() -> "输入单号后自动识别快递公司"
+                    detected != null && courier == detected -> "已自动识别：$detected，可点选其他公司修改"
+                    detected != null && courier != detected -> "识别为 $detected，当前手动选择：$courier"
+                    detectionFailed && courier.isBlank() -> "未识别到快递公司，请手动选择"
+                    detectionFailed -> "未识别到快递公司，已手动选择：$courier"
+                    else -> "单号格式不完整，补全后会自动识别"
                 }
+                Text(
+                    text = courierHint,
+                    style = AuiType.Meta,
+                    color = when {
+                        detectionFailed && courier.isBlank() -> scheme.error
+                        detected != null && courier == detected -> scheme.primary
+                        else -> scheme.onSurfaceVariant
+                    },
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -225,7 +262,7 @@ internal fun PickupManualAddSheet(
             }
 
             Text(
-                text = "添加的包裹只保存在本机，来源显示为「自定义包裹」",
+                text = "添加后自动同步淘宝菜鸟信息并补全取件码；数据只保存在本机",
                 style = AuiType.Meta,
                 color = scheme.onSurfaceVariant,
             )

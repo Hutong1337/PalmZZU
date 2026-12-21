@@ -3,10 +3,16 @@ package com.palmzzu.app.data.prefs
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.palmzzu.app.domain.homework.AiCheckMode
+import com.palmzzu.app.domain.homework.AiCheckSettings
+import com.palmzzu.app.domain.homework.CheckMode
 import com.palmzzu.app.domain.homework.HomeworkFab
+import com.palmzzu.app.domain.homework.StarSheenStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -34,6 +40,18 @@ class HomeworkFabStore(context: Context) {
         )
     }
 
+    /** 「搜题与检查」设置：模式、默认模式自动截题开关、解析强度、完成态星标流光。 */
+    val aiSettingsFlow: Flow<AiCheckSettings> = store.data.map { prefs ->
+        AiCheckSettings(
+            mode = AiCheckMode.fromStored(prefs[KEY_AI_MODE]),
+            autoCapture = prefs[KEY_AI_AUTO_CAPTURE] ?: true,
+            depth = CheckMode.entries.firstOrNull { it.name == prefs[KEY_AI_DEPTH] }
+                ?: CheckMode.CONCISE,
+            starSheenEnabled = prefs[KEY_AI_STAR_SHEEN_ENABLED] ?: true,
+            starSheenStyle = StarSheenStyle.fromStored(prefs[KEY_AI_STAR_SHEEN_STYLE]),
+        )
+    }
+
     suspend fun save(fab: HomeworkFab) {
         store.edit { prefs ->
             prefs[KEY_X] = fab.xFraction
@@ -43,10 +61,25 @@ class HomeworkFabStore(context: Context) {
         }
     }
 
+    suspend fun saveAiSettings(settings: AiCheckSettings) {
+        store.edit { prefs ->
+            prefs[KEY_AI_MODE] = settings.mode.name
+            prefs[KEY_AI_AUTO_CAPTURE] = settings.autoCapture
+            prefs[KEY_AI_DEPTH] = settings.depth.name
+            prefs[KEY_AI_STAR_SHEEN_ENABLED] = settings.starSheenEnabled
+            prefs[KEY_AI_STAR_SHEEN_STYLE] = settings.starSheenStyle.name
+        }
+    }
+
     private companion object {
         val KEY_X = floatPreferencesKey("fab_x_fraction")
         val KEY_Y = floatPreferencesKey("fab_y_fraction")
         val KEY_SIZE = floatPreferencesKey("fab_size_dp")
         val KEY_ALPHA = floatPreferencesKey("fab_alpha")
+        val KEY_AI_MODE = stringPreferencesKey("ai_check_mode")
+        val KEY_AI_AUTO_CAPTURE = booleanPreferencesKey("ai_check_auto_capture")
+        val KEY_AI_DEPTH = stringPreferencesKey("ai_check_depth")
+        val KEY_AI_STAR_SHEEN_ENABLED = booleanPreferencesKey("ai_check_star_sheen_enabled")
+        val KEY_AI_STAR_SHEEN_STYLE = stringPreferencesKey("ai_check_star_sheen_style")
     }
 }

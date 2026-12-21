@@ -22,14 +22,17 @@ import com.palmzzu.app.data.prefs.UiPrefsStore
 import com.palmzzu.app.data.room.RoomCatalog
 import com.palmzzu.app.data.repo.CardRepository
 import com.palmzzu.app.data.repo.ElectricityRepository
+import com.palmzzu.app.data.repo.ExamRepository
 import com.palmzzu.app.data.repo.FocusRepository
 import com.palmzzu.app.data.repo.LiuShuiRepository
 import com.palmzzu.app.data.repo.RoomRepository
 import com.palmzzu.app.data.repo.ScheduleRepository
+import com.palmzzu.app.data.repo.TodoRepository
 import com.palmzzu.app.core.net.HttpClients
 import com.palmzzu.app.focus.PomodoroEngine
 import com.palmzzu.app.focus.PomodoroNotifications
 import com.palmzzu.app.reminder.ClassReminderNotifications
+import com.palmzzu.app.reminder.TodoReminderNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -111,7 +114,7 @@ object AppGraph {
     val uiPrefsStore: UiPrefsStore by lazy { UiPrefsStore(appContext) }
 
     /**
-     * 应用内近期操作/行为日志（「更多 → 系统 → 导出日志」的数据源）。
+     * 应用内近期操作/行为日志（「更多 → 调试与反馈 → 导出日志」的数据源）。
      * 仅写入本机私有目录，不收集请求头、Cookie、密码、手机号等敏感信息。
      */
     val appLogStore: com.palmzzu.app.data.log.AppLogStore by lazy {
@@ -205,7 +208,15 @@ object AppGraph {
         ScheduleRepository(db, easClient, authRepository)
     }
 
+    /** 本科教务考试信息（复用教务令牌；独立表；默认开关关闭时不联网） */
+    val examRepository: ExamRepository by lazy {
+        ExamRepository(db, easClient, authRepository)
+    }
+
     val focusRepository: FocusRepository by lazy { FocusRepository(db) }
+
+    /** 任务 / 学习目标与步骤（本地 Room，仅本机使用）。 */
+    val todoRepository: TodoRepository by lazy { TodoRepository(db) }
 
     val liuShuiRepository: LiuShuiRepository by lazy {
         LiuShuiRepository(db.liuShuiTxnDao())
@@ -242,6 +253,11 @@ object AppGraph {
     /** 课程提醒：普通通知（默认提示音，不抢占闹铃） */
     val classReminderNotifications: ClassReminderNotifications by lazy {
         ClassReminderNotifications(appContext)
+    }
+
+    /** 任务提醒：独立通知渠道 `todo_reminder`（完成 / 延后 10 分钟 / 打开看看） */
+    val todoReminderNotifications: TodoReminderNotifications by lazy {
+        TodoReminderNotifications(appContext)
     }
 
     val pomodoroEngine: PomodoroEngine by lazy {
@@ -397,6 +413,11 @@ object AppGraph {
             client = com.palmzzu.app.data.xuexitong.XuexitongSignClient(HttpClients.xuexitong),
             session = xuexitongSession,
         )
+    }
+
+    /** 学习通签到：常用地点 / 上次成功坐标（本机 DataStore `xuexitong_sign_places`，只用于一键填入）。 */
+    val xuexitongSignPlacePrefsStore: com.palmzzu.app.data.prefs.XuexitongSignPlacePrefsStore by lazy {
+        com.palmzzu.app.data.prefs.XuexitongSignPlacePrefsStore(appContext, json)
     }
 
     /**

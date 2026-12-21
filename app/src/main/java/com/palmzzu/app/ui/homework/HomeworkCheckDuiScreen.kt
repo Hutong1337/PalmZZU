@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -65,6 +66,7 @@ internal fun HomeworkCheckDuiScreen(
     vm: HomeworkCheckViewModel,
     onOpenAiSettings: (() -> Unit)? = null,
     aiConfigured: Boolean = true,
+    autoCapture: Boolean = true,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val questionShot = state.question
@@ -75,8 +77,13 @@ internal fun HomeworkCheckDuiScreen(
 
     var previewQuestion by remember { mutableStateOf(false) }
     var showRepickSheet by remember { mutableStateOf(false) }
+    var showCompare by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastKey by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(state.question, state.answers) {
+        showCompare = false
+    }
 
     fun toast(text: String) {
         toastMessage = text
@@ -176,7 +183,11 @@ internal fun HomeworkCheckDuiScreen(
         ) {
             AiSparkMark(size = 14.dp, modifier = Modifier.padding(top = 2.dp))
             Text(
-                text = "题目已自动截取；上传手稿后自动检查，不用再点按钮。",
+                text = if (autoCapture || questionShot != null) {
+                    "题目已自动截取；上传手稿后自动检查，不用再点按钮。"
+                } else {
+                    "上传手稿后自动检查；需要题面时，可先拍一张题目图。"
+                },
                 style = AiType.Meta,
                 color = scheme.onSurfaceVariant,
             )
@@ -209,7 +220,10 @@ internal fun HomeworkCheckDuiScreen(
                     },
                 )
             } else {
-                DuiMissingProblemCard(onRepick = { showRepickSheet = true })
+                DuiMissingProblemCard(
+                    onRepick = { showRepickSheet = true },
+                    autoCapture = autoCapture,
+                )
             }
             state.problem?.let { problem ->
                 if (phase !is CheckPhase.Recognizing) {
@@ -217,12 +231,15 @@ internal fun HomeworkCheckDuiScreen(
                 }
             }
             DuiAnswerSlot(
-                shot = state.answer,
+                answers = state.answers,
                 enabled = answerEnabled,
                 busy = state.capturesBusy,
                 checking = checking,
+                canAddPage = state.canAddAnswerPage,
+                pendingAutoCheck = state.pendingAutoCheck,
                 onClick = ::takeAnswer,
                 onPickAlbum = ::pickAnswer,
+                onRemovePage = vm::removeAnswer,
             )
             DuiModeTabs(
                 activeMode = state.activeMode,
@@ -241,28 +258,15 @@ internal fun HomeworkCheckDuiScreen(
             when (phase) {
                 is CheckPhase.Recognizing -> DuiCheckStageCard(
                     title = "正在读取题目…",
-                    subtitle = if (state.answer == null) {
-                        "题目图已自动上传；现在就可以先上传手稿，读完会自动接着检查。"
-                    } else {
-                        "手稿已收到，读完题目后会自动开始检查。"
-                    },
-                    requestKey = phase.requestId,
                     recognizing = true,
                     onCancel = vm::cancel,
                 )
                 is CheckPhase.Checking -> DuiCheckStageCard(
                     title = if (phase.mode == CheckMode.DETAILED) "正在生成详解…" else "正在检查手稿…",
-                    subtitle = when {
-                        phase.previous != null ->
-                            "以下先保留上次结论；正在按「${phase.mode.label}」重新生成，不会重复读题。"
-                        phase.mode == CheckMode.DETAILED ->
-                            "会把每一步为什么这样做讲清楚，通常比简评慢一点。"
-                        else -> "已发送题目原图和你的手稿，正在等待结论。"
-                    },
-                    requestKey = phase.requestId,
                     recognizing = false,
                     onCancel = vm::cancel,
                     streamProgress = phase.progress,
+                    mode = phase.mode,
                 )
                 is CheckPhase.Failed -> DuiCheckFailureCard(
                     failure = phase.failure,
@@ -279,6 +283,7 @@ internal fun HomeworkCheckDuiScreen(
 
             val waiting = verdictToShow == null &&
                 !state.isBusy &&
+                !state.pendingAutoCheck &&
                 phase !is CheckPhase.Failed &&
                 (questionShot != null || state.answer != null || state.problem != null)
             if (waiting) {
@@ -326,7 +331,7 @@ internal fun HomeworkCheckDuiScreen(
                 }
             }
 
-            if (!state.isBusy && phase !is CheckPhase.Failed &&
+            if (!state.isBusy && !state.pendingAutoCheck && phase !is CheckPhase.Failed &&
                 state.question != null && state.problem != null && state.answer != null &&
                 verdictToShow == null
             ) {
@@ -341,16 +346,21 @@ internal fun HomeworkCheckDuiScreen(
             }
 
             verdictToShow?.let { verdict ->
+                val compareConcise = state.verdicts[CheckMode.CONCISE]
+                val compareDetailed = state.verdicts[CheckMode.DETAILED]
                 DuiCheckVerdictCard(
                     verdict = verdict,
                     activeMode = state.activeMode,
                     stale = verdictStale,
                     actionsEnabled = !state.isBusy && !state.capturesBusy,
+                    canCompare = compareConcise != null && compareDetailed != null && !verdictStale,
+                    answerPages = state.answers.size,
                     onChangeAnswer = ::takeAnswer,
                     onCopy = ::copyToClipboard,
                     onRecheck = vm::recheck,
                     onRequestDetailed = { vm.selectMode(CheckMode.DETAILED) },
                     onRetryDetailed = vm::regenerateDetailed,
+                    onCompare = { showCompare = true },
                 )
             }
         }
@@ -409,7 +419,8 @@ internal fun HomeworkCheckDuiScreen(
                         .fillMaxWidth()
                         .verticalScroll(scrollState)
                         .padding(horizontal = horizontalPad)
-                        .padding(top = 4.dp, bottom = 16.dp),
+                        .padding(top = 4.dp, bottom = 16.dp)
+                        .testTag(HomeworkCheckTestTags.SCREEN),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (twoPane) {
@@ -472,6 +483,18 @@ internal fun HomeworkCheckDuiScreen(
             problem = currentProblem,
             onDismiss = vm::dismissProblemEditor,
             onSave = vm::editProblem,
+        )
+    }
+
+    val compareConciseVerdict = state.verdicts[CheckMode.CONCISE]
+    val compareDetailedVerdict = state.verdicts[CheckMode.DETAILED]
+    if (showCompare && compareConciseVerdict != null && compareDetailedVerdict != null) {
+        VerdictCompareDialog(
+            concise = compareConciseVerdict,
+            detailed = compareDetailedVerdict,
+            conciseText = duiConciseBody(compareConciseVerdict),
+            detailedText = compareDetailedVerdict.detailedExplanation,
+            onDismiss = { showCompare = false },
         )
     }
 }

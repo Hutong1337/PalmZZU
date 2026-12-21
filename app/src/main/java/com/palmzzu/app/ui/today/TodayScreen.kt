@@ -1,6 +1,11 @@
 package com.palmzzu.app.ui.today
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material.icons.filled.Login
@@ -65,6 +71,7 @@ import com.palmzzu.app.ui.theme.AuiRadius
 import com.palmzzu.app.ui.theme.AuiSize
 import com.palmzzu.app.ui.theme.AuiSpacing
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -85,7 +93,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.palmzzu.app.AppGraph
 import com.palmzzu.app.domain.EnergyStats
+import com.palmzzu.app.domain.todo.TodoRules
+import com.palmzzu.app.domain.todo.TodoTask
+import com.palmzzu.app.ui.todo.TodoRecentSection
+import com.palmzzu.app.ui.todo.rememberTodoRecentDoneState
 import com.palmzzu.app.domain.xuexitong.XuexitongRules
+import com.palmzzu.app.reminder.TodoReminderScheduler
 import com.palmzzu.app.ui.nav.DOCK_CLEARANCE
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,11 +129,24 @@ fun TodayScreen(
     onOpenPickup: () -> Unit = {},
     /** 学习通通知（首页顶栏常驻入口；「更多 → 学习通通知」保留不变） */
     onOpenXuexitong: () -> Unit = {},
+    /** 任务页（首页「现在先做」卡片的完整入口） */
+    onOpenTodo: () -> Unit = {},
+    /** 从首页卡片直接打开某一条任务的编辑页 */
+    onOpenTodoTask: (String) -> Unit = { onOpenTodo() },
     vm: TodayViewModel = viewModel(),
     timelineVm: TodayTimelineViewModel = viewModel(),
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val timeline by timelineVm.state.collectAsStateWithLifecycle()
+    val todoTasks by AppGraph.todoRepository.observeAll().collectAsStateWithLifecycle(emptyList())
+    val todoScope = rememberCoroutineScope()
+    val todoContext = LocalContext.current
+    val recentTodos = rememberTodoRecentDoneState()
+    val motion = LocalMotionScale.current
+
+    LaunchedEffect(todoTasks) {
+        recentTodos.pruneRestored(todoTasks)
+    }
 
     // 首页模块自定义（issue #19）：顺序 + 隐藏，从 UiPrefs 读
     val uiPrefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
@@ -152,6 +178,13 @@ fun TodayScreen(
             AuiTopBar(
                 title = "首页",
                 actions = {
+                    // 任务：常驻首页顶栏（标题右侧、学习通通知左侧）。
+                    // 「更多 → 学习空间 → 任务」入口保留，两处进的是同一页。
+                    AuiTopBarAction(
+                        icon = Icons.Filled.CheckCircle,
+                        contentDescription = "任务",
+                        onClick = onOpenTodo,
+                    )
                     // 学习通通知：常驻首页顶栏（学习记录左侧）；有未读时图标右上角小红点。
                     // 「更多 → 学习通通知」入口保留，两处进的是同一页。
                     AuiTopBarAction(
@@ -203,6 +236,70 @@ fun TodayScreen(
                     TodayModules.TODAY_MODULE_TIMELINE ->
                         // ① 今天的时间轴：上课 / 已完成的专注（课间空档不画，见 TodayTimelineCard 的注释）
                         TodayTimelineCard(state = timeline, onOpenSchedule = onOpenSchedule)
+
+                    TodayModules.TODAY_MODULE_TODO -> {
+                        // ①.5 现在先做：学习 + 生活最该做的 3 件，可直接勾选；
+                        // 完成后原地保留对勾 2 秒可恢复，到点淡出收起；没任务时整张卡片隐藏。
+                        val homeLimit = (uiPrefs?.todoNowLimit ?: 3).coerceIn(1, 6)
+                        val homeNow = TodoRules.homeNowActions(todoTasks, homeLimit)
+                        val hasHomeTodo = homeNow.isNotEmpty() ||
+                            recentTodos.items.any { it.section == TodoRecentSection.HOME }
+                        // 不用 AnimatedVisibility/尺寸动画包裹：它们会生成矩形裁剪图层，
+                        // 把 GlassCard 向外扩散的 auiSoftShadow 柔影裁成四角平色暗块、
+                        // 直边外阴影全部失效（用户实测尖锐阴影的根因）。直接条件渲染，
+                        // 行内完成/收起仍由 TodoTaskRow 自己的动画负责，卡片随内容自然收缩。
+                        if (hasHomeTodo) {
+                            TodayTodoCard(
+                                tasks = todoTasks,
+                                onOpenTodo = onOpenTodo,
+                                onOpenTask = onOpenTodoTask,
+                                onComplete = { task ->
+                                    val position = homeNow
+                                        .indexOfFirst { it.id == task.id }
+                                        .coerceAtLeast(0)
+                                    todoScope.launch {
+                                        val result = runCatching {
+                                            AppGraph.todoRepository.completeTask(task.id)
+                                        }.onFailure {
+                                            android.widget.Toast.makeText(
+                                                todoContext,
+                                                "勾选失败，请重试",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }.getOrNull()
+                                        if (result != null) {
+                                            recentTodos.record(
+                                                task = result.completed,
+                                                section = TodoRecentSection.HOME,
+                                                position = position,
+                                            )
+                                            AppGraph.appContextOrNull()?.let { TodoReminderScheduler.rescheduleAsync(it) }
+                                        }
+                                    }
+                                },
+                                onRestore = { id ->
+                                    recentTodos.pauseTimer(id)
+                                    todoScope.launch {
+                                        val restored = runCatching {
+                                            AppGraph.todoRepository.restoreTask(id)
+                                        }.onFailure {
+                                            android.widget.Toast.makeText(
+                                                todoContext,
+                                                "恢复失败，请重试",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }.getOrNull()
+                                        if (restored != null) {
+                                            AppGraph.appContextOrNull()?.let { TodoReminderScheduler.rescheduleAsync(it) }
+                                        } else {
+                                            recentTodos.resumeTimer(id)
+                                        }
+                                    }
+                                },
+                                recentDone = recentTodos.items,
+                            )
+                        }
+                    }
 
                     TodayModules.TODAY_MODULE_PICKUP ->
                         // 快递取件组件卡片（待取件计数 + 最近 1–2 条；主入口）
@@ -284,7 +381,7 @@ internal fun TodayModuleEditorSheet(
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text("自定义首页模块", style = MaterialTheme.typography.titleLarge)
             Text(
-                "「今天的时间轴」与图书馆 / 空教室 / 电量始终显示（只能调序）；「今天的日程」可隐藏。",
+                "「今天的时间轴」与图书馆 / 空教室 / 电量始终显示（只能调序）；「今天的日程」「现在先做」可隐藏。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),

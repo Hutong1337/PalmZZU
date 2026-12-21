@@ -7,6 +7,11 @@
     <!-- 用于判断"当前离线"，从而把界面标注成"数据截至 XX:XX"而不是白屏 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 学习通定位签到（可选、仅前台）：点「获取当前位置」时申请，用于换算签到坐标；
+         拒绝授权不影响签到页，可改用「粘贴高德位置」或手动填坐标。不申请后台定位。 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <!-- 应用内更新：下载完 APK 后拉起系统安装器。
          Android 12+ 下它**不允许静默安装** —— 用户仍要在系统弹窗里点一次「安装」，
          首次还需在系统设置里允许本应用「安装未知应用」。这里申请它只是为了把
@@ -176,6 +181,23 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 任务提醒：独立于课程提醒的闹钟/通知渠道/通知 id；开机、时间、时区变化后重排。
+             都是系统广播或本 App 的显式广播，exported=false 防止外部伪造。 -->
+        <receiver
+            android:name=".reminder.TodoReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.palmzzu.app.reminder.todo.FIRE" />
+                <action android:name="com.palmzzu.app.reminder.todo.DONE" />
+                <action android:name="com.palmzzu.app.reminder.todo.SNOOZE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>

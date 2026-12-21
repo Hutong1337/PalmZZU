@@ -55,6 +55,24 @@ class HomeworkCheckViewModelTest {
         byteSize = 2048,
         origin = CaptureOrigin.CAPTURE,
     )
+    private val answer2 = CaptureShot(
+        id = "cap_1799000001000_cccccccc.jpg",
+        createdAtMs = 1_799_000_001_100L,
+        byteSize = 2048,
+        origin = CaptureOrigin.CAPTURE,
+    )
+    private val answer3 = CaptureShot(
+        id = "cap_1799000001000_dddddddd.jpg",
+        createdAtMs = 1_799_000_001_200L,
+        byteSize = 2048,
+        origin = CaptureOrigin.CAPTURE,
+    )
+    private val answer4 = CaptureShot(
+        id = "cap_1799000001000_eeeeeeee.jpg",
+        createdAtMs = 1_799_000_001_300L,
+        byteSize = 2048,
+        origin = CaptureOrigin.CAPTURE,
+    )
     private val problem = RecognizedProblem(
         number = "3.(17)",
         stem = "计算积分",
@@ -457,6 +475,104 @@ class HomeworkCheckViewModelTest {
         vm.retry()
         assertEquals(CheckPhase.AwaitingAnswer, vm.phase())
         assertEquals(2, checker.recognizeCalls.size)
+    }
+
+    @Test
+    fun `多页手稿按顺序合并重查 防抖窗口内连续加页只发一次请求`() {
+        val checker = FakeChecker()
+        val vm = newVm(checker)
+        vm.startFromAutoQuestion(question)
+        vm.onAnswerSaved(answer)
+        assertEquals(1, checker.checkInputs.size)
+
+        vm.onAnswerSaved(answer2)
+        assertEquals(listOf(answer, answer2), vm.state.value.answers)
+        assertTrue(vm.state.value.pendingAutoCheck)
+        assertFalse(vm.state.value.isBusy)
+        // 600ms 合并窗口内还能继续加第 3 页：上一轮延迟请求取消，只按最终 3 页发一次。
+        vm.onAnswerSaved(answer3)
+        assertEquals(listOf(answer, answer2, answer3), vm.state.value.answers)
+        assertTrue(vm.state.value.pendingAutoCheck)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(2, checker.checkInputs.size)
+        assertEquals(listOf(answer, answer2, answer3), checker.checkInputs.last().answers)
+        assertEquals(CheckPhase.Done(CheckMode.CONCISE), vm.phase())
+        assertTrue(vm.state.value.verdicts[CheckMode.CONCISE] != null)
+    }
+
+    @Test
+    fun `读题中删除手稿不取消读题 读完停在等待手稿`() {
+        val checker = FakeChecker().apply { recognizeGate = CompletableDeferred() }
+        val vm = newVm(checker)
+        vm.startFromAutoQuestion(question)
+        vm.onAnswerSaved(answer)
+        vm.removeAnswer(0)
+        assertTrue(vm.phase() is CheckPhase.Recognizing)
+        assertTrue(vm.state.value.answers.isEmpty())
+
+        checker.recognizeGate?.complete(problem)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(CheckPhase.AwaitingAnswer, vm.phase())
+        assertTrue(checker.checkInputs.isEmpty())
+        assertEquals(1, checker.recognizeCalls.size)
+    }
+
+    @Test
+    fun `删除手稿页后按剩余页重查 删完回到等待手稿`() {
+        val checker = FakeChecker()
+        val vm = newVm(checker)
+        vm.startFromAutoQuestion(question)
+        vm.onAnswerSaved(answer)
+        vm.onAnswerSaved(answer2)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, checker.checkInputs.size)
+
+        vm.removeAnswer(1)
+        assertEquals(listOf(answer), vm.state.value.answers)
+        assertEquals(3, checker.checkInputs.size)
+        assertEquals(listOf(answer), checker.checkInputs.last().answers)
+        assertEquals(CheckPhase.Done(CheckMode.CONCISE), vm.phase())
+
+        vm.removeAnswer(0)
+        assertTrue(vm.state.value.answers.isEmpty())
+        assertNull(vm.state.value.answer)
+        assertTrue(vm.state.value.verdicts.isEmpty())
+        assertEquals(CheckPhase.AwaitingAnswer, vm.phase())
+        assertEquals(3, checker.checkInputs.size)
+    }
+
+    @Test
+    fun `最多三页 多出的手稿页被忽略`() {
+        val checker = FakeChecker()
+        val vm = newVm(checker)
+        vm.startFromAutoQuestion(question)
+        vm.onAnswerSaved(answer)
+        vm.onAnswerSaved(answer2)
+        vm.onAnswerSaved(answer3)
+        dispatcher.scheduler.advanceUntilIdle()
+        val requestsBefore = checker.checkInputs.size
+
+        vm.onAnswerSaved(answer4)
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(answer, answer2, answer3), vm.state.value.answers)
+        assertFalse(vm.state.value.canAddAnswerPage)
+        assertEquals(requestsBefore, checker.checkInputs.size)
+    }
+
+    @Test
+    fun `多页手稿随进程重建一起恢复`() {
+        val handle = SavedStateHandle()
+        val first = newVm(FakeChecker(), handle)
+        first.startFromAutoQuestion(question)
+        first.onAnswerSaved(answer)
+        first.onAnswerSaved(answer2)
+        dispatcher.scheduler.advanceUntilIdle()
+
+        val restored = newVm(handle = handle)
+        assertEquals(listOf(answer, answer2), restored.state.value.answers)
+        assertEquals(CheckPhase.Done(CheckMode.CONCISE), restored.phase())
+        assertNotNull(restored.state.value.verdicts[CheckMode.CONCISE])
     }
 
     @Test

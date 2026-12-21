@@ -56,9 +56,10 @@ object AppRoutes {
 
     /**
      * 从通知条目打开学习通任务页：复用作业系统 WebView（`HomeworkScreen(startUrl = …)`），
-     * 不新增 Activity。`url` 是 URL 编码后的目标地址。
+     * 不新增 Activity。`url` 是 URL 编码后的目标地址；`kind` 是通知附件的 `examOrWork`
+     * （`exam` / `work` / 空串），让作业/考试共用网关地址也能在考试任务上停用 AI 辅助。
      */
-    const val XUEXITONG_TASK = "xuexitong_task/{url}"
+    const val XUEXITONG_TASK = "xuexitong_task/{url}?kind={kind}"
 
     /**
      * 调试页（测试数据种子 / 快照还原 / 状态看板）。
@@ -77,6 +78,16 @@ object AppRoutes {
 
     /** 快递取件 → 单号查询 */
     const val PICKUP_SEARCH = "pickup_search"
+
+    /**
+     * 任务 / 学习目标页（非 tab 子页；首页「现在先做」卡片与「更多 → 学习空间 → 任务」入口）。
+     * 通知点「打开看看」会带 `openId` 参数直接定位到对应任务/目标。
+     */
+    const val TODO = "todo_tasks"
+    const val TODO_PATTERN = "todo_tasks?openId={openId}"
+
+    fun todoRoute(taskId: String? = null): String =
+        if (taskId.isNullOrBlank()) TODO else "$TODO?openId=$taskId"
 
     /** 新到包裹通知点击后要定位并高亮的包裹 id（读完即删） */
     const val EXTRA_PICKUP_HIGHLIGHT = "com.palmzzu.app.extra.PICKUP_HIGHLIGHT"

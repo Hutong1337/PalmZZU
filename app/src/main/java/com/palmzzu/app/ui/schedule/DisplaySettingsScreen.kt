@@ -124,6 +124,16 @@ class DisplaySettingsViewModel : ViewModel() {
 
     fun setShowWeekend(v: Boolean) = viewModelScope.launch { store.setShowWeekend(v) }
 
+    /**
+     * 考试同步开关（默认关）。
+     * 开启后由课表页统一按课表节奏同步（不触发任何新登录）；
+     * 关闭时停同步并清掉本机考试缓存。
+     */
+    fun setExamSyncEnabled(v: Boolean) = viewModelScope.launch {
+        store.setExamSyncEnabled(v)
+        if (!v) runCatching { AppGraph.examRepository.clearAll() }
+    }
+
     /** 「课程总览」要打开的学期：优先当前学期，退而求其次第一个 */
     suspend fun currentSemesterId(): Int? =
         scheduleRepo.currentSemester()?.id ?: scheduleRepo.semesters().firstOrNull()?.id
@@ -340,6 +350,24 @@ fun DisplaySettingsScreen(
                 onSetStartDay = vm::setWeekStartDay,
                 onReset = vm::resetWeek,
             )
+
+            SectionCard("考试") {
+                if (!week.grad) {
+                    SwitchRow(
+                        title = "同步考试信息到课表",
+                        hint = "同步当前学期考试到课表",
+                        checked = prefs.examSyncEnabled,
+                        onCheckedChange = vm::setExamSyncEnabled,
+                    )
+                } else {
+                    Text(
+                        text = "研究生暂不支持考试信息同步",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    )
+                }
+            }
 
             SectionCard("显示") {
                 SwitchRow(

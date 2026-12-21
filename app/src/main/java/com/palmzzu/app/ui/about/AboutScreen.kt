@@ -170,6 +170,11 @@ fun AboutScreen(onBack: () -> Unit) {
                         "https://github.com/rimrose/ZZU-Dorm-Electricity-Balance-Base",
                         uriHandler,
                     )
+                    LinkRow(
+                        "JLaTeXMath-Android（GPL-2.0，原生公式 PoC）",
+                        "https://github.com/noties/jlatexmath-android",
+                        uriHandler,
+                    )
                     LinkRow("第三方归属声明（NOTICE）", "$REPO_URL/blob/main/NOTICE", uriHandler)
                     Text(
                         text = "作者主页",

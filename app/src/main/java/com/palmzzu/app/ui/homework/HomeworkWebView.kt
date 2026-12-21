@@ -287,6 +287,92 @@ internal const val JS_COLLECT_IMAGES =
         "return JSON.stringify(out);})()"
 
 /**
+ * 找当前屏幕内“第一道完整可见的选择题”题块，返回 `l,t,r,b,vw,vh`（CSS px）。
+ *
+ * 学习通电脑版作业页一屏可能排好几道题，整屏截图交给模型会答错题；
+ * 这里只挑包含 A–D 选项、完整落在**可视视口**（兼容缩放/滚动的 visualViewport）里的题块；
+ * 优先使用题目语义明确的容器，避开把整张卷子/答题卡当一题；支持同源 iframe。
+ * 找不到（跨域 iframe/答案卡/改版）返回空串，由框选层使用默认选区让用户自己框。
+ */
+internal const val JS_FIND_VISIBLE_CHOICE_QUESTION = """(function(){try{
+var vv=window.visualViewport;
+var vw=(vv&&vv.width)||window.innerWidth||document.documentElement.clientWidth||0;
+var vh=(vv&&vv.height)||window.innerHeight||document.documentElement.clientHeight||0;
+var ox=(vv&&vv.offsetLeft)||0;
+var oy=(vv&&vv.offsetTop)||0;
+if(vw<=0||vh<=0)return '';
+var strong=['.TiMu','.questionLi','.question-item','.single-question','[data-questionid]'];
+var weak=['[class*="TiMu"]','[class*="timu"]','[class*="question-item"]','[class*="single-question"]','[class*="question"]'];
+function collect(selList,out){
+  function walk(doc,baseX,baseY,depth){
+    if(!doc||depth>2)return;
+    for(var s=0;s<selList.length;s++){
+      var list;
+      try{list=doc.querySelectorAll(selList[s]);}catch(e){continue;}
+      for(var i=0;i<list.length&&out.length<160;i++){
+        var el=list[i];
+        if(!el||!el.getBoundingClientRect)continue;
+        var r=el.getBoundingClientRect();
+        out.push({el:el,left:r.left+baseX,top:r.top+baseY,right:r.right+baseX,bottom:r.bottom+baseY});
+      }
+    }
+    var frames;
+    try{frames=doc.querySelectorAll('iframe');}catch(e){return;}
+    for(var f=0;f<frames.length&&depth<2;f++){
+      try{
+        var frame=frames[f];
+        var fdoc=frame.contentDocument;
+        if(!fdoc)continue;
+        var fr=frame.getBoundingClientRect();
+        walk(fdoc,baseX+fr.left+(frame.clientLeft||0),baseY+fr.top+(frame.clientTop||0),depth+1);
+      }catch(e){}
+    }
+  }
+  walk(document,0,0,0);
+}
+function pick(items){
+  var valid=[];
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    var left=it.left-ox,top=it.top-oy,right=it.right-ox,bottom=it.bottom-oy;
+    var w=right-left,h=bottom-top;
+    if(w<vw*0.35||h<40||h>vh*0.92)continue;
+    if(left<-4||top<-4||right>vw+4||bottom>vh+4)continue;
+    var text=(it.el.innerText||it.el.textContent||'').replace(/\s+/g,' ');
+    if(text.length<12)continue;
+    var typeHits=text.match(/单选题|多选题|单项选择题|多项选择题/g);
+    if(typeHits&&typeHits.length>1)continue;
+    var optionHits=(text.match(/(?:^|\s)[A-D][.．、:：]/g)||[]).length;
+    if(optionHits<2)continue;
+    valid.push({left:left,top:top,right:right,bottom:bottom,area:w*h});
+  }
+  if(!valid.length)return null;
+  // 取屏幕最上方那道题；同一题经常同时命中外层题卡和内层题块（外层只多几像素 padding，
+  // 还可能带答案区），所以在顶部近似对齐的候选里选面积最小的内层节点。
+  var minTop=valid[0].top;
+  for(var i=1;i<valid.length;i++){if(valid[i].top<minTop)minTop=valid[i].top;}
+  var best=null;
+  for(var i=0;i<valid.length;i++){
+    var c=valid[i];
+    if(c.top>minTop+48)continue;
+    if(!best||c.area<best.area||(c.area===best.area&&c.left<best.left)){best=c;}
+  }
+  return best;
+}
+var raw=[];
+collect(strong,raw);
+var best=pick(raw);
+if(!best){raw=[];collect(weak,raw);best=pick(raw);}
+if(!best)return '';
+var l=Math.max(0,Math.min(vw,best.left));
+var t=Math.max(0,Math.min(vh,best.top));
+var rr=Math.max(0,Math.min(vw,best.right));
+var bb=Math.max(0,Math.min(vh,best.bottom));
+if(rr-l<vw*0.25||bb-t<32)return '';
+return l+','+t+','+rr+','+bb+','+vw+','+vh;
+}catch(e){return '';}})()"""
+
+/**
  * 作业页的 WebView 装配。
  *
  * 这里解决的每一个「点了没反应」都是实测出来的，不是猜的：
@@ -306,9 +392,9 @@ internal fun rememberHomeworkWebView(
     onPageError: (String?) -> Unit,
     onFileChooser: (FileChooserRequest, ValueCallback<Array<Uri>>) -> Unit,
     onMessage: (String) -> Unit,
-    /** 页面地址变化（供「当前课程」灰字判断），只在主框架跳转完成时回调。 */
+    /** 页面地址变化（供「当前课程」灰字判断与考试页判定），主框架跳转或 SPA 路由切换时回调。 */
     onPageUrl: (String?) -> Unit = {},
-    /** 页面标题变化：设定默认作业页时用它做默认课程名。 */
+    /** 页面标题变化：设定默认作业页时用它做默认课程名；考试页判定也依赖它（含 SPA 标题更新）。 */
     onPageTitle: (String?) -> Unit = {},
     /** 用户在列表里点过的那门课的名字（雨课堂的课程页本身只有班级名）。 */
     onCourseHint: (String?) -> Unit = {},
@@ -449,6 +535,10 @@ internal fun rememberHomeworkWebView(
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     errorState.value(null)
                     progressState.value(5)
+                    // 主框架开始跳转就更新地址并清空旧标题：考试页判定要尽早生效，
+                    // 避免短暂沿用上一个作业页的标题放行「检查一下」。
+                    if (!url.isNullOrBlank()) pageUrlState.value(url)
+                    pageTitleState.value(null)
                     // 换站点（学习通 ↔ 雨课堂）时缩放要重算。
                     val host = runCatching { Uri.parse(url).host }.getOrNull()
                     if (host != null && host != lastHost.value) {
@@ -606,6 +696,14 @@ internal fun rememberHomeworkWebView(
                     )
                 }
 
+                /**
+                 * 单页应用（雨课堂）路由切换不会重新触发 onPageFinished，
+                 * 地址变化靠这个回调同步，考试页判定与「当前课程」都吃它。
+                 */
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    if (!url.isNullOrBlank()) pageUrlState.value(url)
+                }
+
                 override fun onReceivedError(
                     view: WebView?,
                     request: WebResourceRequest?,
@@ -623,6 +721,14 @@ internal fun rememberHomeworkWebView(
             }
 
             webChromeClient = object : WebChromeClient() {
+                /**
+                 * SPA 页面切换路由时 document.title 会变，但没有 onPageFinished；
+                 * 这里同步标题，考试页判定（标题含「考试/试卷」等）才能跟上。
+                 */
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    pageTitleState.value(title?.takeIf { it.isNotBlank() })
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressState.value(newProgress)
                 }

@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.palmzzu.app.ui.components.AuiCoursePalette
+import com.palmzzu.app.ui.components.AuiExamPalette
 import com.palmzzu.app.ui.components.AuiTopBar
 import com.palmzzu.app.ui.components.AuiTopBarAction
 import com.palmzzu.app.ui.components.AuiType
@@ -119,8 +120,13 @@ import com.palmzzu.app.domain.GridDensity
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.domain.Course
 import com.palmzzu.app.domain.ConflictDisplayChoice
+import com.palmzzu.app.domain.DefaultPeriods
+import com.palmzzu.app.domain.ExamItem
+import com.palmzzu.app.domain.SOURCE_EXAM
 import com.palmzzu.app.domain.SOURCE_GMS
 import com.palmzzu.app.domain.SOURCE_PLAN
+import com.palmzzu.app.domain.examHhmmText
+import com.palmzzu.app.domain.toScheduleSessions
 import com.palmzzu.app.domain.NestedDisplayMode
 import com.palmzzu.app.domain.NextClassRing
 import com.palmzzu.app.domain.ScheduleBlock
@@ -184,6 +190,31 @@ fun ScheduleScreen(
     }
     val gmsSessionsOfWeek = remember(gmsWeekSessions) {
         { week: Int -> gmsWeekSessions[week].orEmpty() }
+    }
+    // 考试块（只读、仅开关开启时）：映射成 SOURCE_EXAM 网格条目，不写课程表
+    val examSessions = remember(
+        state.exams,
+        state.selectedSemester?.id,
+        state.selectedSemester?.startDate,
+        state.weekStart,
+        state.weekStartDay,
+        state.periods,
+        prefs.examSyncEnabled,
+    ) {
+        if (!prefs.examSyncEnabled || state.exams.isEmpty()) {
+            emptyList()
+        } else {
+            state.exams.toScheduleSessions(
+                weekOneStart = state.weekStart,
+                startDay = state.weekStartDay,
+                semesterStart = state.selectedSemester?.startDate,
+                periods = state.periods.ifEmpty { DefaultPeriods.all() },
+            )
+        }
+    }
+    val examSessionsByWeek = remember(examSessions) { examSessions.groupBy { it.weekIndex } }
+    val sessionsWithExamsOfWeek = remember(sessionsOfWeek, examSessionsByWeek) {
+        { week: Int -> sessionsOfWeek(week) + examSessionsByWeek[week].orEmpty() }
     }
     // 事件回调也固定下来：内联 lambda / 方法引用每次重组都是新实例，
     // 会让整张课表被判成"参数变了"而全量重组。
@@ -445,7 +476,7 @@ fun ScheduleScreen(
                             pagerState = pagerState,
                             weeks = state.weeks,
                             weekIndex = state.weekIndex,
-                            sessionsOf = sessionsOfWeek,
+                            sessionsOf = sessionsWithExamsOfWeek,
                             periods = state.periods,
                             weekMondayOf = weekMondayOf,
                             onWeekSelected = vm::goToWeek,
@@ -533,6 +564,10 @@ fun ScheduleScreen(
                 }
             },
         )
+    }
+
+    state.detailExam?.let { exam ->
+        ExamDetailDialog(exam = exam, onDismiss = vm::closeExamDetail)
     }
 
     if (state.planEditorOpen) {
@@ -683,6 +718,38 @@ private fun startFocusFor(
         contextRef = contextRef,
         placeKind = placeKind,
         placeDetail = placeDetail,
+    )
+}
+
+/** 考试只读详情：不改任何课表数据，位置/时间以教务为准 */
+@Composable
+private fun ExamDetailDialog(exam: ExamItem, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = exam.courseName,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                DetailRow("日期", exam.date)
+                DetailRow("时间", "${examHhmmText(exam.startTime)}–${examHhmmText(exam.endTime)}")
+                exam.place?.takeIf { it.isNotBlank() }?.let { DetailRow("地点", ScheduleText.tidyPlace(it) ?: it) }
+                exam.examType?.takeIf { it.isNotBlank() }?.let { DetailRow("类型", it) }
+                Text(
+                    text = "来源：本科教务 · 以教务系统为准",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("知道了") }
+        },
     )
 }
 
@@ -1268,7 +1335,13 @@ private fun CourseBlock(
     onLongClick: () -> Unit = {},
 ) {
     val placeholder = conflict?.showPlaceholder == true
-    val courseColors = if (placeholder || session.source == SOURCE_PLAN ||
+    val isExam = session.source == SOURCE_EXAM
+    val examColors = if (isExam) {
+        AuiExamPalette.colors(session.color?.toIntOrNull() ?: 0, dark)
+    } else {
+        null
+    }
+    val courseColors = if (placeholder || isExam || session.source == SOURCE_PLAN ||
         prefs.colorMode == CourseColorMode.SINGLE
     ) {
         null
@@ -1278,6 +1351,8 @@ private fun CourseBlock(
     val bg = when {
         // 冲突是状态，独立于课程代码与单色偏好；只在未选择显示课程时突出。
         placeholder -> MaterialTheme.colorScheme.errorContainer
+        // 考试用独立多色盘，不受“课程配色=单色”影响（保证多场考试可区分）
+        isExam -> examColors?.background ?: MaterialTheme.colorScheme.surface
         // 普通自定义日程用用户自己挑的颜色，不受"课程配色"设置影响 ——
         // 挑完就得一直是他挑的那个色，不能被"单色模式"改掉
         session.source == SOURCE_PLAN ->
@@ -1287,6 +1362,7 @@ private fun CourseBlock(
     }
     val contentColor = when {
         placeholder -> MaterialTheme.colorScheme.onErrorContainer
+        isExam -> examColors?.content ?: MaterialTheme.colorScheme.onSurface
         session.source == SOURCE_PLAN -> MaterialTheme.colorScheme.onSurface
         prefs.colorMode == CourseColorMode.SINGLE -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> courseColors?.content ?: MaterialTheme.colorScheme.onSurface
@@ -1327,8 +1403,12 @@ private fun CourseBlock(
             .clip(corner)
             .then(decoration)
             .then(if (conflict != null) Modifier.semantics(mergeDescendants = true) {
-                contentDescription = "课程冲突：" + conflict.sessions.joinToString("、") { it.courseName } +
-                    if (placeholder) "，点击查看冲突详情" else "，当前显示${session.courseName}，点击更改显示"
+                contentDescription = if (isExam) {
+                    "考试与其他安排时间重叠：" + session.courseName + "，点击查看考试详情"
+                } else {
+                    "课程冲突：" + conflict.sessions.joinToString("、") { it.courseName } +
+                        if (placeholder) "，点击查看冲突详情" else "，当前显示${session.courseName}，点击更改显示"
+                }
             } else if (nestedBlock != null) Modifier.semantics(mergeDescendants = true) {
                 contentDescription = session.courseName + "，另有 " + visibleNested.size + " 条课内安排"
             } else Modifier)
@@ -1337,11 +1417,15 @@ private fun CourseBlock(
                 onLongClick = onLongClick,
             ),
     ) {
-        // 实验/见习标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
+        // 实验/见习/考试标记：右上角小角标。以前用文字后缀「（实验）」，窄格里会把课名
         // 挤到截断（issue #6 的「微机原理及接口技术（实…」），角标不占文字区。
-        if (!placeholder && (session.experiment || conflict != null)) {
+        if (!placeholder && (session.experiment || isExam || conflict != null)) {
             Text(
-                text = listOfNotNull(if (session.experiment) "实" else null, if (conflict != null) "冲" else null).joinToString("·"),
+                text = listOfNotNull(
+                    if (isExam) "考" else null,
+                    if (session.experiment) "实" else null,
+                    if (conflict != null) "冲" else null,
+                ).joinToString("·"),
                 fontSize = 7.sp,
                 lineHeight = 8.sp,
                 color = MaterialTheme.colorScheme.onPrimary,
@@ -1403,38 +1487,58 @@ private fun CourseBlock(
                     fontWeight = FontWeight.SemiBold,
                 )
                 val secondary = buildList {
-                    // 本科格子按作者的设计只放地点（教师名长、格子小，详情页能看到）。
-                    // 研究生课表用户要求看到主讲老师；单节课的块太矮，只在跨节次（span >= 2）时加，
-                    // 避免把课名挤掉。
-                    if (session.source == SOURCE_GMS && span >= 2) {
-                        session.teacherName?.takeIf { it.isNotBlank() }
-                            ?.let { add(SlotText.Kind.TEACHER to it) }
-                    }
-                    if (prefs.courseTextMode != CourseTextMode.NAME) {
-                        add(SlotText.Kind.ROOM to ScheduleText.tidyPlace(session.roomText))
+                    if (isExam) {
+                        // 考试：精确起止时间永远显示（网格节次只是近似位置）；
+                        // 地点按“课名+地点”模式且块跨多节时再占一行，单节块只留时间。
+                        val time = session.startTime?.takeIf { it.isNotBlank() }?.let { st ->
+                            val et = session.endTime?.takeIf { it.isNotBlank() }
+                            when {
+                                // 跨多节的块：在破折号处换行，避免窄格里把 “11:00” 从中间折断
+                                et != null && span >= 2 -> "$st–\n$et"
+                                et != null -> "$st–$et"
+                                else -> st
+                            }
+                        }
+                        time?.let { add(SlotText.Kind.TIME to it) }
+                        if (prefs.courseTextMode != CourseTextMode.NAME && span >= 2) {
+                            add(SlotText.Kind.ROOM to ScheduleText.tidyPlace(session.roomText))
+                        }
+                    } else {
+                        // 本科格子按作者的设计只放地点（教师名长、格子小，详情页能看到）。
+                        // 研究生课表用户要求看到主讲老师；单节课的块太矮，只在跨节次（span >= 2）时加，
+                        // 避免把课名挤掉。
+                        if (session.source == SOURCE_GMS && span >= 2) {
+                            session.teacherName?.takeIf { it.isNotBlank() }
+                                ?.let { add(SlotText.Kind.TEACHER to it) }
+                        }
+                        if (prefs.courseTextMode != CourseTextMode.NAME) {
+                            add(SlotText.Kind.ROOM to ScheduleText.tidyPlace(session.roomText))
+                        }
                     }
                 }
                 if (!placeholder) secondary.forEachIndexed { index, (kind, line) ->
                     if (line == null) return@forEachIndexed
                     // 地点自适应（issue #6）：超长先缩一号、再「保头保尾」缩写（楼名…房号），
                     // 行数按块高给（跨节 3 行、单节 1 行）；教师名维持单行。
-                    val text = if (kind == SlotText.Kind.ROOM) {
-                        ScheduleText.abbreviatePlace(
+                    val text = when (kind) {
+                        SlotText.Kind.ROOM -> ScheduleText.abbreviatePlace(
                             line,
                             maxWeighted = if (span >= 2) 26 else 12,
                         ) ?: line
-                    } else {
-                        line
+                        else -> line
                     }
-                    val roomFont = if (kind == SlotText.Kind.ROOM) {
-                        (prefs.roomFontSp + ScheduleText.fontAdjust(text))
-                            .coerceAtLeast(prefs.roomFontSp - 1)
-                    } else {
-                        prefs.roomFontSp
+                    val roomFont = when (kind) {
+                        SlotText.Kind.ROOM -> {
+                            (prefs.roomFontSp + ScheduleText.fontAdjust(text))
+                                .coerceAtLeast(prefs.roomFontSp - 1)
+                        }
+                        // 准确时段要在窄格里尽量完整显示，字号略小一号
+                        SlotText.Kind.TIME -> (prefs.roomFontSp - 1f).coerceIn(7f, 8f)
+                        else -> prefs.roomFontSp
                     }
-                    val maxLines = when {
-                        kind != SlotText.Kind.ROOM -> 1
-                        span >= 2 -> 3
+                    val maxLines = when (kind) {
+                        SlotText.Kind.ROOM -> if (span >= 2) 3 else 1
+                        SlotText.Kind.TIME -> if (span >= 2) 2 else 1
                         else -> 1
                     }
                     Text(
@@ -1521,7 +1625,7 @@ private fun CourseBlock(
 
 /** 副行的种类：教师 / 地点（地点才享受换行与缩写待遇） */
 private object SlotText {
-    enum class Kind { TEACHER, ROOM }
+    enum class Kind { TEACHER, ROOM, TIME }
 }
 
 /**

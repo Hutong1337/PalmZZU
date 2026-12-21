@@ -246,6 +246,50 @@ interface CourseSessionDao {
     suspend fun countBySemester(semesterId: Int): Int
 }
 
+// ── 考试信息（本科教务，只读）──────────────────────────────────────────
+
+/**
+ * 当前学期的考试安排快照（独立表，不混入 course_sessions）。
+ *
+ * 同步状态复用 [TimetableSyncEntity]（`source = "exam"`）；每次成功同步按学期
+ * 原子替换，失败保留旧快照。只存展示字段，不存学号等个人信息。
+ */
+@Entity(tableName = "exam_items")
+data class ExamItemEntity(
+    @PrimaryKey val id: String,
+    val semesterId: Int,
+    val courseCode: String,
+    val courseName: String,
+    /** ISO `YYYY-MM-DD` */
+    val date: String,
+    /** HHmm 整数 */
+    val startTime: Int,
+    val endTime: Int,
+    /** 1=周一…7=周日 */
+    val weekday: Int,
+    val place: String?,
+    val examType: String?,
+    val updatedAt: Long,
+)
+
+@Dao
+interface ExamItemDao {
+    @Query("SELECT * FROM exam_items WHERE semesterId = :semesterId ORDER BY date, startTime, courseName, id")
+    suspend fun bySemester(semesterId: Int): List<ExamItemEntity>
+
+    @Query("SELECT * FROM exam_items WHERE semesterId = :semesterId ORDER BY date, startTime, courseName, id")
+    fun observeBySemester(semesterId: Int): Flow<List<ExamItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<ExamItemEntity>)
+
+    @Query("DELETE FROM exam_items WHERE semesterId = :semesterId")
+    suspend fun deleteBySemester(semesterId: Int)
+
+    @Query("DELETE FROM exam_items")
+    suspend fun clear()
+}
+
 // ── 节次 ────────────────────────────────────────────────────────────────
 
 @Entity(tableName = "periods")

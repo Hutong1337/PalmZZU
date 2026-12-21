@@ -11,6 +11,7 @@ import com.palmzzu.app.domain.pickup.AddressDraft
 import com.palmzzu.app.domain.pickup.IdentityCode
 import com.palmzzu.app.domain.pickup.PickupAddressRules
 import com.palmzzu.app.domain.pickup.PickupCodeRules
+import com.palmzzu.app.domain.pickup.PickupCodeBackfill
 import com.palmzzu.app.domain.pickup.PickupCredential
 import com.palmzzu.app.domain.pickup.PickupDetail
 import com.palmzzu.app.domain.pickup.PickupError
@@ -271,7 +272,10 @@ class PickupRepository(
      * 只同步「已登录且未被判定失效」的平台；未登录平台不发起请求，也不参与成功判定。
      * 任何平台级异常都降级为状态/错误文案，不向 UI/Worker 抛；返回本次 [PickupSyncReport]。
      */
-    suspend fun refreshPlatforms(force: Boolean = false): PickupSyncReport {
+    suspend fun refreshPlatforms(
+        force: Boolean = false,
+        onlySources: Set<PickupSource>? = null,
+    ): PickupSyncReport {
         syncMutex.withLock {
             val now = clock()
             if (!force && now - _lastForegroundSyncAt.value < FOREGROUND_THROTTLE_MS) {
@@ -299,7 +303,8 @@ class PickupRepository(
 
             val states = _loginStates.value
             val eligible = PLATFORM_ORDER.filter { source ->
-                adapters[source] != null &&
+                (onlySources == null || source in onlySources) &&
+                    adapters[source] != null &&
                     creds[source] != null &&
                     states[source]?.needRelogin != true &&
                     states[source]?.loggedIn != false
@@ -418,6 +423,9 @@ class PickupRepository(
                     }
                 }
             }
+
+            // 无码待取件：按快递单号查菜鸟补取件码（静默；未登录 / 风控 / 失败都不影响本次同步结果）
+            runCatching { backfillPickupCodes(manual = false) }
 
             mutex.withLock {
                 val cleaned = PickupGrouping.cleanup(_packages.value, now)
@@ -581,8 +589,16 @@ class PickupRepository(
             mutex.withLock {
                 val existing = _packages.value.firstOrNull { it.id == pkg.id }
                 if (existing != null) {
+                    // 详情带回取件码时回填（本地已有有效码优先），让待取件自动展示取件码
+                    val resolvedCode = when {
+                        PickupGrouping.isValidPickupCode(existing.code) -> existing.code
+                        PickupGrouping.isValidPickupCode(detail.pickupCode) -> detail.pickupCode.orEmpty()
+                        else -> existing.code
+                    }
                     val updated = existing.copy(
                         detail = detail,
+                        code = resolvedCode,
+                        station = PickupStationRules.stationForPickupCode(resolvedCode) ?: existing.station,
                         trackingNo = existing.trackingNo?.takeIf { it.isNotBlank() }
                             ?: detail.trackingNo?.takeIf { it.isNotBlank() },
                         courier = existing.courier?.takeIf { it.isNotBlank() }
@@ -687,11 +703,18 @@ class PickupRepository(
         val no = PickupTrackingRules.normalizeTrackingNo(detail.trackingNo.orEmpty())
         if (no.isEmpty()) throw PickupError.Parse(PickupSource.MANUAL, "无效运单号")
         val now = clock()
+        // 查询自带的取件码回填到包裹，待取件卡片自动展示取件码（单号仍在底部展示）
+        val code = PickupManualAddRules.normalizePickupCode(detail.pickupCode.orEmpty())
+            .takeIf { PickupGrouping.isValidPickupCode(it) }
+            .orEmpty()
+        val station = PickupStationRules.stationForPickupCode(code)
+            ?: detail.station?.trim()?.takeIf { it.isNotBlank() }
+            ?: detail.statusDesc?.trim()?.take(60).orEmpty()
         val pkg = PickupPackage(
             id = "manual:$no",
             source = PickupSource.MANUAL,
-            code = "",
-            station = detail.statusDesc?.trim()?.take(60).orEmpty(),
+            code = code,
+            station = station,
             summary = detail.goodsName?.takeIf { it.isNotBlank() } ?: detail.statusDesc,
             trackingNo = no,
             courier = detail.courier,
@@ -702,7 +725,9 @@ class PickupRepository(
         )
         mergeAll(listOf(pkg))
         logPickupOperation("保存单号查询结果")
-        return mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
+        val saved = mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
+        scheduleCainiaoAutoSync(saved.id, saved.trackingNo)
+        return saved
     }
 
     /**
@@ -739,7 +764,35 @@ class PickupRepository(
             "手动添加自定义包裹",
             "$courierName · 驿站：$resolvedStation · 取件码${if (code.isBlank()) "未填" else "已填"}",
         )
-        return mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
+        val saved = mutex.withLock { _packages.value.firstOrNull { it.id == pkg.id } ?: pkg }
+        scheduleCainiaoAutoSync(saved.id, saved.trackingNo)
+        return saved
+    }
+
+    /**
+     * 添加自定义包裹 / 单号查询保存后，自动在后台同步淘宝菜鸟信息并回填取件码：
+     * - 只请求淘宝菜鸟（不触发其它平台）；失败/未登录静默保留本地包裹，绝不回滚添加结果；
+     * - refreshPlatforms 末尾已带一次补码；若本次因条数上限或平台未登录没轮到目标，
+     *   再按目标单号单独补一次（已查过则不重复请求）。
+     */
+    private fun scheduleCainiaoAutoSync(targetId: String?, trackingNo: String?) {
+        val no = PickupTrackingRules.normalizeTrackingNo(trackingNo.orEmpty())
+        if (no.isEmpty()) return
+        scope.launch {
+            runCatching { refreshPlatforms(force = true, onlySources = setOf(PickupSource.TAOBAO)) }
+            val target = mutex.withLock {
+                _packages.value.firstOrNull { it.id == targetId }
+                    ?: _packages.value.firstOrNull {
+                        PickupTrackingRules.normalizeTrackingNo(it.trackingNo.orEmpty()) == no
+                    }
+            } ?: return@launch
+            if (target.status == PickupUiStatus.WAIT_PICKUP &&
+                !PickupGrouping.isValidPickupCode(target.code) &&
+                target.codeCheckedAt == null
+            ) {
+                runCatching { backfillPickupCodes(manual = false, targetId = target.id) }
+            }
+        }
     }
 
     /** 打开快递页时清空新到未看标记（首页红点消失）。 */
@@ -825,6 +878,140 @@ class PickupRepository(
         return if (raw.isBlank()) e.javaClass.simpleName else "${e.javaClass.simpleName}: ${raw.take(120)}"
     }
 
+    /**
+     * 无码待取件按快递单号查菜鸟补取件码（跨来源：拼多多 / 淘宝 / 自定义 / 短信件都能查）。
+     *
+     * - 候选：待取件 + 无有效取件码 + 有快递单号；单次最多 [MAX_CODE_FETCH] 条；
+     * - 「暂未入库」的包裹 24 小时内不重查（[CODE_RECHECK_MS]），手动指定 [targetId] 时忽略节流；
+     * - 查到已取件 → 移到「已签收」；查到码 → 回填取件码与驿站（来源标签不变）；
+     *   查不到 → 记 [PickupPackage.codeCheckedAt]，界面标「暂未入库」；
+     * - 淘宝未登录：返回 [PickupCodeBackfill.needLogin]（自动补码静默跳过，仅手动触发时提示）；
+     * - 淘宝登录失效 / 风控：立即停止本次补码并标记需重新登录，**不影响平台同步结果**。
+     */
+    suspend fun backfillPickupCodes(manual: Boolean = false, targetId: String? = null): PickupCodeBackfill {
+        val adapter = adapters[PickupSource.TAOBAO]
+        val state = mutex.withLock { _loginStates.value[PickupSource.TAOBAO] }
+        val credential = usableCredsSnapshot()[PickupSource.TAOBAO]
+        if (adapter == null) return PickupCodeBackfill(needLogin = true)
+        if (credential == null) {
+            // 之前被判定失效 / 风控：提示重新登录，而不是「未登录」
+            return if (state?.needRelogin == true) {
+                PickupCodeBackfill(relogin = true)
+            } else {
+                PickupCodeBackfill(needLogin = true)
+            }
+        }
+
+        val now = clock()
+        val all = mutex.withLock {
+            _packages.value.filter {
+                it.status == PickupUiStatus.WAIT_PICKUP &&
+                    !PickupGrouping.isValidPickupCode(it.code) &&
+                    PickupTrackingRules.normalizeTrackingNo(it.trackingNo.orEmpty()).isNotEmpty()
+            }
+        }
+        if (all.isEmpty()) return PickupCodeBackfill()
+        val targeted = if (targetId != null) all.filter { it.id == targetId } else all
+        if (targeted.isEmpty()) return PickupCodeBackfill()
+        val throttled = if (targetId != null) {
+            emptyList()
+        } else {
+            targeted.filter { it.codeCheckedAt != null && now - it.codeCheckedAt!! < CODE_RECHECK_MS }
+        }
+        val candidates = targeted.filterNot { it in throttled }.take(MAX_CODE_FETCH)
+        if (candidates.isEmpty()) return PickupCodeBackfill(throttled = throttled.size)
+
+        var checked = 0
+        var filled = 0
+        var picked = 0
+        var notArrived = 0
+        var relogin = false
+        val updates = ArrayList<PickupPackage>()
+        for (pkg in candidates) {
+            val no = PickupTrackingRules.normalizeTrackingNo(pkg.trackingNo.orEmpty())
+            checked++
+            val lookup = try {
+                adapter.lookupStation(credential, no)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: PickupError.NeedsRelogin) {
+                relogin = true
+                break
+            } catch (e: PickupError.RateLimited) {
+                relogin = true
+                break
+            } catch (e: Exception) {
+                // 网络 / 解析类失败不记「暂未入库」，下次同步可重试
+                logSync(PickupSource.TAOBAO, "补取件码失败", safeError(e))
+                continue
+            } finally {
+                persistRefreshedCredential(PickupSource.TAOBAO, adapter, credential)
+            }
+            when {
+                lookup == null -> {
+                    notArrived++
+                    updates += pkg.copy(codeCheckedAt = now)
+                }
+                lookup.picked -> {
+                    picked++
+                    updates += pkg.copy(
+                        status = PickupUiStatus.PICKED,
+                        pickedAt = now,
+                        code = lookup.code?.takeIf { PickupGrouping.isValidPickupCode(it) } ?: pkg.code,
+                        station = lookup.station?.takeIf { it.isNotBlank() } ?: pkg.station,
+                        updatedAt = now,
+                        codeCheckedAt = now,
+                    )
+                }
+                PickupGrouping.isValidPickupCode(lookup.code) -> {
+                    filled++
+                    val code = lookup.code.orEmpty()
+                    updates += pkg.copy(
+                        code = code,
+                        station = PickupStationRules.stationForPickupCode(code)
+                            ?: lookup.station?.takeIf { it.isNotBlank() }
+                            ?: pkg.station,
+                        updatedAt = now,
+                        codeCheckedAt = null,
+                    )
+                }
+                else -> {
+                    notArrived++
+                    updates += pkg.copy(codeCheckedAt = now)
+                }
+            }
+        }
+
+        if (updates.isNotEmpty()) {
+            mutex.withLock {
+                val merged = PickupGrouping.mergeList(_packages.value, updates)
+                _packages.value = merged
+                persistPackages(merged)
+            }
+        }
+        if (relogin) {
+            mutex.withLock {
+                _loginStates.value = _loginStates.value +
+                    (PickupSource.TAOBAO to PlatformLoginState(PickupSource.TAOBAO, false, true, now))
+            }
+            logLoginBehavior(PickupSource.TAOBAO, "登录态失效", "补取件码触发重登/风控，已停止本次补码")
+        }
+        logSync(
+            PickupSource.TAOBAO,
+            "补取件码",
+            "查 $checked · 补 $filled · 已取 $picked · 未入库 $notArrived" + if (relogin) " · 需重登" else "",
+        )
+        return PickupCodeBackfill(
+            checked = checked,
+            filled = filled,
+            picked = picked,
+            notArrived = notArrived,
+            throttled = throttled.size,
+            relogin = relogin,
+            limitReached = !relogin && candidates.size == MAX_CODE_FETCH && targeted.size > candidates.size,
+        )
+    }
+
     private companion object {
         const val TAG = "PickupRepository"
         const val TAG_LOGIN = "PICKUP_LOGIN"
@@ -833,6 +1020,10 @@ class PickupRepository(
         const val FOREGROUND_THROTTLE_MS = 10 * 60 * 1000L
         const val MAX_PAGES = 3
         const val MAX_MANUAL_REFRESH = 10
+        /** 每次同步每平台回查取件码的最大条数（限流，避免驿站接口压力） */
+        const val MAX_CODE_FETCH = 6
+        /** 「暂未入库」包裹的重查间隔：每天最多重查一次 */
+        const val CODE_RECHECK_MS = 24 * 60 * 60 * 1000L
         /** 日志脱敏：11 位手机号只保留首尾（避免把登录手机号写进导出日志） */
         val PHONE_REGEX = Regex("""(?<!\d)1[3-9]\d{9}(?!\d)""")
         /** 日志脱敏兜底：任何异常文案带出 Cookie / Token 键值对时一律抹掉值 */

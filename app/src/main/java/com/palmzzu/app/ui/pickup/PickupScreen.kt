@@ -1,6 +1,8 @@
 package com.palmzzu.app.ui.pickup
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -65,10 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -126,10 +126,10 @@ fun PickupScreen(
     val packages by vm.packages.collectAsStateWithLifecycle()
     val lastSyncAt by vm.lastSyncAt.collectAsStateWithLifecycle()
     val syncing by vm.syncing.collectAsStateWithLifecycle()
+    val backfilling by vm.backfilling.collectAsStateWithLifecycle()
     val loginStates by vm.loginStates.collectAsStateWithLifecycle()
     val authLoaded by vm.authLoaded.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var selectedFilter by rememberSaveable { mutableIntStateOf(2) }
@@ -194,6 +194,19 @@ fun PickupScreen(
         }
     }
 
+    /**
+     * 写系统剪贴板（与输入法粘贴板同源）。返回是否真的写入：
+     * 空文本不写也不返回 true，避免「已复制」提示却粘贴为空。
+     */
+    fun copyText(text: String): Boolean {
+        val value = text.trim()
+        if (value.isEmpty()) return false
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        return runCatching {
+            manager.setPrimaryClip(ClipData.newPlainText("palmzzu", value))
+        }.isSuccess
+    }
+
     fun showUndo(message: String, onUndo: () -> Unit) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -243,10 +256,37 @@ fun PickupScreen(
         }
     }
 
+    /**
+     * 手动补取件码（顶部「一键补全」/ 卡片「获取取件码」）：未登录、风控、未入库都给出提示。
+     */
+    fun backfillNow(targetId: String? = null) {
+        if (backfilling) return
+        vm.backfillPickupCodes(manual = true, targetId = targetId) { r ->
+            val msg = when {
+                r.needLogin -> "请先到账号页登录淘宝，才能获取取件码"
+                r.relogin -> "淘宝登录已失效，请重新登录后再试"
+                r.filled > 0 && r.picked > 0 ->
+                    "已补全 ${r.filled} 件取件码，${r.picked} 件已取件已移到已签收"
+                r.filled > 0 -> "已补全 ${r.filled} 件取件码"
+                r.picked > 0 -> "${r.picked} 件已取件，已移到已签收"
+                r.notArrived > 0 -> "${r.notArrived} 件暂未入库，明天自动重查"
+                r.throttled > 0 -> "未入库的包裹今天已查过，明天再试"
+                else -> "没有需要补取件码的包裹"
+            }
+            toast(msg)
+        }
+    }
+
     val waitingCount = PickupGrouping.waitingCount(packages)
     val pickedCount = PickupGrouping.pickedCount(packages)
     val transitCount = packages.count { it.status == PickupUiStatus.IN_TRANSIT }
     val unshippedCount = PickupGrouping.unshippedCount(packages)
+    // 待取件里还没有取件码、但有快递单号可查菜鸟的件数
+    val missingCodeCount = packages.count {
+        it.status == PickupUiStatus.WAIT_PICKUP &&
+            !PickupGrouping.isValidPickupCode(it.code) &&
+            !it.trackingNo.isNullOrBlank()
+    }
     val shown = packages.filter {
         when (selectedFilter) {
             0 -> it.status == PickupUiStatus.UNSHIPPED
@@ -338,6 +378,30 @@ fun PickupScreen(
                                 .padding(start = 10.dp, top = 4.dp, bottom = 4.dp),
                             horizontalAlignment = Alignment.End,
                         ) {
+                            if (missingCodeCount > 0) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !backfilling) { backfillNow() }
+                                        .padding(start = 10.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    if (backfilling) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(12.dp),
+                                            strokeWidth = 1.5.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (backfilling) "补码中…" else "一键补全 $missingCodeCount",
+                                        style = AuiType.Meta,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -567,13 +631,25 @@ fun PickupScreen(
                                             },
                                             onOpenDetail = { detailTarget = pkg },
                                             onCopy = {
-                                                clipboard.setText(AnnotatedString(pkg.code))
-                                                toast("已复制取件码")
+                                                val hasCode = pkg.code.isNotBlank()
+                                                val text = pkg.code.ifBlank { pkg.trackingNo.orEmpty() }
+                                                if (copyText(text)) {
+                                                    toast(if (hasCode) "已复制取件码" else "已复制单号")
+                                                } else {
+                                                    toast("暂无可复制的取件码或单号")
+                                                }
                                             },
                                             onMarkPicked = {
                                                 vm.markPicked(pkg.id) { previous ->
                                                     if (previous != null) showUndo("已标记已取") { vm.restore(previous) }
                                                 }
+                                            },
+                                            onFetchCode = if (!pkg.trackingNo.isNullOrBlank() &&
+                                                !PickupGrouping.isValidPickupCode(pkg.code)
+                                            ) {
+                                                { backfillNow(pkg.id) }
+                                            } else {
+                                                null
                                             },
                                             onDelete = {
                                                 vm.delete(pkg.id) { previous ->
@@ -600,8 +676,8 @@ fun PickupScreen(
                                     onOpen = { detailTarget = pkg },
                                     onOpenDetail = { detailTarget = pkg },
                                     onCopy = {
-                                        clipboard.setText(AnnotatedString(pkg.trackingNo.orEmpty()))
-                                        toast("已复制单号")
+                                        if (copyText(pkg.trackingNo.orEmpty())) toast("已复制单号")
+                                        else toast("暂无可复制的单号")
                                     },
                                     onMarkPicked = null,
                                     onDelete = {
@@ -627,8 +703,7 @@ fun PickupScreen(
                                     onOpenDetail = { detailTarget = pkg },
                                     onCopy = {
                                         val text = pkg.trackingNo.orEmpty()
-                                        clipboard.setText(AnnotatedString(text))
-                                        toast("已复制单号")
+                                        if (copyText(text)) toast("已复制单号") else toast("暂无可复制的单号")
                                     },
                                     onMarkPicked = null,
                                     onDelete = {
@@ -654,8 +729,11 @@ fun PickupScreen(
                                     onOpenDetail = { detailTarget = pkg },
                                     onCopy = {
                                         val text = pkg.code.ifBlank { pkg.trackingNo.orEmpty() }
-                                        clipboard.setText(AnnotatedString(text))
-                                        toast(if (pkg.code.isNotBlank()) "已复制取件码" else "已复制单号")
+                                        if (copyText(text)) {
+                                            toast(if (pkg.code.isNotBlank()) "已复制取件码" else "已复制单号")
+                                        } else {
+                                            toast("暂无可复制的取件码或单号")
+                                        }
                                     },
                                     onMarkPicked = null,
                                     onMarkWaiting = { vm.markWaiting(pkg.id) },
@@ -794,6 +872,7 @@ private fun PickupCodeRow(
     onMarkPicked: (() -> Unit)?,
     onDelete: () -> Unit,
     onMarkWaiting: (() -> Unit)? = null,
+    onFetchCode: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val status = pkg.status
@@ -938,6 +1017,15 @@ private fun PickupCodeRow(
                             },
                         )
                     }
+                    if (onFetchCode != null) {
+                        DropdownMenuItem(
+                            text = { Text("获取取件码") },
+                            onClick = {
+                                onMenuDismiss()
+                                onFetchCode()
+                            },
+                        )
+                    }
                     if (onMarkPicked != null && !picked && status != PickupUiStatus.UNSHIPPED) {
                         DropdownMenuItem(
                             text = { Text("标记已取") },
@@ -987,6 +1075,20 @@ private fun PickupCodeRow(
             Text(
                 text = "快递单号 $trackingNo",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp),
+            )
+        }
+        // 查过菜鸟但还没取件码：标「暂未入库」，每天自动重查一次
+        if (status == PickupUiStatus.WAIT_PICKUP &&
+            pkg.codeCheckedAt != null &&
+            !PickupGrouping.isValidPickupCode(pkg.code)
+        ) {
+            Text(
+                text = "暂未入库 · 明天自动重查",
+                style = MaterialTheme.typography.labelSmall,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

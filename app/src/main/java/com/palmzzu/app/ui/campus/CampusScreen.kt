@@ -1,5 +1,7 @@
 package com.palmzzu.app.ui.campus
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,8 +22,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.LocationOn
@@ -72,6 +76,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val QQ_GROUP_URL = "https://qun.qq.com/universal-share/share?ac=1&authKey=OB1g%2Fsxh%2FNtWtsUl7UVMoUvpUXIxsZRfTolbJ%2BO1qfv6tekSsCd521hmPpIld5FA&busi_data=eyJncm91cENvZGUiOiIxMTQwMzIzNzUxIiwidG9rZW4iOiJnVUorUFRiQ1luU1lWV2U5UjVFbmZsUVFvR3JTbHcrUXRMZXZTTWhMbVhLWmVLbEZXQUxtcFZFc1dGUTg2Ti8xIiwidWluIjoiMTE1NDY0NjcxNCJ9&data=Wd01IJ-DVHxzcPg0H0OeIJ7Aagq85Z9bDwGDYVy8Vbr3puztdFgSAgwAuKh8sBGvcwy-dZN2C5oLoAtCInCKnw&svctype=4&tempid=h5_group_info"
+
 /**
  * 「更多」= 分组入口页。
  *
@@ -93,6 +99,8 @@ fun CampusScreen(
      */
     onOpenNews: () -> Unit = {},
     onOpenClassReminder: () -> Unit = {},
+    /** 更多 → 学习空间 → 任务（学习目标 / 步骤 / 生活随手记；首页卡片是另一入口） */
+    onOpenTodo: () -> Unit = {},
     /** 更多 → 校园服务 → 学习通通知（作业、考试与课程通知，只读同步） */
     onOpenXuexitong: () -> Unit = {},
     /** 更多 → 校园服务 → 学习通签到（定位签到唯一入口；复用作业系统的学习通会话） */
@@ -171,6 +179,16 @@ fun CampusScreen(
             }
         }
     }
+    val onOpenQqGroup: () -> Unit = {
+        AppGraph.appLogStore.operation("MORE", "点击加入QQ群")
+        if (runCatching {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(QQ_GROUP_URL)))
+            }.isFailure
+        ) {
+            AppGraph.appLogStore.behavior("MORE", "打开QQ群失败")
+            Toast.makeText(context, "未找到可用浏览器，请稍后重试", Toast.LENGTH_SHORT).show()
+        }
+    }
     // 「显示描述」是全局偏好：改一下 AppNav 根部的 CompositionLocal 就会全树重组
     val prefs by AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = UiPrefs())
     val sponsorActive by AppGraph.sponsorCenter.isSponsor.collectAsStateWithLifecycle()
@@ -217,6 +235,12 @@ fun CampusScreen(
 
             GroupTitle("学习空间")
             EntryCard {
+                Entry(
+                    Icons.Filled.CheckCircle,
+                    "任务",
+                    "学习目标拆步骤 · 生活随手记 · 现在先做哪件",
+                    onOpenTodo,
+                )
                 Entry(
                     Icons.Filled.NotificationsActive,
                     "课程提醒",
@@ -301,12 +325,22 @@ fun CampusScreen(
                     alwaysShowSubtitle = true,
                     badge = hasUpdate,
                 )
+            }
+
+            GroupTitle("调试与反馈")
+            EntryCard {
                 Entry(
                     Icons.Filled.FileDownload,
                     "导出日志",
                     "导出近期操作与行为日志，报错时发给开发者",
                     onExportLogs,
                     alwaysShowSubtitle = true,
+                )
+                Entry(
+                    Icons.Filled.Groups,
+                    "加入QQ群",
+                    "在默认浏览器中打开 QQ 群，反馈问题与建议",
+                    onOpenQqGroup,
                 )
             }
 

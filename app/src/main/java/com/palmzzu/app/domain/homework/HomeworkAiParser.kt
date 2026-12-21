@@ -82,6 +82,67 @@ object HomeworkAiParser {
         )
     }
 
+    /** 搜题/解析的 Markdown 正文：去掉整段代码块包裹，保留公式与标题原样供 MathArticle 渲染。 */
+    fun parseSearch(raw: String): String? {
+        var text = raw.trim()
+        if (text.startsWith("```") && text.endsWith("```")) {
+            val firstLineEnd = text.indexOf('\n')
+            val lastFence = text.lastIndexOf("```")
+            if (firstLineEnd in 1 until lastFence) {
+                text = text.substring(firstLineEnd + 1, lastFence).trim()
+            }
+        }
+        return text.take(MAX_SEARCH_CHARS).takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 选择题模式的 JSON 解析。
+     *
+     * 返回 null 表示「模型没按约定给出可用的答案」，由上层提示重试；
+     * 返回 [ChoiceSolveResult.NotChoice] 表示确认不是选择题，UI 会显示提示而不是猜一个字母。
+     */
+    fun parseChoice(raw: String): ChoiceSolveResult? {
+        val trimmed = raw.trim()
+        // 偶尔模型直接只回一个字母（没有 JSON）：只要足够干净也能用。
+        val plain = trimmed.trim('"', '\'', '.', '。', ' ')
+        if (PLAIN_LETTERS.matches(plain)) {
+            return ChoiceSolveResult.Answer(
+                letters = plain.uppercase().toSortedSet().joinToString(""),
+                confidence = 0.0,
+            )
+        }
+        val root = extractRoot(trimmed) { candidate ->
+            candidate.text("answer", "答案", "letters", "选项").isNotEmpty() ||
+                candidate.text("type", "题型").lowercase() in CHOICE_TYPE_KEYS
+        } ?: return null
+
+        val type = root.text("type", "题型").trim().lowercase()
+        val rawAnswer = root.text("answer", "答案", "letters", "选项").trim()
+        val reason = root.text("reason", "message", "说明").trim()
+        if (type in NON_CHOICE_TYPES) {
+            return ChoiceSolveResult.NotChoice(
+                reason.ifBlank { "这页不是选择题" }.take(MAX_NOT_CHOICE_CHARS),
+            )
+        }
+        val normalized = rawAnswer
+            .uppercase()
+            .replace(CHOICE_SEPARATORS, "")
+        if (normalized.isEmpty()) {
+            // 给了 other 之外的 type 却没给答案，同时附带原因（如无法看清）→ 当作不可作答说明。
+            if (reason.isNotBlank()) {
+                return ChoiceSolveResult.NotChoice(reason.take(MAX_NOT_CHOICE_CHARS))
+            }
+            return null
+        }
+        if (!CHOICE_LETTERS.matches(normalized)) return null
+        val letters = normalized.toSortedSet().joinToString("")
+        if (letters.length !in 1..MAX_CHOICE_LETTERS) return null
+        return ChoiceSolveResult.Answer(
+            letters = letters,
+            confidence = root.confidence(),
+        )
+    }
+
     /**
      * 在混杂文本里找第一个满足 [accept] 的完整 JSON 对象。
      * 模型输出多个对象（如先备注再结果）时不会把两段拼在一起解析失败；
@@ -125,4 +186,17 @@ object HomeworkAiParser {
     private const val MAX_DETAIL_CHARS = 400
     private const val MAX_SOLUTION_CHARS = 1_600
     private const val MAX_DETAILED_CHARS = 6_000
+    private const val MAX_SEARCH_CHARS = 16_000
+    private const val MAX_NOT_CHOICE_CHARS = 60
+    private const val MAX_CHOICE_LETTERS = 8
+
+    private val PLAIN_LETTERS = Regex("^[A-Ha-h]{1,8}$")
+    private val CHOICE_LETTERS = Regex("^[A-H]{1,8}$")
+    private val CHOICE_SEPARATORS = Regex("""[\s,，、;；/|]+""")
+    private val CHOICE_TYPE_KEYS = setOf("single", "multiple", "other")
+    private val NON_CHOICE_TYPES = setOf(
+        "other", "none", "not_choice", "notchoice", "non_choice",
+        "judge", "true_false", "fill", "blank", "subjective",
+        "非选择题", "判断题", "填空题", "主观题",
+    )
 }

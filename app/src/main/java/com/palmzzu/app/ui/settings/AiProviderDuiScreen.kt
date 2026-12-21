@@ -446,8 +446,6 @@ internal fun AiProviderDuiScreen(
                 AiMarkPool(size = 56.dp) {
                     CheckIcon(
                         light = scheme.surface.luminance() > 0.5f,
-                        simple = false,
-                        hover = 0f,
                         sizeDp = 44f,
                         contentDescription = null,
                     )

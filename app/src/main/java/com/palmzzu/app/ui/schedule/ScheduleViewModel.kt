@@ -13,14 +13,18 @@ import com.palmzzu.app.data.repo.ScheduleRepository
 import com.palmzzu.app.domain.Course
 import com.palmzzu.app.domain.ConflictDisplayChoice
 import com.palmzzu.app.domain.DefaultPeriods
+import com.palmzzu.app.domain.ExamItem
 import com.palmzzu.app.domain.GRAD_SEMESTER_ID
 import com.palmzzu.app.domain.GradLesson
 import com.palmzzu.app.domain.ScheduleBlock
 import com.palmzzu.app.domain.KIND_NAME
 import com.palmzzu.app.domain.KIND_ROOM
 import com.palmzzu.app.domain.SOURCE_EAS
+import com.palmzzu.app.domain.SOURCE_EXAM
 import com.palmzzu.app.domain.SOURCE_GMS
 import com.palmzzu.app.domain.SOURCE_PLAN
+import com.palmzzu.app.domain.examWeekIndex
+import com.palmzzu.app.domain.examWeeksOf
 import com.palmzzu.app.domain.conflictDisplayKey
 import com.palmzzu.app.domain.isNestablePlan
 import com.palmzzu.app.domain.scheduleBlocks
@@ -147,6 +151,8 @@ data class ScheduleUiState(
     val courses: List<Course> = emptyList(),
     /** 本学期自己加的日程 */
     val plans: List<Plan> = emptyList(),
+    /** 当前学期考试（仅开关开启时加载；只读，不写入课程表） */
+    val exams: List<ExamItem> = emptyList(),
     /** 日程编辑框：null 且 [planEditorOpen] 为 true = 新建 */
     val editingPlan: Plan? = null,
     /** 新建时的预填（从课程详情点「＋ 添加课内安排」，issue #26）；null = 普通新建 */
@@ -164,6 +170,8 @@ data class ScheduleUiState(
     /** 补录保存/删除成功后的一次性确认（桌面小组件刷新已同步发生，无感失败也有开屏兜底） */
     val planNotice: String? = null,
     val detailCourse: Course? = null,
+    /** 当前打开的只读考试详情 */
+    val detailExam: ExamItem? = null,
     /** detailCourse 的显示覆盖（名称 + 各时段教室）；null = 没查到/没有 */
     val detailOverrides: DisplayOverridesView? = null,
     /** detailCourse 里排的课内安排（issue #26）；空 = 没有 */
@@ -176,8 +184,15 @@ data class ScheduleUiState(
     val conflictError: String? = null,
     val conflictNotice: String? = null,
 ) {
-    /** 该学期有哪些教学周（升序） */
-    val weeks: List<Int> get() = selectedSemester?.weekIndices.orEmpty()
+    /** 该学期有哪些教学周（升序）；开启考试同步后并入考试所在周（如第 19 周考试周） */
+    val weeks: List<Int>
+        get() {
+            val base = selectedSemester?.weekIndices.orEmpty()
+            if (exams.isEmpty()) return base
+            return (base + examWeeksOf(exams, weekStart, weekStartDay, selectedSemester?.startDate))
+                .distinct()
+                .sorted()
+        }
     val weekCount: Int get() = weeks.size
 
     fun sessionsOf(week: Int): List<Session> = allSessions.filter { it.weekIndex == week }
@@ -224,6 +239,7 @@ class ScheduleViewModel(
     private val auth = AppGraph.authRepository
     private val gmsSource = AppGraph.gmsScheduleSource
     private val gmsMapper = AppGraph.gmsScheduleMapper
+    private val examRepo = AppGraph.examRepository
 
     private val _state = MutableStateFlow(ScheduleUiState())
     val state: StateFlow<ScheduleUiState> = _state.asStateFlow()
@@ -238,6 +254,18 @@ class ScheduleViewModel(
         viewModelScope.launch {
             if (detectGradMode() && gmsSource.hasSession()) {
                 loadGmsWeek()
+            }
+        }
+        // 考试同步开关变化（设置页）：关闭立刻清空画面，开启时补加载并按需同步（同步节奏与课表一致）
+        viewModelScope.launch {
+            uiPrefs.flow.map { it.examSyncEnabled }.distinctUntilChanged().drop(1).collect { enabled ->
+                val semester = _state.value.selectedSemester ?: return@collect
+                if (!enabled) {
+                    _state.update { it.copy(exams = emptyList(), detailExam = null) }
+                } else if (auth.isLoggedIn()) {
+                    refreshExamsInState(semester)
+                    launchExamSyncIfNeeded(semester, forceSync = false)
+                }
             }
         }
     }
@@ -669,11 +697,17 @@ cacheNoticeNeedsLogin = expired,
         val semester = s.selectedSemester ?: return
         val today = LocalDate.now()
         if (!WeekAlignment.needsRealign(s.weekResolvedOn, today)) return
+        val examWeekForToday = examWeekIndex(
+            date = today.toString(),
+            weekOneStart = s.weekStart,
+            startDay = s.weekStartDay,
+            semesterStart = semester.startDate,
+        )?.takeIf { it in examWeeksOf(s.exams, s.weekStart, s.weekStartDay, semester.startDate) }
         val week = WeekAlignment.realigned(
             resolvedOn = s.weekResolvedOn,
             today = today,
             storedWeek = s.weekIndex,
-            currentWeek = repo.resolveCurrentWeek(semester, today),
+            currentWeek = repo.resolveCurrentWeek(semester, today) ?: examWeekForToday,
             firstWeek = semester.firstWeek,
         )
         _state.update { it.copy(weekIndex = week, weekResolvedOn = today) }
@@ -767,6 +801,8 @@ cacheNoticeNeedsLogin = expired,
                 courses = emptyList(),
                 periods = emptyList(),
                 plans = emptyList(),
+                exams = emptyList(),
+                detailExam = null,
                 weekIndex = 1,
                 weekResolvedOn = null,
                 gradMode = keepGradView,
@@ -859,6 +895,9 @@ cacheNoticeNeedsLogin = expired,
             else -> null
         }
         renderLocal(semester, staleNotice)
+
+        // 考试同步：开关开启且已登录时，与课表同节奏（开启/手动刷新强制；否则超 24h TTL）
+        launchExamSyncIfNeeded(semester, forceSync)
 
         val needSync = loggedIn && (forceSync || !hasData || stale)
         if (!needSync) return
@@ -960,13 +999,27 @@ cacheNoticeNeedsLogin = expired,
             dataWeeks = semester.weekIndices,
             today = today,
         )
+        val examEnabled = runCatching { uiPrefs.flow.first().examSyncEnabled }.getOrDefault(false)
+        val exams = if (examEnabled) {
+            runCatching { examRepo.exams(semester.id) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val examWeeks = examWeeksOf(exams, settings.weekOneStart, settings.startDay, semester.startDate)
+        val maxWeek = maxOf(
+            semester.weekIndices.maxOrNull() ?: 1,
+            examWeeks.maxOrNull() ?: 1,
+        )
+        val currentWeek = repo.resolveCurrentWeek(semester, today)
+            ?: examWeekIndex(today.toString(), settings.weekOneStart, settings.startDay, semester.startDate)
+                ?.takeIf { it in examWeeks }
         val week = if (settings.weekOneStart != null) {
             WeekMath
                 .weekIndexAt(settings.weekOneStart, today)
-                .coerceIn(semester.firstWeek ?: 1, semester.weekIndices.maxOrNull() ?: Int.MAX_VALUE)
+                .coerceIn(semester.firstWeek ?: 1, maxWeek)
         } else {
             WeekAlignment.currentWeek(
-                currentWeek = repo.resolveCurrentWeek(semester, today),
+                currentWeek = currentWeek,
                 firstWeek = semester.firstWeek,
             )
         }
@@ -986,6 +1039,7 @@ cacheNoticeNeedsLogin = expired,
                 allSessions = sessions,
                 courses = courses,
                 plans = plans,
+                exams = exams,
                 conflictChoices = it.conflictChoices.filterNot { choice -> choice.semesterId == semester.id } + choices,
                 weekStart = settings.weekOneStart,
                 weekStartDay = settings.startDay,
@@ -998,6 +1052,36 @@ cacheNoticeNeedsLogin = expired,
                 // 传入 null = 保留现有提示（后台刷新成功清掉过期提示正是靠它）
                 cacheNotice = if (keepNotice) it.cacheNotice else cacheNotice,
             )
+        }
+    }
+
+    /**
+     * 按需同步考试并刷新状态：只在开关开启、已登录时调用；
+     * 失败由仓库记状态并保留旧快照，不影响课表展示。
+     */
+    private fun launchExamSyncIfNeeded(semester: Semester, forceSync: Boolean) {
+        viewModelScope.launch {
+            val enabled = runCatching { uiPrefs.flow.first().examSyncEnabled }.getOrDefault(false)
+            if (!enabled || !auth.isLoggedIn()) return@launch
+            val stale = runCatching {
+                examRepo.isStale(semester.id, System.currentTimeMillis(), EAS_TTL_MS)
+            }.getOrDefault(true)
+            if (!forceSync && !stale) return@launch
+            runCatching { examRepo.sync(semester.id, force = forceSync) }
+            refreshExamsInState(semester)
+        }
+    }
+
+    /** 从本地快照重读考试并写入状态（不联网） */
+    private suspend fun refreshExamsInState(semester: Semester) {
+        val enabled = runCatching { uiPrefs.flow.first().examSyncEnabled }.getOrDefault(false)
+        val exams = if (enabled) {
+            runCatching { examRepo.exams(semester.id) }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        _state.update {
+            if (it.selectedSemester?.id == semester.id) it.copy(exams = exams) else it
         }
     }
 
@@ -1194,8 +1278,17 @@ cacheNoticeNeedsLogin = expired,
     /** 补录确认提示的关闭（展示几秒后由界面收起） */
     fun clearPlanNotice() = _state.update { it.copy(planNotice = null) }
 
-    /** 点课程块：自定义日程开编辑框，教务课程开详情 */
+    /** 点课程块：自定义日程开编辑框，考试开只读详情，教务课程开详情 */
     fun onSessionClick(session: Session) {
+        if (session.source == SOURCE_EXAM) {
+            val exam = _state.value.exams.firstOrNull { "exam:${it.id}" == session.id }
+            if (exam == null) {
+                _state.update { it.copy(notice = "考试信息已更新，请稍后再试") }
+            } else {
+                _state.update { it.copy(detailExam = exam) }
+            }
+            return
+        }
         if (session.source == SOURCE_PLAN) {
             openPlanEditor(_state.value.plans.firstOrNull { it.code == session.courseCode })
         } else {
@@ -1214,8 +1307,15 @@ cacheNoticeNeedsLogin = expired,
             onSessionClick(block.displaySession)
             return
         }
+        // 与考试重叠时考试优先：点块直接看考试详情（不写课程冲突选择）
+        block.examSession?.let {
+            onSessionClick(it)
+            return
+        }
         showDetail(courseForSession(block.displaySession), conflictDetails(block, _state.value))
     }
+
+    fun closeExamDetail() = _state.update { it.copy(detailExam = null) }
 
     /**
      * 点格子上的叠层标记：打开「这节课的 N 条安排」浮层，一次看全、逐条编辑。
@@ -1346,6 +1446,8 @@ cacheNoticeNeedsLogin = expired,
                     error = null,
                     selectedSemester = semester,
                     weekResolvedOn = null,
+                    exams = emptyList(),
+                    detailExam = null,
                 )
             }
             loadSemester(semester, auth.isLoggedIn(), forceSync = false)
@@ -1372,7 +1474,7 @@ cacheNoticeNeedsLogin = expired,
      */
     fun setCurrentWeek(week: Int) {
         val s = _state.value
-        val upper = s.weekTotal ?: s.weeks.lastOrNull() ?: s.gmsWeeks.lastOrNull() ?: week
+        val upper = s.weekTotal ?: s.selectedSemester?.lastWeek ?: s.weeks.lastOrNull() ?: s.gmsWeeks.lastOrNull() ?: week
         if (week < 1 || week > maxOf(upper, week)) return
         val today = LocalDate.now()
         applyWeekSettings(
@@ -1522,7 +1624,10 @@ cacheNoticeNeedsLogin = expired,
         val st = runCatching { uiPrefs.weekSettings(id) }.getOrNull() ?: return
         val start = st.weekOneStart ?: return
         val today = LocalDate.now()
-        val week = WeekMath.weekIndexAt(start, today).coerceIn(1, st.totalWeeks ?: Int.MAX_VALUE)
+        val s0 = _state.value
+        val examUpper = examWeeksOf(s0.exams, start, st.startDay, s0.selectedSemester?.startDate).maxOrNull()
+        val upper = maxOf(st.totalWeeks ?: Int.MAX_VALUE, examUpper ?: 1)
+        val week = WeekMath.weekIndexAt(start, today).coerceIn(1, upper)
         val grad = _state.value.gradMode
         _state.update {
             it.copy(

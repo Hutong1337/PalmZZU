@@ -104,6 +104,12 @@ object PickupGrouping {
             summary = incoming.summary?.takeIf { it.isNotBlank() } ?: existing.summary,
             station = resolvedStation,
             code = resolvedCode,
+            // 已有有效码就不再需要「暂未入库」标记；否则沿用较新的查询时间
+            codeCheckedAt = if (isValidPickupCode(resolvedCode)) {
+                null
+            } else {
+                incoming.codeCheckedAt ?: existing.codeCheckedAt
+            },
         )
     }
 
@@ -253,6 +259,11 @@ object PickupGrouping {
             pickedAt = pickedAt,
             detail = list.firstNotNullOfOrNull { it.detail } ?: existing.detail,
             updatedAt = list.maxOf { it.updatedAt },
+            codeCheckedAt = if (isValidPickupCode(resolvedCode)) {
+                null
+            } else {
+                list.mapNotNull { it.codeCheckedAt }.maxOrNull()
+            },
         )
     }
 }

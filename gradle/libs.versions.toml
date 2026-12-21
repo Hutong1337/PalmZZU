@@ -20,6 +20,8 @@ work = "2.10.0"
 vico = "2.0.0-beta.2"
 # Material You 配色生成：Google material-color-utilities 的 Kotlin 移植（MIT）
 materialColorUtilities = "2.0.0"
+# 原生公式渲染 PoC（默认关闭）：JLaTeXMath 的 Android 移植，AAR 内自带字体与资源
+jlatexmathAndroid = "0.2.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -58,6 +60,7 @@ androidx-security-crypto = { module = "androidx.security:security-crypto", versi
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 vico-compose-m3 = { module = "com.patrykandpatrick.vico:compose-m3", version.ref = "vico" }
 material-color-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialColorUtilities" }
+jlatexmath-android = { module = "ru.noties:jlatexmath-android", version.ref = "jlatexmathAndroid" }
 
 junit = { module = "junit:junit", version = "4.13.2" }
 mockk = { module = "io.mockk:mockk", version = "1.13.13" }

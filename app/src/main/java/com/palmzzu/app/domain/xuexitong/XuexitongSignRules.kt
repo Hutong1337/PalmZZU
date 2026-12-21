@@ -158,6 +158,17 @@ object XuexitongSignRules {
         return null
     }
 
+    /** 坐标是否可用于定位提交：有限数字、范围合法且不是 (0, 0)。给「保存为常用地点」按钮状态用。 */
+    fun isValidCoordinate(latitudeInput: String, longitudeInput: String): Boolean {
+        val lat = latitudeInput.trim().toDoubleOrNull() ?: return false
+        val lon = longitudeInput.trim().toDoubleOrNull() ?: return false
+        if (!lat.isFinite() || !lon.isFinite()) return false
+        if (lat < -90.0 || lat > 90.0) return false
+        if (lon < -180.0 || lon > 180.0) return false
+        if (abs(lat) < 1e-9 && abs(lon) < 1e-9) return false
+        return true
+    }
+
     /** 非定位类型的明确提示（只提示、不代签）。 */
     fun unsupportedReason(kind: SignKind): String = when (kind) {
         SignKind.FACE -> "这条是「人脸签到」，需要在学习通 App 里刷脸完成，本页不支持代签。"

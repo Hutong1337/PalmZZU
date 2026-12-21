@@ -164,4 +164,49 @@ class HomeworkAiParserTest {
         assertEquals(Verdict.RIGHT, verdict?.verdict)
         assertTrue(verdict?.hint.orEmpty().contains("{1,2}"))
     }
+
+    @Test
+    fun `搜题 Markdown 去掉整段代码块包裹并保留公式标题`() {
+        val fenced = "```markdown\n### 第 1 题：求最小值\n**答案**：\$x=2\$\n```"
+        val text = HomeworkAiParser.parseSearch(fenced)
+        assertEquals("### 第 1 题：求最小值\n**答案**：\$x=2\$", text)
+        assertNull(HomeworkAiParser.parseSearch("   \n  "))
+        assertEquals("### 题干\n正文", HomeworkAiParser.parseSearch("### 题干\n正文"))
+    }
+
+    @Test
+    fun `选择题解析支持单选多选排序去重与代码块包裹`() {
+        val single = HomeworkAiParser.parseChoice(
+            """```json
+            {"type":"single","answer":"b","confidence":0.92}
+            ```""",
+        )
+        assertEquals(ChoiceSolveResult.Answer("B", 0.92), single)
+
+        val multiple = HomeworkAiParser.parseChoice("""{"type":"multiple","answer":"C, A, c","confidence":"85%"}""")
+        assertEquals(ChoiceSolveResult.Answer("AC", 0.85), multiple)
+    }
+
+    @Test
+    fun `选择题解析把非选择题识别为 NotChoice 而不是猜字母`() {
+        val other = HomeworkAiParser.parseChoice("""{"type":"other","answer":"","reason":"选项不完整"}""")
+        assertEquals(ChoiceSolveResult.NotChoice("选项不完整"), other)
+
+        val judge = HomeworkAiParser.parseChoice("""{"type":"other","answer":"","reason":"这是判断题"}""")
+        assertEquals(ChoiceSolveResult.NotChoice("这是判断题"), judge)
+
+        val chinese = HomeworkAiParser.parseChoice("""{"type":"判断题","answer":"对"}""")
+        assertEquals(ChoiceSolveResult.NotChoice("这页不是选择题"), chinese)
+    }
+
+    @Test
+    fun `选择题解析拒绝越界字母与空答案`() {
+        assertNull(HomeworkAiParser.parseChoice("""{"type":"single","answer":"Z","confidence":0.9}"""))
+        assertNull(HomeworkAiParser.parseChoice("""{"type":"single","answer":"","confidence":0.9}"""))
+        assertNull(HomeworkAiParser.parseChoice("完全不是 JSON"))
+        assertNull(HomeworkAiParser.parseChoice("""{"type":"single","answer":"ABCDEFGHI"}"""))
+
+        // 模型偶尔只回一个干净字母（没有 JSON）：仍可用，按 0 置信处理。
+        assertEquals(ChoiceSolveResult.Answer("D", 0.0), HomeworkAiParser.parseChoice("D."))
+    }
 }

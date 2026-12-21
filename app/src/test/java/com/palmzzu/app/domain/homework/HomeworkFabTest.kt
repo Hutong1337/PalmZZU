@@ -34,12 +34,22 @@ class HomeworkFabTest {
     }
 
     @Test
-    fun `浓度被夹在可读范围里`() {
+    fun `不透明度被夹在可读范围里`() {
         assertEquals(HomeworkFab.MIN_ALPHA, HomeworkFab().faded(0f).alpha, 0.001f)
         assertEquals(HomeworkFab.MAX_ALPHA, HomeworkFab().faded(2f).alpha, 0.001f)
-        assertEquals(0.6f, HomeworkFab().faded(0.6f).alpha, 0.001f)
-        // 默认要足够实，不能一进来就淡淡的
-        assertTrue(HomeworkFab().alpha >= 0.8f)
+        assertEquals(0.7f, HomeworkFab().faded(0.7f).alpha, 0.001f)
+        // 默认完整显示立体图标，不再靠半透明底圆藏着
+        assertEquals(1f, HomeworkFab().alpha, 0.001f)
+        assertEquals(0.55f, HomeworkFab.MIN_ALPHA, 0.001f)
+    }
+
+    @Test
+    fun `悬浮球视觉图标约占热区八成`() {
+        val fab = HomeworkFab()
+        val iconDp = fab.sizeDp * HomeworkFab.ICON_RATIO
+        assertEquals(44.8f, iconDp, 0.01f)
+        // 最小球也必须用细节版（≥28dp），且仍然明显大于热区一半
+        assertTrue(HomeworkFab.MIN_SIZE_DP * HomeworkFab.ICON_RATIO >= 28f)
     }
 
     @Test
@@ -63,5 +73,43 @@ class HomeworkFabTest {
         assertEquals(0f, wild.yFraction, 0.001f)
         assertFalse(wild.sizeDp > HomeworkFab.MAX_SIZE_DP)
         assertEquals(HomeworkFab.MIN_ALPHA, wild.alpha, 0.001f)
+    }
+
+    @Test
+    fun `单选答案保持圆球 多选按字母数横向紧凑展开`() {
+        assertEquals(56f, HomeworkFab.answerPillWidthDp(56f, 1, 300f), 0.01f)
+        val two = HomeworkFab.answerPillWidthDp(56f, 2, 300f)
+        val four = HomeworkFab.answerPillWidthDp(56f, 4, 300f)
+        val eight = HomeworkFab.answerPillWidthDp(56f, 8, 300f)
+        assertTrue("两字母胶囊至少不比圆球窄", two >= 56f)
+        assertTrue("四字母应比两字母宽", four > two)
+        assertTrue("八字母应比四字母宽", eight > four)
+        // 紧凑：每多一个字母的增量约一个字号宽（远小于一个球径），不是每个字母一格大圆。
+        assertTrue((four - two) / 2f < 56f * 0.45f)
+        // 不超出可用宽度
+        assertTrue(HomeworkFab.answerPillWidthDp(88f, 8, 160f) <= 160f)
+    }
+
+    @Test
+    fun `多选胶囊以原球中心展开并向左收进屏幕内`() {
+        val size = 56f
+        val width = HomeworkFab.answerPillWidthDp(size, 4, 352f)
+        // 球在默认最右侧：中心锚定后左移，右边界不超过可用宽度 - 4dp 安全边距（由 UI 再加 4）。
+        val rawLeft = (360f - size) * 0.9f
+        val left = HomeworkFab.answerPillLeftDp(rawLeft, size, width, 352f)
+        assertEquals(rawLeft + (size - width) / 2f, left, 0.001f)
+        assertTrue(left >= 0f)
+        assertTrue(left + width <= 352f + 0.001f)
+
+        // 球拖到最左侧：向左展开会被夹回 0，不会出现负偏移。
+        assertEquals(0f, HomeworkFab.answerPillLeftDp(0f, size, width, 352f), 0.001f)
+    }
+
+    @Test
+    fun `答案字母字号随球大小缩放且始终可读`() {
+        assertEquals(22.4f, HomeworkFab.answerFontSizeSp(56f), 0.01f)
+        assertTrue(HomeworkFab.answerFontSizeSp(44f) >= 16f)
+        assertTrue(HomeworkFab.answerFontSizeSp(88f) <= 30f)
+        assertTrue(HomeworkFab.answerFontSizeSp(88f) > HomeworkFab.answerFontSizeSp(56f))
     }
 }

@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/Hutong1337/PalmZZU?style=flat&label=release)](https://github.com/Hutong1337/PalmZZU/releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-1182-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-1359-brightgreen?style=flat)](#构建)
 
 > ⚠️ PalmZZU **永久免费、永久开源**：所有实际功能对所有人完全开放，没有功能限制、次数限制或试用期；
 > 仅开放**自愿赞助**，赞助不改变任何功能，也不改变任何其他用户的使用体验（与郑州大学官方无关）。
@@ -124,6 +124,12 @@
 
 ## 更新记录
 
+**1.2.14（2026-12-21）**
+
+这一版新增「任务」系统与首页「现在先做」卡片，支持学习目标拆步骤、生活随手记、任务提醒与拖拽排序；新增考试信息同步，可把当前学期考试安排显示在课表；改进了「检查一下」与搜题（三种模式、可拖拽浮层和简评 / 详解），学习通定位签到支持获取当前位置与常用地点一键填入；快递取件支持自动识别快递公司、自动补全取件码，并新增「调试与反馈」分组与加入 QQ 群入口。
+
+完整历史版本见 [CHANGELOG.md](CHANGELOG.md)。
+
 **1.2.13（2026-12-19）**
 
 这一版把 CNB 国内镜像更新开放给了所有用户；新增可选的 DUI-1.0「棱镜釉光」主题，默认保持 AUI-1.0；重做作业「检查一下」，支持自动截题、上传手稿即判题与简评 / 详解；同时改进了快递系统的登录状态、手动添加包裹与同步稳定性，并新增应用内日志导出。
@@ -148,7 +154,7 @@
 关掉后手动入口照常能查、能下。
 
 手动安装：到 [Releases](https://github.com/Hutong1337/PalmZZU/releases) 下载
-`PalmZZU-<版本号>.apk`（当前为 `1.2.13`）安装即可（Android 12 / API 31 及以上）。
+`PalmZZU-<版本号>.apk`（当前为 `1.2.14`）安装即可（Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
   「设置 → 应用 → 权限」里给文件管理器或浏览器放行"安装未知应用"。
@@ -344,6 +350,9 @@ PalmZZU 永久免费、永久开源，所有实际功能对所有人完全开放
 
 桌面小组件的版式参考了 [拾光课程表](https://github.com/ShiGuangSchedule/shiguangschedule) 的实现思路
 （Apache-2.0；只参考了设计，没有拷贝代码）。
+
+原生公式渲染 PoC（默认关闭）使用 [noties/jlatexmath-android](https://github.com/noties/jlatexmath-android)
+（GPL-2.0，含链接例外；内置字体另按各自许可）把 LaTeX 公式绘制成 Android 原生 Drawable。
 
 
 ## 许可证

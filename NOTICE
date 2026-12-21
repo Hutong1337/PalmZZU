@@ -37,6 +37,12 @@ PalmZZU contributors 同样以 MIT 发布，两行版权声明并列保留于 LI
   软件按 MIT 的「AS IS」提供，不含任何明示或默示担保。账号凭据仅在本机加密保存、只发往学校域名，
   无后端服务器，也不上传第三方（详见 README「隐私与边界」与 SECURITY.md）。
 
+## 四、第三方运行时库
+
+| 项目 | 许可 | 本项目实际用到的内容 |
+| --- | --- | --- |
+| [noties/jlatexmath-android](https://github.com/noties/jlatexmath-android)（`ru.noties:jlatexmath-android:0.2.0`） | GPL-2.0（含链接例外；AAR 内字体另按各自许可） | 「原生公式渲染 PoC」的 LaTeX → Android Drawable 绘制与内置字体资源；默认关闭，仅 `-PnativeMath=true` 时启用，公式渲染失败或含中文公式时回退现有 WebView+KaTeX |
+
 ---
 
 新增第三方来源时，应同步更新本文件、README「致谢」与应用内「关于 → 开源与致谢」，三处口径保持一致。

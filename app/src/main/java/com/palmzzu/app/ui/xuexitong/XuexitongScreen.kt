@@ -96,7 +96,8 @@ import kotlinx.coroutines.launch
 fun XuexitongScreen(
     onBack: () -> Unit,
     onOpenHomework: () -> Unit,
-    onOpenTask: (String) -> Unit,
+    /** 打开任务页：url + 通知附件的 examOrWork（`exam` / `work` / 其他），考试任务据此停用 AI 辅助。 */
+    onOpenTask: (String, String) -> Unit,
     vm: XuexitongViewModel = viewModel(),
 ) {
     val state by vm.ui.collectAsStateWithLifecycle()
@@ -269,7 +270,7 @@ fun XuexitongScreen(
                                         onOpen = {
                                             vm.markRead(key)
                                             if (notice.attachmentUrl.isNotBlank()) {
-                                                onOpenTask(notice.attachmentUrl)
+                                                onOpenTask(notice.attachmentUrl, notice.attachmentKind)
                                             } else {
                                                 expandedKey = if (expandedKey == key) null else key
                                             }

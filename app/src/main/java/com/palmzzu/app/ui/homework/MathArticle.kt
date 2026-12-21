@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.palmzzu.app.BuildConfig
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -44,8 +45,19 @@ fun MathArticle(
     text: String,
     modifier: Modifier = Modifier,
     fontSizeSp: Float = 15f,
+    useNativeMath: Boolean = BuildConfig.NATIVE_MATH,
 ) {
     if (text.isBlank()) return
+
+    // 原生公式 PoC：默认关闭；-PnativeMath=true 时优先走 JLatexMath，
+    // 含 CJK 的公式（JLatexMath-Android 0.2.0 无中文字体）仍回退 WebView+KaTeX。
+    if (useNativeMath) {
+        val blocks = remember(text) { NativeMathParser.parse(text) }
+        if (!NativeMathParser.hasCjkFormula(blocks)) {
+            NativeMathArticle(blocks = blocks, modifier = modifier, fontSizeSp = fontSizeSp)
+            return
+        }
+    }
 
     val color = LocalContentColor.current
     val density = LocalDensity.current

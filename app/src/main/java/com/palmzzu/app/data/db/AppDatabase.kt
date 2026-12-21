@@ -170,8 +170,10 @@ interface NewsArticleDao {
         DisplayOverrideEntity::class,
         NewsArticleEntity::class,
         LiuShuiTxnEntity::class,
+        TodoItemEntity::class,
+        ExamItemEntity::class,
     ],
-    version = 14,
+    version = 18,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -190,6 +192,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun displayOverrideDao(): DisplayOverrideDao
     abstract fun newsArticleDao(): NewsArticleDao
     abstract fun liuShuiTxnDao(): LiuShuiTxnDao
+    abstract fun todoDao(): TodoDao
+    abstract fun examItemDao(): ExamItemDao
 
     companion object {
         @Volatile
@@ -429,6 +433,80 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v15：任务 / 学习目标 / 学习步骤（ntd 移植）。全新表，不动旧数据。
+         */
+        internal val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `todo_items` (" +
+                        "`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, `isGoal` INTEGER NOT NULL, `parentGoalId` TEXT, " +
+                        "`stepOrder` INTEGER NOT NULL, `dueAt` INTEGER, `hasTime` INTEGER NOT NULL, " +
+                        "`remindAt` INTEGER, `repeatRule` TEXT NOT NULL, `seriesId` TEXT NOT NULL, " +
+                        "`doneAt` INTEGER, `nextOccurrenceId` TEXT, `generatedFromId` TEXT, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_todo_items_parentGoalId` " +
+                        "ON `todo_items` (`parentGoalId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_todo_items_doneAt` " +
+                        "ON `todo_items` (`doneAt`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_todo_items_remindAt` " +
+                        "ON `todo_items` (`remindAt`)",
+                )
+            }
+        }
+
+        /**
+         * v16：本科教务考试信息快照（只读，独立于课程表）。全新表，不动旧数据。
+         *
+         * 同步状态复用 `timetable_sync`（`source = "exam"`），所以只加一张表。
+         */
+        internal val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `exam_items` (" +
+                        "`id` TEXT NOT NULL, `semesterId` INTEGER NOT NULL, `courseCode` TEXT NOT NULL, " +
+                        "`courseName` TEXT NOT NULL, `date` TEXT NOT NULL, `startTime` INTEGER NOT NULL, " +
+                        "`endTime` INTEGER NOT NULL, `weekday` INTEGER NOT NULL, `place` TEXT, " +
+                        "`examType` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+            }
+        }
+
+        /**
+         * v17：任务自定义排序与首页展示开关（todo_items 加两列）。
+         * `sortOrder` 默认 0 走旧的截止时间兜底排序，`showOnHome` 默认 1 保持现有首页展示行为。
+         */
+        internal val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!db.hasColumn("todo_items", "sortOrder")) {
+                    db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `sortOrder` INTEGER NOT NULL DEFAULT 0")
+                }
+                if (!db.hasColumn("todo_items", "showOnHome")) {
+                    db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `showOnHome` INTEGER NOT NULL DEFAULT 1")
+                }
+            }
+        }
+
+        /**
+         * v18：任务显式标为「接下来」的标记（允许「现在先做」少于数量上限）。
+         * 默认 0 表示按排序自动归入「现在先做 / 接下来」。
+         */
+        internal val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                if (!db.hasColumn("todo_items", "pinnedNext")) {
+                    db.execSQL("ALTER TABLE `todo_items` ADD COLUMN `pinnedNext` INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
         /** SQLite 没有 ADD COLUMN IF NOT EXISTS，用 PRAGMA 判断（迁移里的兼容分支用）。 */
         private fun SupportSQLiteDatabase.hasColumn(table: String, column: String): Boolean {
             query("PRAGMA table_info(`$table`)").use { cursor ->
@@ -483,6 +561,10 @@ abstract class AppDatabase : RoomDatabase() {
                 MIGRATION_11_12,
                 MIGRATION_12_13,
                 MIGRATION_13_14,
+                MIGRATION_14_15,
+                MIGRATION_15_16,
+                MIGRATION_16_17,
+                MIGRATION_17_18,
             )
                 .build()
                 .also { instance = it }

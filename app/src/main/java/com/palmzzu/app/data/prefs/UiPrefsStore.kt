@@ -19,6 +19,8 @@ import com.palmzzu.app.domain.DarkMode
 import com.palmzzu.app.domain.GridDensity
 import com.palmzzu.app.domain.NextClassRingColor
 import com.palmzzu.app.domain.ThemePreset
+import com.palmzzu.app.domain.TodoDateFormat
+import com.palmzzu.app.domain.todo.TodoRepeat
 import com.palmzzu.app.domain.UiPrefs
 import com.palmzzu.app.core.WidgetStyleDefaults
 import com.palmzzu.app.core.WeekSource
@@ -39,6 +41,7 @@ class UiPrefsStore(context: Context) {
     val flow: Flow<UiPrefs> = store.data.map { p ->
         UiPrefs(
             showWeekend = p[KEY_SHOW_WEEKEND] ?: true,
+            examSyncEnabled = p[KEY_EXAM_SYNC] ?: false,
             blockBorder = p[KEY_BLOCK_BORDER]?.let { runCatching { BlockBorder.valueOf(it) }.getOrNull() }
                 ?: BlockBorder.DASHED,
             courseTextMode = p[KEY_TEXT_MODE]
@@ -129,6 +132,14 @@ class UiPrefsStore(context: Context) {
                     }.getOrNull()
                 }
                 ?: emptyMap(),
+            todoDateFormat = p[KEY_TODO_DATE_FORMAT]
+                ?.let { runCatching { TodoDateFormat.valueOf(it) }.getOrNull() }
+                ?: TodoDateFormat.YEAR_MONTH_DAY,
+            todoNowLimit = (p[KEY_TODO_NOW_LIMIT] ?: 3).coerceIn(1, 6),
+            todoDefaultRemind = p[KEY_TODO_DEFAULT_REMIND] ?: false,
+            todoDefaultRepeat = p[KEY_TODO_DEFAULT_REPEAT]
+                ?.let { runCatching { TodoRepeat.valueOf(it) }.getOrNull() }
+                ?: TodoRepeat.NONE,
         )
     }
 
@@ -172,6 +183,7 @@ class UiPrefsStore(context: Context) {
     suspend fun setUpdateLastCheckMs(v: Long) = store.edit { it[KEY_UPDATE_LAST_CHECK] = v }
 
     suspend fun setShowWeekend(v: Boolean) = store.edit { it[KEY_SHOW_WEEKEND] = v }
+    suspend fun setExamSyncEnabled(v: Boolean) = store.edit { it[KEY_EXAM_SYNC] = v }
     suspend fun setBlockBorder(v: BlockBorder) = store.edit { it[KEY_BLOCK_BORDER] = v.name }
     suspend fun setCourseTextMode(v: CourseTextMode) = store.edit { it[KEY_TEXT_MODE] = v.name }
     suspend fun setDensity(v: GridDensity) = store.edit { it[KEY_DENSITY] = v.name }
@@ -319,6 +331,23 @@ class UiPrefsStore(context: Context) {
         p[KEY_TODAY_MODULES_HIDDEN] = hidden.joinToString(",")
     }
 
+    /** 任务设置：只存偏好，不改任何已保存任务的字段。 */
+    suspend fun setTodoDateFormat(v: TodoDateFormat) = store.edit { p ->
+        p[KEY_TODO_DATE_FORMAT] = v.name
+    }
+
+    suspend fun setTodoNowLimit(v: Int) = store.edit { p ->
+        p[KEY_TODO_NOW_LIMIT] = v.coerceIn(1, 6)
+    }
+
+    suspend fun setTodoDefaultRemind(v: Boolean) = store.edit { p ->
+        p[KEY_TODO_DEFAULT_REMIND] = v
+    }
+
+    suspend fun setTodoDefaultRepeat(v: TodoRepeat) = store.edit { p ->
+        p[KEY_TODO_DEFAULT_REPEAT] = v.name
+    }
+
     /**
      * 写**其中一路**的房间可读名。
      *
@@ -415,6 +444,8 @@ class UiPrefsStore(context: Context) {
 
     private companion object {
         val KEY_SHOW_WEEKEND = booleanPreferencesKey("show_weekend")
+        /** 考试同步开关（默认关；关闭时同时清除考试缓存） */
+        val KEY_EXAM_SYNC = booleanPreferencesKey("exam_sync_enabled")
         val KEY_BLOCK_BORDER = stringPreferencesKey("block_border")
         val KEY_TEXT_MODE = stringPreferencesKey("course_text_mode")
         val KEY_DENSITY = stringPreferencesKey("grid_density")
@@ -499,6 +530,12 @@ class UiPrefsStore(context: Context) {
         val KEY_UPDATE_LAST_CHECK = androidx.datastore.preferences.core.longPreferencesKey("update_last_check_ms")
         val KEY_TODAY_MODULE_ORDER = stringPreferencesKey("today_module_order")
         val KEY_TODAY_MODULES_HIDDEN = stringPreferencesKey("today_modules_hidden")
+
+        /** 任务设置（只影响展示与新建默认值，不改任务数据） */
+        val KEY_TODO_DATE_FORMAT = stringPreferencesKey("todo_date_format")
+        val KEY_TODO_NOW_LIMIT = intPreferencesKey("todo_now_limit")
+        val KEY_TODO_DEFAULT_REMIND = booleanPreferencesKey("todo_default_remind")
+        val KEY_TODO_DEFAULT_REPEAT = stringPreferencesKey("todo_default_repeat")
 
         /** 流水消费额度（分），0 = 未设 */
         val KEY_LIUSHUI_DAILY_LIMIT = androidx.datastore.preferences.core.longPreferencesKey("liushui_daily_limit_cents")

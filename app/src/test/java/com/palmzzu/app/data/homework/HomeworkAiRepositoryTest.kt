@@ -13,6 +13,7 @@ import com.palmzzu.app.domain.homework.CaptureShot
 import com.palmzzu.app.domain.homework.CheckFailureKind
 import com.palmzzu.app.domain.homework.CheckInput
 import com.palmzzu.app.domain.homework.CheckMode
+import com.palmzzu.app.domain.homework.ChoiceSolveResult
 import com.palmzzu.app.domain.homework.HomeworkCheckException
 import com.palmzzu.app.domain.homework.HomeworkPrompts
 import com.palmzzu.app.domain.homework.RecognizedProblem
@@ -150,6 +151,49 @@ class HomeworkAiRepositoryTest {
     }
 
     @Test
+    fun `多页手稿按上传顺序与题目图一起发送并提示连续页`() = runBlocking {
+        val jpegAnswer2 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0x05, 0x06)
+        val jpegAnswer3 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0x07, 0x08)
+        val answer2 = answer.copy(id = "cap_1799000002000_bb2.jpg")
+        val answer3 = answer.copy(id = "cap_1799000003000_bb3.jpg")
+        val vision = FakeVision(verdictJson(verdict = "right"))
+        val repository = repo(
+            vision = vision,
+            bytes = { shot ->
+                when (shot.id) {
+                    question.id -> jpegQuestion
+                    answer.id -> jpegAnswer
+                    answer2.id -> jpegAnswer2
+                    else -> jpegAnswer3
+                }
+            },
+        )
+
+        repository.check(
+            CheckInput(
+                problem = problem,
+                question = question,
+                answers = listOf(answer, answer2, answer3),
+                manuallyEdited = false,
+                mode = CheckMode.CONCISE,
+            ),
+        )
+
+        val call = vision.calls.single()
+        assertEquals(4, call.images.size)
+        assertTrue(call.images[0].bytes.contentEquals(jpegQuestion))
+        assertTrue(call.images[1].bytes.contentEquals(jpegAnswer))
+        assertTrue(call.images[2].bytes.contentEquals(jpegAnswer2))
+        assertTrue(call.images[3].bytes.contentEquals(jpegAnswer3))
+        assertTrue(call.prompt.contains("第 2~4 张图"))
+        assertTrue(call.prompt.contains("连续页"))
+        assertEquals(
+            HomeworkPrompts.checkUser(problem, manuallyEdited = false, answerPages = 3),
+            call.prompt,
+        )
+    }
+
+    @Test
     fun `输出截断时自动提高预算重试一次`() = runBlocking {
         val truncated = verdictJson(verdict = "right", finishReason = "length")
         val vision = FakeVision(truncated, verdictJson(verdict = "right"))
@@ -270,5 +314,116 @@ class HomeworkAiRepositoryTest {
         assertEquals(CheckFailureKind.NOT_CONFIGURED, error.failure.kind)
         assertFalse(error.failure.retryable)
         assertTrue(vision.calls.isEmpty())
+    }
+
+    @Test
+    fun `搜题只发题目图 按简评详解分预算并解析 Markdown`() = runBlocking {
+        val vision = FakeVision(
+            AiCompletion(
+                content = "```markdown\n### 第 1 题：求最小值\n**答案**：\$x=2\$\n**思路**：配方。\n```",
+                finishReason = "stop",
+            ),
+            AiCompletion(
+                content = "### 第 1 题：求最小值\n**易错点**：漏掉定义域。",
+                finishReason = "stop",
+            ),
+        )
+        val repository = repo(vision)
+
+        val concise = repository.solveQuestion(question, CheckMode.CONCISE)
+        assertEquals("### 第 1 题：求最小值\n**答案**：\$x=2\$\n**思路**：配方。", concise)
+        val detailed = repository.solveQuestion(question, CheckMode.DETAILED)
+        assertTrue(detailed.contains("**易错点**"))
+        assertEquals(2, vision.calls.size)
+
+        val first = vision.calls[0]
+        assertEquals(1, first.images.size)
+        assertTrue(first.images[0].bytes.contentEquals(jpegQuestion))
+        assertEquals(AiThinking.AUTO, first.thinking)
+        assertEquals(2_500, first.maxTokens)
+        assertEquals(120_000, first.timeoutMs)
+        assertEquals(HomeworkPrompts.searchSystem(CheckMode.CONCISE), first.system)
+        assertEquals(HomeworkPrompts.searchUser(), first.prompt)
+
+        val second = vision.calls[1]
+        assertEquals(AiThinking.AUTO, second.thinking)
+        assertEquals(5_000, second.maxTokens)
+        assertEquals(180_000, second.timeoutMs)
+        assertEquals(HomeworkPrompts.searchSystem(CheckMode.DETAILED), second.system)
+    }
+
+    @Test
+    fun `搜题输出被截断自动加预算重试一次`() = runBlocking {
+        val vision = FakeVision(
+            AiCompletion(content = "### 第 1 题：半截", finishReason = "length"),
+            AiCompletion(content = "### 第 1 题：完整解析", finishReason = "stop"),
+        )
+        val text = repo(vision).solveQuestion(question, CheckMode.CONCISE)
+        assertEquals("### 第 1 题：完整解析", text)
+        assertEquals(2, vision.calls.size)
+        assertEquals(2_500, vision.calls[0].maxTokens)
+        assertEquals(3_400, vision.calls[1].maxTokens)
+    }
+
+    @Test
+    fun `搜题空正文按无效输出失败`() = runBlocking {
+        val vision = FakeVision(AiCompletion(content = "   ", finishReason = "stop"))
+        val error = runCatching { repo(vision).solveQuestion(question, CheckMode.CONCISE) }
+            .exceptionOrNull() as HomeworkCheckException
+        assertEquals(CheckFailureKind.INVALID_OUTPUT, error.failure.kind)
+        assertTrue(error.failure.retryable)
+    }
+
+    @Test
+    fun `选择题关思考只发题目图 用 400 预算 45 秒并解析字母`() = runBlocking {
+        val vision = FakeVision(
+            AiCompletion(
+                content = """{"type":"multiple","answer":"d, b","confidence":0.91}""",
+                finishReason = "stop",
+            ),
+        )
+        val result = repo(vision).solveChoice(question)
+        assertEquals(ChoiceSolveResult.Answer("BD", 0.91), result)
+        val call = vision.calls.single()
+        assertEquals(1, call.images.size)
+        assertTrue(call.images[0].bytes.contentEquals(jpegQuestion))
+        assertEquals(AiThinking.DISABLED, call.thinking)
+        assertEquals(400, call.maxTokens)
+        assertEquals(45_000, call.timeoutMs)
+        assertEquals(HomeworkPrompts.choiceSystem(), call.system)
+        assertEquals(HomeworkPrompts.choiceUser(), call.prompt)
+    }
+
+    @Test
+    fun `选择题非选择题返回 NotChoice 不猜字母`() = runBlocking {
+        val vision = FakeVision(
+            AiCompletion(
+                content = """{"type":"other","answer":"","reason":"这是填空题"}""",
+                finishReason = "stop",
+            ),
+        )
+        val result = repo(vision).solveChoice(question)
+        assertEquals(ChoiceSolveResult.NotChoice("这是填空题"), result)
+    }
+
+    @Test
+    fun `选择题截断重试失败按截断处理 乱答按无效输出处理`() = runBlocking {
+        val truncatedVision = FakeVision(
+            AiCompletion(content = """{"type":"single","answer":""", finishReason = "length"),
+            AiCompletion(content = """{"type":"single","answer":""", finishReason = "length"),
+        )
+        val truncated = runCatching { repo(truncatedVision).solveChoice(question) }
+            .exceptionOrNull() as HomeworkCheckException
+        assertEquals(CheckFailureKind.TRUNCATED, truncated.failure.kind)
+        assertEquals(2, truncatedVision.calls.size)
+        assertEquals(700, truncatedVision.calls[1].maxTokens)
+
+        val badVision = FakeVision(
+            AiCompletion(content = """{"type":"single","answer":"Z"}""", finishReason = "stop"),
+        )
+        val invalid = runCatching { repo(badVision).solveChoice(question) }
+            .exceptionOrNull() as HomeworkCheckException
+        assertEquals(CheckFailureKind.INVALID_OUTPUT, invalid.failure.kind)
+        assertTrue(invalid.failure.retryable)
     }
 }
