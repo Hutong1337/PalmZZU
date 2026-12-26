@@ -69,4 +69,57 @@ class PickupTrackingRulesTest {
         assertFalse(PickupTrackingRules.isPhoneTail("12345"))
         assertFalse(PickupTrackingRules.isPhoneTail("12ab"))
     }
+
+    @Test
+    fun `取件完成轨迹文案命中`() {
+        assertTrue(
+            PickupTrackingRules.isPickedUpTransitText(
+                "您已在柳园驿站完成取件，感谢使用菜鸟驿站，期待再次为您服务。",
+            ),
+        )
+        assertTrue(PickupTrackingRules.isPickedUpTransitText("您的快件取件成功"))
+        assertTrue(PickupTrackingRules.isPickedUpTransitText("已完成取件"))
+        assertTrue(PickupTrackingRules.isPickedUpTransitText("包裹已签收"))
+    }
+
+    @Test
+    fun `未完成取件轨迹文案不误判`() {
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("您的快件已由柳园驿站代收。请凭取货码及时取件"))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("请及时取件"))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("待取件"))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("取件码：321-1-7107"))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("快件正在派送中"))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText(null))
+        assertFalse(PickupTrackingRules.isPickedUpTransitText("  "))
+    }
+
+    @Test
+    fun `在途件遇取件完成轨迹提升为已签收`() {
+        assertEquals(
+            PickupUiStatus.PICKED,
+            PickupTrackingRules.pickupStatusFromTransit(
+                PickupUiStatus.IN_TRANSIT,
+                listOf("您已在柳园驿站完成取件，感谢使用菜鸟驿站", "您的快件已由柳园驿站代收。请凭取货码及时取件"),
+            ),
+        )
+    }
+
+    @Test
+    fun `在途件无取件完成轨迹保持原状态`() {
+        assertEquals(
+            PickupUiStatus.IN_TRANSIT,
+            PickupTrackingRules.pickupStatusFromTransit(
+                PickupUiStatus.IN_TRANSIT,
+                listOf("您的快件已由柳园驿站代收。请凭取货码及时取件", "快件正在派送中"),
+            ),
+        )
+    }
+
+    @Test
+    fun `非在途状态不受轨迹影响`() {
+        val tracks = listOf("您已在柳园驿站完成取件")
+        assertEquals(PickupUiStatus.WAIT_PICKUP, PickupTrackingRules.pickupStatusFromTransit(PickupUiStatus.WAIT_PICKUP, tracks))
+        assertEquals(PickupUiStatus.PICKED, PickupTrackingRules.pickupStatusFromTransit(PickupUiStatus.PICKED, tracks))
+        assertEquals(PickupUiStatus.UNSHIPPED, PickupTrackingRules.pickupStatusFromTransit(PickupUiStatus.UNSHIPPED, tracks))
+    }
 }

@@ -14,6 +14,7 @@ import com.palmzzu.app.domain.pickup.PickupLoginMode
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupStationRules
+import com.palmzzu.app.domain.pickup.PickupTrackingRules
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.StationLookup
 import com.palmzzu.app.domain.pickup.TrackPoint
@@ -209,9 +210,19 @@ class TaobaoAdapter : PlatformAdapter {
                         transitBudget--
                         val transit = runCatching { fetchTransit(credential, row.orderNo!!) }.getOrNull()
                         if (transit != null) {
+                            // 订单状态未确认收货（仍「运输中」）但轨迹已显示取件完成时，提升为已签收，
+                            // 否则这类件会一直停在「在途」（菜鸟取件后订单状态不会自动变「交易成功」）。
+                            val resolvedStatus = PickupTrackingRules.pickupStatusFromTransit(
+                                current = row.status,
+                                trackDescriptions = transit.tracks.map { it.description },
+                            )
+                            val pickedUpByTransit = resolvedStatus == PickupUiStatus.PICKED &&
+                                row.status != PickupUiStatus.PICKED
                             row = row.copy(
                                 trackingNo = transit.expressId?.takeIf { it.isNotBlank() } ?: row.trackingNo,
                                 courier = transit.expressName?.takeIf { it.isNotBlank() } ?: row.courier,
+                                status = resolvedStatus,
+                                pickedAt = if (pickedUpByTransit) now else row.pickedAt,
                                 detail = PickupDetail(
                                     courier = transit.expressName ?: row.courier,
                                     goodsName = row.summary,

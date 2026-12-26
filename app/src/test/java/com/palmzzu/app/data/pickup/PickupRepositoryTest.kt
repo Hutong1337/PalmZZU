@@ -11,6 +11,7 @@ import com.palmzzu.app.domain.pickup.PickupCodeRules
 import com.palmzzu.app.domain.pickup.PickupCredential
 import com.palmzzu.app.domain.pickup.PickupDetail
 import com.palmzzu.app.domain.pickup.PickupError
+import com.palmzzu.app.domain.pickup.PickupGrouping
 import com.palmzzu.app.domain.pickup.PickupLoginMode
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSearchOutcome
@@ -1062,5 +1063,128 @@ class PickupRepositoryTest {
         assertEquals("松园驿站", synced.station)
         assertTrue(tb.fetchCalls >= 1)
         assertTrue(tb.lookupCalls >= 1)
+    }
+
+    // ---------- 有码待取件 复核是否已取（菜鸟列表已移除该件） ----------
+
+    private fun codedPkg(
+        id: String = "taobao:9842029705027",
+        trackingNo: String = "9842029705027",
+        code: String = "321-1-7107",
+        pickedCheckedAt: Long? = null,
+    ) = PickupPackage(
+        id = id,
+        source = PickupSource.TAOBAO,
+        code = code,
+        station = "松园驿站",
+        trackingNo = trackingNo,
+        arrivedAt = baseNow,
+        status = PickupUiStatus.WAIT_PICKUP,
+        pickedCheckedAt = pickedCheckedAt,
+    )
+
+    @Test
+    fun `复核已取件 有码待取件查到已取自动转已签收`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(code = null, station = "松园驿站", picked = true)
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(codedPkg())),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.recheckPickedStatus(manual = true)
+        assertEquals(1, result.checked)
+        assertEquals(1, result.picked)
+        val p = h.repo.packages.value.single()
+        assertEquals(PickupUiStatus.PICKED, p.status)
+        assertEquals(h.now, p.pickedAt)
+        assertEquals("321-1-7107", p.code)
+        assertEquals(listOf("9842029705027"), tb.lookedUp)
+    }
+
+    @Test
+    fun `复核已取件 无码件不参与 有码件查不到仅记复核时间`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply { stationLookup = null }
+        val noCode = noCodePkg(id = "pdd:1")
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(codedPkg(), noCode)),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val result = h.repo.recheckPickedStatus(manual = true)
+        assertEquals(1, result.checked)
+        assertEquals(listOf("9842029705027"), tb.lookedUp)
+        val p = h.repo.packages.value.first { it.id == "taobao:9842029705027" }
+        assertEquals(PickupUiStatus.WAIT_PICKUP, p.status)
+        assertEquals(h.now, p.pickedCheckedAt)
+        assertNull("复核不应写 codeCheckedAt，避免误标暂未入库", p.codeCheckedAt)
+    }
+
+    @Test
+    fun `复核已取件 当天节流跳过 手动触发忽略节流`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(picked = true)
+        }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(codedPkg(pickedCheckedAt = baseNow - 1000L))),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val skipped = h.repo.recheckPickedStatus(manual = false)
+        assertEquals(0, skipped.checked)
+        assertEquals(1, skipped.throttled)
+        assertEquals(0, tb.lookupCalls)
+
+        val forced = h.repo.recheckPickedStatus(manual = true)
+        assertEquals(1, forced.checked)
+        assertEquals(1, forced.picked)
+    }
+
+    @Test
+    fun `复核已取件 未登录静默跳过 不误判为需重登`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply { stationLookup = StationLookup(picked = true) }
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(codedPkg())),
+            adapterList = listOf(tb), // 无淘宝凭证
+        )
+        runCurrent()
+
+        val result = h.repo.recheckPickedStatus(manual = true)
+        assertTrue(result.needLogin)
+        assertEquals(0, tb.lookupCalls)
+        assertEquals(PickupUiStatus.WAIT_PICKUP, h.repo.packages.value.single().status)
+    }
+
+    @Test
+    fun `复核已取件 命中后下次平台同步不再回退为待取件`() = runTest {
+        val tb = FakeAdapter(PickupSource.TAOBAO).apply {
+            stationLookup = StationLookup(picked = true)
+            // 菜鸟列表已不再返回该件；同时同运单仍有一条订单侧待取件记录
+            rows = emptyList()
+        }
+        val picked = codedPkg().copy(status = PickupUiStatus.PICKED, pickedAt = baseNow)
+        val orderWait = codedPkg(id = "taobao:order:9842029705027").copy(code = "")
+        val h = Harness(
+            this,
+            initial = PickupLocalSnapshot(packages = listOf(picked, orderWait)),
+            creds = mapOf(PickupSource.TAOBAO to taobaoCred()),
+            adapterList = listOf(tb),
+        )
+        runCurrent()
+
+        val merged = PickupGrouping.mergeByTrackingNo(h.repo.packages.value)
+        val same = merged.first { it.trackingNo == "9842029705027" }
+        assertEquals(PickupUiStatus.PICKED, same.status)
     }
 }

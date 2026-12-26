@@ -49,11 +49,12 @@ data class XuexitongSignUiState(
     val kind: SignKind = SignKind.LOCATION_SUBMIT,
     val latitude: String = "",
     val longitude: String = "",
+    /** 本机地点备注（仅作标签/常用地点本地展示，绝不作为学习通 address 上传）。 */
     val address: String = "",
     val jitter: Boolean = true,
     /** 服务端签到要求推断出的类型（非定位类型会一直拦着，不给提交）。 */
     val inferredKind: SignKind? = null,
-    /** 从活动列表带过来、签之前的状态（用于两路对照）。 */
+    /** 旧表单保留字段（仓库以签前 getAttendInfo 实测为准，页面不再预填活动列表的 status）。 */
     val statusBefore: String = "",
     // 签到要求
     val activeInfoLoading: Boolean = false,
@@ -257,7 +258,7 @@ class XuexitongSignViewModel(
                 activeId = activity.id,
                 courseId = activity.courseId.ifBlank { course?.courseId.orEmpty() },
                 classId = activity.classId.ifBlank { course?.classId.orEmpty() },
-                statusBefore = activity.status,
+                statusBefore = "",
                 kind = SignKind.LOCATION_SUBMIT,
                 latitude = "",
                 longitude = "",
@@ -555,7 +556,7 @@ class XuexitongSignViewModel(
         return null
     }
 
-    /** 确认框里点「确认签到」：关弹窗 → 交给仓库（防重、抖动、预签到、上报链、签到、两路对照）。 */
+    /** 确认框里点「确认签到」：关弹窗 → 交给仓库（防重、抖动、地址反解析、预签到、上报链、签到、考勤核验）。 */
     fun confirmSubmit() {
         val current = _state.value
         if (current.submitting) return
@@ -592,7 +593,7 @@ class XuexitongSignViewModel(
         }
     }
 
-    /** 只有两路对照确认签上（CONFIRMED）才记住这次提交的坐标，供下次一键填入。 */
+    /** 只有确认签上（CONFIRMED）才记住这次提交的坐标，供下次一键填入。 */
     private fun rememberLastSuccess(request: LocationSignRequest, snapshot: XuexitongSignUiState) {
         if (!XuexitongSignRules.isValidCoordinate(request.latitude, request.longitude)) return
         val label = snapshot.address.trim().take(MAX_PLACE_LABEL).ifBlank {

@@ -58,10 +58,23 @@ data class SignActivity(
     val courseId: String = "",
     val classId: String = "",
     val courseName: String = "",
-) {
-    /** 活动列表里这一行的状态文字是否含「已签」。 */
-    val signed: Boolean
-        get() = status.contains("已签")
+)
+
+/**
+ * 个人考勤状态（来自 `/v2/apis/sign/getAttendInfo` 的 `data.status`）。
+ * 与学习通活动列表里的活动生命周期 `status`（1=进行中、2=已结束）不是一回事。
+ */
+enum class AttendState { SIGNED, NOT_SIGNED, OTHER }
+
+data class AttendStatus(val state: AttendState, val code: Int) {
+    val signed: Boolean get() = state == AttendState.SIGNED
+
+    val label: String
+        get() = when (state) {
+            AttendState.SIGNED -> "已签到"
+            AttendState.NOT_SIGNED -> "未签到"
+            AttendState.OTHER -> "特殊状态($code)"
+        }
 }
 
 /** `getPPTActiveInfo` 的签到要求（容错解析后的字段）。 */
@@ -83,7 +96,7 @@ data class SignReply(
     val serverText: String,
 )
 
-/** 一次签到的最终判据（回包 + 活动列表两路对照）。 */
+/** 一次签到的最终判据（服务器回包 + `getAttendInfo` 个人考勤核验）。 */
 enum class SignVerdict { CONFIRMED, UNCONFIRMED, ALREADY, FAILED }
 
 /** 手动输入解析结果（`activeId` 必填，课程/班级 id 能从文本里抠到就一并带上）。 */
@@ -113,7 +126,7 @@ sealed interface CourseParseResult {
 
 /** 一次定位签到的完整流程结果。 */
 sealed interface SignFlowResult {
-    /** 回包与活动列表两路对照之后的结论。 */
+    /** 服务器回包与个人考勤核验之后的结论。 */
     data class Finished(
         val verdict: SignVerdict,
         val kind: SignKind,
@@ -143,11 +156,12 @@ data class LocationSignRequest(
     val courseId: String,
     val classId: String,
     val kind: SignKind,
+    /** 本机备注（仅用于本地标签/常用地点，绝不作为学习通 `address` 参数上传）。 */
     val address: String = "",
     val latitude: String = "",
     val longitude: String = "",
     val jitter: Boolean = true,
-    /** 签之前活动列表里这条活动的状态文字（用于两路对照）。 */
+    /** 签前已知状态文字（仓库会以 `getAttendInfo` 实测值覆盖）。 */
     val statusBefore: String = "",
 )
 

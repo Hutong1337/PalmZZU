@@ -110,6 +110,7 @@ object PickupGrouping {
             } else {
                 incoming.codeCheckedAt ?: existing.codeCheckedAt
             },
+            pickedCheckedAt = incoming.pickedCheckedAt ?: existing.pickedCheckedAt,
         )
     }
 
@@ -264,6 +265,7 @@ object PickupGrouping {
             } else {
                 list.mapNotNull { it.codeCheckedAt }.maxOrNull()
             },
+            pickedCheckedAt = list.mapNotNull { it.pickedCheckedAt }.maxOrNull(),
         )
     }
 }

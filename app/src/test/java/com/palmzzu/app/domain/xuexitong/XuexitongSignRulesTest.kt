@@ -182,6 +182,13 @@ class XuexitongSignRulesTest {
             XuexitongSignRules.analysis2Url("abcdef1234567890abcdef1234567890"),
         )
         assertTrue(XuexitongSignRules.activeInfoUrl("5").startsWith("https://mobilelearn.chaoxing.com/v2/apis/active/getPPTActiveInfo?activeId=5"))
+        assertEquals(
+            "https://mobilelearn.chaoxing.com/v2/apis/sign/getAttendInfo?activeId=123456",
+            XuexitongSignRules.attendInfoUrl("123456"),
+        )
+        val geoUrl = XuexitongSignRules.tencentGeocoderUrl(34.818255, 113.536781)
+        assertTrue(geoUrl.startsWith("https://apis.map.qq.com/ws/geocoder/v1/?location=34.818255%2C113.536781&key="))
+        assertTrue(geoUrl.endsWith("&get_poi=0"))
         val a1 = XuexitongSignRules.activeListUrl1("11", "22", 1000L)
         assertTrue(a1.contains("/v2/apis/active/student/activelist?"))
         assertTrue(a1.contains("fid=0&courseId=11&classId=22&showNotStartedActive=0&_=1000"))
@@ -211,6 +218,11 @@ class XuexitongSignRulesTest {
         assertTrue(XuexitongSignRules.parseSignReply("签到成功").ok)
         assertTrue(XuexitongSignRules.parseSignReply("{\"status\":true}").ok)
         assertTrue(XuexitongSignRules.parseSignReply("1").ok)
+        assertTrue(XuexitongSignRules.parseSignReply("success。").ok)
+        assertTrue(XuexitongSignRules.parseSignReply("Success").ok)
+        assertFalse(XuexitongSignRules.parseSignReply("success2").ok)
+        assertFalse(XuexitongSignRules.parseSignReply("errorLocation").ok)
+        assertFalse(XuexitongSignRules.parseSignReply("validate").ok)
         assertFalse(XuexitongSignRules.parseSignReply("签到失败").ok)
         assertFalse(XuexitongSignRules.parseSignReply("2").ok)
         assertFalse(XuexitongSignRules.parseSignReply("").ok)
@@ -235,6 +247,67 @@ class XuexitongSignRulesTest {
 
         assertTrue(XuexitongSignRules.isPreSignLoginText("请重新登录"))
         assertFalse(XuexitongSignRules.isPreSignLoginText("请登录 " + "x".repeat(250)))
+    }
+
+    @Test
+    fun `isPreSignEnded uses activeStatus and visible text instead of raw html contains`() {
+        // 真实 PC 回包（2026-12-23 09:13:49）：activeStatus=1 进行中，但 JS 注释固定含「学生端已结束」
+        val pcOngoingHtml = """
+            <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+            <html><head><title>签到</title><script src="https://example.com/a.js"></script></head>
+            <body>
+            <input type="hidden" id="activeStatus" value="1" />
+            <div class="location"><a href="javascript:;">进行中</a><span>位置签到</span></div>
+            <p>此签到需要手机提供位置信息</p>
+            <!--<p th:if="${'$'}{active.isresult==1}">查看签到统计</p>-->
+            <script>
+            //学生端已结束，点击活动详情查看
+            if(${"$"}("#activeStatus").val()==2){ alert('已结束'); }
+            </script>
+            </body></html>
+        """.trimIndent()
+        assertEquals("1", XuexitongSignRules.preSignHtmlStatus(pcOngoingHtml))
+        assertFalse(XuexitongSignRules.isPreSignEnded(pcOngoingHtml))
+        assertTrue(XuexitongSignRules.isPreSignPageHtml(pcOngoingHtml))
+
+        // 属性顺序互换 value 在前
+        val statusTwoHtml = """<html><head><title>签到</title></head><body><input value="2" id="activeStatus" type="hidden"/></body></html>"""
+        assertEquals("2", XuexitongSignRules.preSignHtmlStatus(statusTwoHtml))
+        assertTrue(XuexitongSignRules.isPreSignEnded(statusTwoHtml))
+
+        // 真实 PC 迟到/截止回包：无 activeStatus，可见正文为「签到已结束」
+        val pcEndedNoStatusHtml = """
+            <html><head><title>签到</title></head><body>
+            <span>12.23实验课签到</span>|<span>签到已结束</span>
+            <script>// 活动已结束</script></body></html>
+        """.trimIndent()
+        assertTrue(XuexitongSignRules.isPreSignEnded(pcEndedNoStatusHtml))
+
+        // 真实 legacy 截止回包：<title>提示</title>，正文「已过教师设置的截止时间 下次早点哦」
+        val legacyDeadlineHtml = """
+            <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN">
+            <html><head><title>提示</title></head><body>
+            <div class="tips">已过教师设置的截止时间</div><div>下次早点哦</div>
+            <script>var msg = "已结束";</script></body></html>
+        """.trimIndent()
+        assertTrue(XuexitongSignRules.isPreSignEnded(legacyDeadlineHtml))
+        assertFalse(XuexitongSignRules.isPreSignPageHtml(legacyDeadlineHtml))
+
+        // 安全验证页不算正常签到页，但可见正文不含结束词
+        val wafHtml = """<html><head><title>安全验证</title></head><body>请完成滑块验证</body></html>"""
+        assertFalse(XuexitongSignRules.isPreSignPageHtml(wafHtml))
+        assertFalse(XuexitongSignRules.isPreSignEnded(wafHtml))
+    }
+
+    @Test
+    fun `parseActiveInfo treats minus one placeholder coordinates as blank`() {
+        val body = """
+            {"data":{"otherId":4,"latitude":-1.0,"longitude":-1.0,"locationText":"计算机中心","content":"{\"locationLatitude\":\"\",\"locationLongitude\":\"\"}"}}
+        """.trimIndent()
+        val info = XuexitongSignRules.parseActiveInfo(body)!!
+        assertEquals("", info.latitude)
+        assertEquals("", info.longitude)
+        assertEquals("计算机中心", info.locationText)
     }
 
     // ───────────────────────── 签到要求 / 类型推断 ─────────────────────────
@@ -301,28 +374,116 @@ class XuexitongSignRulesTest {
         assertNull(kind())
     }
 
-    // ───────────────────────── 两路对照 verdict ─────────────────────────
+    // ───────────────────────── 回包 + 个人考勤 verdict ─────────────────────────
 
     @Test
-    fun `verdict combines reply and activity list truth table`() {
-        assertEquals(SignVerdict.CONFIRMED, XuexitongSignRules.verdict(true, "success", "待签到", "已签到"))
-        assertEquals(SignVerdict.UNCONFIRMED, XuexitongSignRules.verdict(true, "success", "待签到", "待签到"))
-        assertEquals(SignVerdict.UNCONFIRMED, XuexitongSignRules.verdict(true, "success", "待签到", ""))
-        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "fail", "待签到", "已签到"))
-        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "您已签到过了", "待签到", ""))
-        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "您已签到过了", "已签到", ""))
-        assertEquals(SignVerdict.FAILED, XuexitongSignRules.verdict(false, "参数错误", "待签到", "待签到"))
-        assertEquals(SignVerdict.FAILED, XuexitongSignRules.verdict(false, "1", "", ""))
+    fun `verdict combines reply and personal attendance truth table`() {
+        val signed = AttendStatus(AttendState.SIGNED, 1)
+        val notSigned = AttendStatus(AttendState.NOT_SIGNED, 0)
+        val other = AttendStatus(AttendState.OTHER, 11)
+
+        assertEquals(SignVerdict.CONFIRMED, XuexitongSignRules.verdict(true, "success", signed))
+        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "fail", signed))
+        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "您已签到过了", null))
+        assertEquals(SignVerdict.ALREADY, XuexitongSignRules.verdict(false, "您已签到过了", other))
+        assertEquals(SignVerdict.FAILED, XuexitongSignRules.verdict(false, "您已签到过了", notSigned))
+        assertEquals(SignVerdict.UNCONFIRMED, XuexitongSignRules.verdict(true, "success", notSigned))
+        assertEquals(SignVerdict.UNCONFIRMED, XuexitongSignRules.verdict(true, "success", null))
+        assertEquals(SignVerdict.UNCONFIRMED, XuexitongSignRules.verdict(true, "success", other))
+        assertEquals(SignVerdict.FAILED, XuexitongSignRules.verdict(false, "参数错误", notSigned))
+        assertEquals(SignVerdict.FAILED, XuexitongSignRules.verdict(false, "validate", null))
 
         assertTrue(XuexitongSignRules.counts(SignVerdict.CONFIRMED))
         assertTrue(XuexitongSignRules.counts(SignVerdict.ALREADY))
         assertFalse(XuexitongSignRules.counts(SignVerdict.UNCONFIRMED))
         assertFalse(XuexitongSignRules.counts(SignVerdict.FAILED))
 
-        val unconfirmed = XuexitongSignRules.verdictNote(SignVerdict.UNCONFIRMED, SignKind.LOCATION_SUBMIT)
-        assertTrue(unconfirmed.contains("不算签上"))
         assertTrue(XuexitongSignRules.verdictLabel(SignVerdict.UNCONFIRMED).contains("不算签上"))
+        assertTrue(
+            XuexitongSignRules.verdictNote(SignVerdict.UNCONFIRMED, SignKind.LOCATION_SUBMIT, "success", notSigned)
+                .contains("未签到"),
+        )
+        assertTrue(
+            XuexitongSignRules.verdictNote(SignVerdict.UNCONFIRMED, SignKind.LOCATION_SUBMIT, "success", null)
+                .contains("没能核到"),
+        )
+        assertTrue(
+            XuexitongSignRules.verdictNote(SignVerdict.UNCONFIRMED, SignKind.LOCATION_SUBMIT, "success", other)
+                .contains("status=11"),
+        )
+        assertTrue(
+            XuexitongSignRules.verdictNote(SignVerdict.CONFIRMED, SignKind.LOCATION_SUBMIT, "success", signed)
+                .contains("已确认签上"),
+        )
+        assertTrue(XuexitongSignRules.verdictNote(SignVerdict.ALREADY, SignKind.LOCATION_SUBMIT, attendAfter = signed).contains("之前就签过"))
         assertTrue(XuexitongSignRules.verdictNote(SignVerdict.FAILED, SignKind.LOCATION_SUBMIT, "参数错误").contains("参数错误"))
+        assertTrue(XuexitongSignRules.verdictNote(SignVerdict.FAILED, SignKind.LOCATION_SUBMIT, "validate").contains("验证码"))
+        assertTrue(XuexitongSignRules.verdictNote(SignVerdict.FAILED, SignKind.LOCATION_SUBMIT, "checkFace_123").contains("人脸"))
+    }
+
+    @Test
+    fun `parseAttendStatus maps codes and rejects malformed payloads`() {
+        for (code in listOf(1, 2, 3, 9)) {
+            val s = XuexitongSignRules.parseAttendStatus("""{"result":1,"data":{"status":$code}}""")
+            assertEquals(AttendState.SIGNED, s?.state)
+            assertEquals(code, s?.code)
+            assertTrue(s!!.signed)
+        }
+        val zero = XuexitongSignRules.parseAttendStatus("""{"result":1,"data":{"status":0}}""")
+        assertEquals(AttendState.NOT_SIGNED, zero?.state)
+        assertFalse(zero!!.signed)
+        assertEquals("未签到", zero.label)
+        assertEquals(AttendState.OTHER, XuexitongSignRules.parseAttendStatus("""{"result":1,"data":{"status":"11"}}""")?.state)
+        assertEquals("特殊状态(11)", XuexitongSignRules.parseAttendStatus("""{"result":1,"data":{"status":11}}""")?.label)
+
+        assertNull(XuexitongSignRules.parseAttendStatus("""{"result":0,"data":{"status":1}}"""))
+        assertNull(XuexitongSignRules.parseAttendStatus("""{"result":1,"data":{}}"""))
+        assertNull(XuexitongSignRules.parseAttendStatus("""{"result":1}"""))
+        assertNull(XuexitongSignRules.parseAttendStatus("not json"))
+    }
+
+    @Test
+    fun `parseTencentReverseAddress assembles street and never falls back to poi recommend`() {
+        val real = """
+            {"status":0,"message":"Success","request_id":"abc","result":{
+              "address":"河南省郑州市中原区毓秀路",
+              "address_component":{"nation":"中国","province":"河南省","city":"郑州市","district":"中原区","street":"毓秀路","street_number":""},
+              "address_reference":{"town":{"title":"沟赵乡"}},
+              "formatted_addresses":{"recommend":"郑州大学"}
+            }}
+        """.trimIndent()
+        val addr = XuexitongSignRules.parseTencentReverseAddress(real)
+        assertEquals("中国河南省郑州市中原区沟赵乡毓秀路", addr)
+        assertFalse(addr!!.contains("郑州大学"))
+
+        // 直辖市 province 与 city 同名时相邻去重
+        val bj = """
+            {"status":0,"result":{
+              "address":"北京市海淀区中关村大街",
+              "address_component":{"nation":"中国","province":"北京市","city":"北京市","district":"海淀区","street":"中关村大街","street_number":""}
+            }}
+        """.trimIndent()
+        assertEquals("中国北京市海淀区中关村大街", XuexitongSignRules.parseTencentReverseAddress(bj))
+
+        // 缺区县与街道时退回官方 address，而不是 recommend POI 名
+        val noLocality = """
+            {"status":0,"result":{"address":"河南省郑州市某路","address_component":{"nation":"中国","province":"河南省","city":"郑州市"},"formatted_addresses":{"recommend":"某小区"}}}
+        """.trimIndent()
+        assertEquals("河南省郑州市某路", XuexitongSignRules.parseTencentReverseAddress(noLocality))
+
+        val onlyRecommend = """{"status":0,"result":{"address":"","formatted_addresses":{"recommend":"郑州大学"}}}"""
+        assertNull(XuexitongSignRules.parseTencentReverseAddress(onlyRecommend))
+        assertNull(XuexitongSignRules.parseTencentReverseAddress("""{"status":121,"message":"此key每日调用量已达到上限","result":null}"""))
+        assertEquals("此key每日调用量已达到上限", XuexitongSignRules.parseTencentGeocoderError("""{"status":121,"message":"此key每日调用量已达到上限"}"""))
+        assertNull(XuexitongSignRules.parseTencentGeocoderError(real))
+    }
+
+    @Test
+    fun `activityLifecycleLabel maps numeric lifecycle codes and never claims signed`() {
+        assertEquals("进行中", XuexitongSignRules.activityLifecycleLabel("1"))
+        assertEquals("已结束", XuexitongSignRules.activityLifecycleLabel("2"))
+        assertEquals("", XuexitongSignRules.activityLifecycleLabel(""))
+        assertEquals("", XuexitongSignRules.activityLifecycleLabel("已签到"))
     }
 
     // ───────────────────────── 坐标抖动 ─────────────────────────
@@ -385,9 +546,9 @@ class XuexitongSignRulesTest {
     fun `parseActivities supports both channel shapes filters sign only and sorts by time`() {
         val first = """
             {"data":{"activeList":[
-              {"id":1002,"nameOne":"第一节 签到","starttime":1734500000000,"activeType":"2","status":"待签到"},
+              {"id":1002,"nameOne":"第一节 签到","starttime":1734500000000,"activeType":"2","status":1},
               {"id":1003,"nameOne":"普通活动","starttime":1734400000000,"activeType":"4","status":""},
-              {"id":1001,"nameOne":"线上签到","starttime":1734450000000,"activeType":"4","status":"已签到"}
+              {"id":1001,"nameOne":"线上签到","starttime":1734450000000,"activeType":"4","status":2}
             ]}}
         """.trimIndent()
         assertEquals(3, XuexitongSignRules.countActivities(first))
@@ -402,8 +563,8 @@ class XuexitongSignRulesTest {
 
         val signOnly = XuexitongSignRules.signInActivities(all)
         assertEquals(listOf("1002", "1001"), signOnly.map { it.id })
-        assertTrue(signOnly[1].signed)
-        assertFalse(signOnly[0].signed)
+        assertEquals("已结束", XuexitongSignRules.activityLifecycleLabel(signOnly[1].status))
+        assertEquals("进行中", XuexitongSignRules.activityLifecycleLabel(signOnly[0].status))
 
         val second = """{"data":[{"activeId":"2001","name":"扫码签到","type":"2","status":"待签到","time":"12-20 09:00"}]}"""
         assertEquals(1, XuexitongSignRules.countActivities(second))
@@ -416,5 +577,84 @@ class XuexitongSignRulesTest {
         assertEquals(0, XuexitongSignRules.countActivities("not json"))
         assertEquals(0, XuexitongSignRules.countActivities("{}"))
         assertTrue(XuexitongSignRules.parseActivities("not json", "1", "2").isEmpty())
+    }
+
+    @Test
+    fun `nativeUserAgent schild is derived from salt md5`() {
+        val uid = "0123456789abcdef0123456789abcdef"
+        val ua = XuexitongSignRules.nativeUserAgent(uid)
+        assertTrue(ua.startsWith("Dalvik/2.1.0 (Linux; U; Android 16; Pixel 9 Pro"))
+        assertTrue(ua.contains("(@Kalimdor)_$uid"))
+        val tail = "(device:Pixel 9 Pro) Language/zh_CN com.chaoxing.mobile/ChaoXingStudy_3_6.7.4_android_phone_10940_314 (@Kalimdor)_$uid"
+        val salt = "ipL\$TkeiEmfy1gTXb2XHrdLN0a@7c^vu"
+        val expectedSchild = XuexitongSignRules.md5Hex("(schild:$salt) $tail")
+        assertEquals(32, expectedSchild.length)
+        assertTrue(ua.contains("(schild:$expectedSchild)"))
+        assertFalse(ua.contains("c3a2f4e8"))
+    }
+
+    @Test
+    fun `rsa chunked encrypt and public decrypt roundtrip with multi blocks`() {
+        val kp = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair()
+        val pubB64 = java.util.Base64.getEncoder().encodeToString(kp.public.encoded)
+
+        // 长文本多块公钥加密 → 私钥解密还原（验证 117 字节分块拼接）
+        val longText = XuexitongSignRules.buildDeviceInfoJson("a".repeat(32), 1797986973000L) + "x".repeat(80)
+        assertTrue(longText.toByteArray(Charsets.UTF_8).size > 117)
+        val encB64 = XuexitongSignRules.rsaEncryptChunksBase64(longText, pubB64)
+        val cipherBytes = java.util.Base64.getDecoder().decode(encB64)
+        assertEquals(0, cipherBytes.size % 128)
+        assertTrue(cipherBytes.size >= 256)
+
+        val decCipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        decCipher.init(javax.crypto.Cipher.DECRYPT_MODE, kp.private)
+        val recovered = StringBuilder()
+        var i = 0
+        while (i < cipherBytes.size) {
+            recovered.append(String(decCipher.doFinal(cipherBytes.copyOfRange(i, i + 128)), Charsets.UTF_8))
+            i += 128
+        }
+        assertEquals(longText, recovered.toString())
+
+        // 私钥加密 clientId → 公钥 modPow 分块解密还原（验证服务端 clientId 解包）
+        val clientJson = "{\"sc\":\"6acc7c8974f3e2498b43513ec7582c53\",\"_t\":\"1797986973000\",\"cid\":\"e52619cda54ee324bc413040d9f4db1a483347681\",\"pad\":\"" + "z".repeat(80) + "\"}"
+        val clientPlain = clientJson.toByteArray(Charsets.UTF_8)
+        val encCipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        encCipher.init(javax.crypto.Cipher.ENCRYPT_MODE, kp.private)
+        val encryptedChunks = ArrayList<Byte>()
+        var off = 0
+        while (off < clientPlain.size) {
+            val len = minOf(117, clientPlain.size - off)
+            encryptedChunks.addAll(encCipher.doFinal(clientPlain.copyOfRange(off, off + len)).toList())
+            off += len
+        }
+        val decrypted = XuexitongSignRules.rsaDecryptPublicChunksBase64(
+            java.util.Base64.getEncoder().encodeToString(encryptedChunks.toByteArray()),
+            pubB64,
+        )
+        assertEquals(clientJson, decrypted)
+    }
+
+    @Test
+    fun `buildLocationResult token matches fixed key order and json literals`() {
+        val jsonStr = XuexitongSignRules.buildLocationResult(
+            cxcid = "c1", cxtime = "1700000000123", latText = "34.823293", lonText = "113.542222",
+            address = "计算机中心", sc = "s1",
+        )
+        val expectedData = "{\"latitude\":34.823293,\"longitude\":113.542222,\"address\":\"计算机中心\"}"
+        val expectedToken = XuexitongSignRules.md5Hex("cxcidc1" + "cxtime1700000000123" + "data" + expectedData + "s1")
+        assertTrue(jsonStr.contains("\"signToken\":\"$expectedToken\""))
+        assertTrue(jsonStr.contains("\"latitude\":34.823293,\"longitude\":113.542222"))
+        assertTrue(jsonStr.contains("\"locType\":161"))
+        assertEquals(6, XuexitongSignRules.sixDecimal(34.8).length - 3)
+    }
+
+    @Test
+    fun `mergeSetCookies overwrites merges and drops deleted`() {
+        val merged = XuexitongSignRules.mergeSetCookies(
+            "_uid=1; vc3=old; fid=15647",
+            listOf("vc3=new; Path=/; Domain=.chaoxing.com", "_d=abc; Path=/", "fid=; Max-Age=0"),
+        )
+        assertEquals("_uid=1; vc3=new; _d=abc", merged)
     }
 }

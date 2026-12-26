@@ -33,6 +33,17 @@ class XuexitongCoordinatesTest {
     }
 
     @Test
+    fun `bd09ToGcj02 is inverse of gcj02ToBd09 and matches known point`() {
+        val (gLat, gLon) = XuexitongCoordinates.bd09ToGcj02(34.824478, 113.543230)
+        assertEquals(34.818255, gLat, 1e-5)
+        assertEquals(113.536781, gLon, 1e-5)
+
+        val (bLat, bLon) = XuexitongCoordinates.gcj02ToBd09(gLat, gLon)
+        assertEquals(34.824478, bLat, 1e-6)
+        assertEquals(113.543230, bLon, 1e-6)
+    }
+
+    @Test
     fun `out of china coordinates stay unchanged`() {
         // 纽约附近：不在中国境内偏移范围，原样返回。
         val (gLat, gLon) = XuexitongCoordinates.wgs84ToGcj02(40.7128, -74.0060)

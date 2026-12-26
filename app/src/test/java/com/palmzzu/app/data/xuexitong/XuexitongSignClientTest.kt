@@ -1,5 +1,7 @@
 package com.palmzzu.app.data.xuexitong
 
+import com.palmzzu.app.domain.xuexitong.AttendState
+import com.palmzzu.app.domain.xuexitong.AttendStatus
 import com.palmzzu.app.domain.xuexitong.SignActiveInfo
 import com.palmzzu.app.domain.xuexitong.SignActivity
 import com.palmzzu.app.domain.xuexitong.SignCourse
@@ -30,6 +32,7 @@ class XuexitongSignClientTest {
         val body: String = "",
         val location: String? = null,
         val throwIo: String? = null,
+        val setCookies: List<String> = emptyList(),
     )
 
     private class FakeServer : Interceptor {
@@ -40,8 +43,9 @@ class XuexitongSignClientTest {
             body: String = "",
             location: String? = null,
             throwIo: String? = null,
+            setCookies: List<String> = emptyList(),
         ) {
-            queue.addLast(FakeResponse(code, body, location, throwIo))
+            queue.addLast(FakeResponse(code, body, location, throwIo, setCookies))
         }
 
         override fun intercept(chain: Interceptor.Chain): Response {
@@ -56,8 +60,20 @@ class XuexitongSignClientTest {
                 .message("MSG")
                 .body(r.body.toResponseBody("application/json; charset=utf-8".toMediaTypeOrNull()))
             if (r.location != null) b.header("Location", r.location)
+            r.setCookies.forEach { b.addHeader("Set-Cookie", it) }
             return b.build()
         }
+    }
+
+    private val testKeyPair = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }.generateKeyPair()
+    private val testPubB64: String = java.util.Base64.getEncoder().encodeToString(testKeyPair.public.encoded)
+
+    private fun nativeSessionReply(name: String = "张三", cid: String = "cid-abc-123", sc: String = "sc-xyz-789"): String {
+        val payload = "{\"sc\":\"$sc\",\"_t\":\"1700000000000\",\"cid\":\"$cid\"}".toByteArray(Charsets.UTF_8)
+        val cipher = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, testKeyPair.private)
+        val clientId = java.util.Base64.getEncoder().encodeToString(cipher.doFinal(payload))
+        return "{\"result\":1,\"msg\":{\"name\":\"$name\",\"clientId\":\"$clientId\"}}"
     }
 
     private fun newClient(server: FakeServer, submitDelayMs: Long = 0L): XuexitongSignClient {
@@ -68,7 +84,12 @@ class XuexitongSignClientTest {
             .connectTimeout(2, TimeUnit.SECONDS)
             .readTimeout(2, TimeUnit.SECONDS)
             .build()
-        return XuexitongSignClient(ok, submitDelayMs = submitDelayMs)
+        return XuexitongSignClient(ok, submitDelayMs = submitDelayMs, locationRsaPublicKeyB64 = testPubB64)
+    }
+
+    private fun formMap(req: Request): Map<String, String> {
+        val fb = req.body as okhttp3.FormBody
+        return (0 until fb.size).associate { fb.name(it) to fb.value(it) }
     }
 
     private val coursesJson = """
@@ -259,77 +280,159 @@ class XuexitongSignClientTest {
         assertEquals(before, server.requests.size)
     }
 
+    // ───────────────────────── 个人考勤状态 / 地址反解析 ─────────────────────────
+
+    @Test
+    fun `fetchAttendStatus requests attend info with cookie and native ua and parses status`(): Unit = runBlocking {
+        val server = FakeServer()
+        server.enqueue(body = """{"result":1,"data":{"status":1}}""")
+        val ok = newClient(server).fetchAttendStatus("_uid=1; fid=2", "123456") as SignFetchResult.Ok<AttendStatus>
+        assertEquals(AttendState.SIGNED, ok.data.state)
+        assertEquals(1, server.requests.size)
+        val req = server.requests[0]
+        assertEquals("https://mobilelearn.chaoxing.com/v2/apis/sign/getAttendInfo?activeId=123456", req.url.toString())
+        assertEquals("_uid=1; fid=2", req.header("Cookie"))
+        assertEquals(XuexitongSignRules.NATIVE_UA, req.header("User-Agent"))
+
+        server.enqueue(body = """{"result":1,"data":{"status":0}}""")
+        val notSigned = newClient(server).fetchAttendStatus("c", "123456") as SignFetchResult.Ok<AttendStatus>
+        assertEquals(AttendState.NOT_SIGNED, notSigned.data.state)
+    }
+
+    @Test
+    fun `fetchAttendStatus classifies login rate limit parse failure and invalid id`(): Unit = runBlocking {
+        val server = FakeServer()
+        server.enqueue(code = 302, location = "https://passport2.chaoxing.com/login")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.NeedLogin)
+
+        server.enqueue(body = "<html><head><title>用户登录</title></head></html>")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.NeedLogin)
+
+        server.enqueue(body = "<html><head><title>安全验证</title></head></html>")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.ParseFailed)
+
+        server.enqueue(body = "您已被限制访问")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.RateLimited)
+
+        server.enqueue(body = "请先登录")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.NeedLogin)
+
+        server.enqueue(body = """{"result":0}""")
+        assertTrue(newClient(server).fetchAttendStatus("c", "123456") is SignFetchResult.ParseFailed)
+
+        val before = server.requests.size
+        assertTrue(newClient(server).fetchAttendStatus("", "123456") is SignFetchResult.NeedLogin)
+        assertTrue(newClient(server).fetchAttendStatus("c", "abc") is SignFetchResult.Rejected)
+        assertEquals(before, server.requests.size)
+    }
+
+    @Test
+    fun `reverseGeocodeAddress converts bd09 to gcj02 and never sends cookies to tencent`(): Unit = runBlocking {
+        val server = FakeServer()
+        server.enqueue(
+            body = """{"status":0,"result":{"address":"河南省郑州市中原区毓秀路","address_component":{"nation":"中国","province":"河南省","city":"郑州市","district":"中原区","street":"毓秀路"},"address_reference":{"town":{"title":"沟赵乡"}}}}""",
+        )
+        val ok = newClient(server).reverseGeocodeAddress("34.824478", "113.543230") as SignFetchResult.Ok<String>
+        assertEquals("中国河南省郑州市中原区沟赵乡毓秀路", ok.data)
+        assertEquals(1, server.requests.size)
+        val req = server.requests[0]
+        assertEquals("apis.map.qq.com", req.url.host)
+        assertEquals("/ws/geocoder/v1/", req.url.encodedPath)
+        assertEquals("34.818255,113.536781", req.url.queryParameter("location"))
+        assertEquals("0", req.url.queryParameter("get_poi"))
+        assertEquals(XuexitongSignRules.TENCENT_GEOCODER_KEY, req.url.queryParameter("key"))
+        assertEquals(null, req.header("Cookie"))
+        assertEquals(null, req.header("Referer"))
+
+        // 腾讯业务错误（如配额超限）把 message 透传给上层展示
+        server.enqueue(body = """{"status":121,"message":"此key每日调用量已达到上限","result":null}""")
+        val quota = newClient(server).reverseGeocodeAddress("34.8", "113.5")
+        assertTrue(quota is SignFetchResult.ParseFailed)
+        assertTrue((quota as SignFetchResult.ParseFailed).message.contains("此key每日调用量已达到上限"))
+
+        val before = server.requests.size
+        assertTrue(newClient(server).reverseGeocodeAddress("abc", "113.5") is SignFetchResult.Rejected)
+        assertEquals(before, server.requests.size)
+    }
+
     // ───────────────────────── 预签到 ─────────────────────────
 
     @Test
-    fun `preSign pc success html is ok and stops on ended or rate limit`(): Unit = runBlocking {
+    fun `preSign refreshes native session merges set-cookie and never blocks on ended pages`(): Unit = runBlocking {
         val server = FakeServer()
-        server.enqueue(body = "<html><head><title>签到</title></head><body>ok</body></html>")
-        val ok = newClient(server).preSign("c", "1001", "111", "222", "123456") as SignFetchResult.Ok<String>
-        assertTrue(ok.data.contains("<html"))
-        assertEquals(1, server.requests.size)
-        assertEquals(
-            "https://mobilelearn.chaoxing.com/widget/sign/pcStuSignController/preSign?activeId=123456",
-            server.requests[0].url.toString(),
+        // 首次：先 POST userLogin4Uname 刷新设备绑定 Cookie，再打 /newsign/preSign（进行中 HTML 带注释「学生端已结束」）
+        server.enqueue(
+            body = nativeSessionReply(),
+            setCookies = listOf("vc3=new_vc3; Path=/; Domain=.chaoxing.com", "_d=new_d; Path=/"),
         )
-
-        server.enqueue(body = "活动已结束")
-        assertTrue(newClient(server).preSign("c", "1001", "111", "222", "123456") is SignFetchResult.Ended)
+        server.enqueue(
+            body = """<html><head><title>签到</title></head><body><input id="activeStatus" value="1"/>此签到需要手机提供位置信息<script>//学生端已结束</script></body></html>""",
+        )
+        val client = newClient(server)
+        assertTrue(client.preSign("_uid=1001; vc3=old_vc3", "1001", "111", "222", "123456") is SignFetchResult.Ok)
         assertEquals(2, server.requests.size)
+        assertEquals("POST", server.requests[0].method)
+        assertEquals(XuexitongSignRules.URL_USER_LOGIN_4U, server.requests[0].url.toString())
+        assertTrue(server.requests[0].header("Cookie").orEmpty().contains("_uid=1001"))
+        assertEquals("GET", server.requests[1].method)
+        assertTrue(server.requests[1].url.toString().startsWith("https://mobilelearn.chaoxing.com/newsign/preSign?"))
+        assertTrue(server.requests[1].url.toString().contains("activePrimaryId=123456"))
+        assertTrue(server.requests[1].header("Cookie").orEmpty().contains("vc3=new_vc3"))
+        assertTrue(server.requests[1].header("Cookie").orEmpty().contains("_d=new_d"))
+        assertTrue(server.requests[1].header("User-Agent").orEmpty().startsWith("Dalvik/"))
 
-        server.enqueue(body = "您已被限制访问")
-        assertTrue(newClient(server).preSign("c", "1001", "111", "222", "123456") is SignFetchResult.RateLimited)
+        // 缓存命中：同一原始 Cookie 再次预签不再重复刷 userLogin4Uname
+        server.enqueue(body = """<html><head><title>签到</title></head><body>签到已结束</body></html>""")
+        assertTrue(client.preSign("_uid=1001; vc3=old_vc3", "1001", "111", "222", "123456") is SignFetchResult.Ok)
         assertEquals(3, server.requests.size)
-    }
+        assertTrue(server.requests[2].url.toString().startsWith("https://mobilelearn.chaoxing.com/newsign/preSign?"))
 
-    @Test
-    fun `preSign pc login redirect is need login without legacy fallback`(): Unit = runBlocking {
-        val server = FakeServer()
-        server.enqueue(code = 302, location = "https://passport2.chaoxing.com/login")
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
-        assertEquals(1, server.requests.size)
-
-        server.enqueue(code = 403)
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
-        assertEquals(2, server.requests.size)
-    }
-
-    @Test
-    fun `preSign pc failure falls back to legacy preSign and maps legacy replies`(): Unit = runBlocking {
-        val server = FakeServer()
-        server.enqueue(code = 500)
-        server.enqueue(body = "success")
-        val ok = newClient(server).preSign("c", "1001", "111", "222", "123456") as SignFetchResult.Ok<String>
-        assertEquals("success", ok.data)
-        assertEquals(2, server.requests.size)
-        val legacyUrl = server.requests[1].url.toString()
-        assertTrue(legacyUrl.startsWith("https://mobilelearn.chaoxing.com/newsign/preSign?"))
-        assertTrue(legacyUrl.contains("courseId=111&classId=222&activePrimaryId=123456"))
-        assertTrue(legacyUrl.contains("uid=1001&ut=s"))
-
-        // 网络异常也兜底旧入口
-        val s2 = FakeServer()
-        s2.enqueue(throwIo = "timeout")
-        s2.enqueue(body = "1")
-        assertTrue(newClient(s2).preSign("c", "1", "11", "22", "123456") is SignFetchResult.Ok)
-        assertEquals(2, s2.requests.size)
-
-        // 旧入口未登录短文本 / HTML 登录页 / WAF HTML / 已结束
-        server.enqueue(code = 500)
-        server.enqueue(body = "请先登录")
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
-
-        server.enqueue(code = 500)
-        server.enqueue(body = "<html><head><title>用户登录</title></head></html>")
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
-
-        server.enqueue(code = 500)
-        server.enqueue(body = "<html><head><title>安全验证</title></head></html>")
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.ParseFailed)
-
-        server.enqueue(code = 500)
+        // 迟到宽限期保护：预签文本回「不在签到时间」也不提前掐死，交给 submitSign 真实回包裁定
+        server.enqueue(body = nativeSessionReply())
         server.enqueue(body = "不在签到时间")
-        assertTrue(newClient(server).preSign("c", "1", "11", "22", "123456") is SignFetchResult.Ended)
+        assertTrue(newClient(server).preSign("c", "1001", "111", "222", "123456") is SignFetchResult.Ok)
+    }
+
+    @Test
+    fun `preSign stops on need login rate limit and network failure`(): Unit = runBlocking {
+        val s1 = FakeServer()
+        s1.enqueue(code = 500) // userLogin4Uname 失败不阻断后续预签
+        s1.enqueue(code = 401)
+        assertTrue(newClient(s1).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
+
+        val s2 = FakeServer()
+        s2.enqueue(code = 500)
+        s2.enqueue(code = 302, location = "https://passport2.chaoxing.com/login")
+        assertTrue(newClient(s2).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
+
+        val s3 = FakeServer()
+        s3.enqueue(code = 500)
+        s3.enqueue(body = "<html><head><title>用户登录</title></head></html>")
+        assertTrue(newClient(s3).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
+
+        val s4 = FakeServer()
+        s4.enqueue(code = 500)
+        s4.enqueue(body = "请先登录")
+        assertTrue(newClient(s4).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
+
+        val s5 = FakeServer()
+        s5.enqueue(code = 500)
+        s5.enqueue(body = "您已被限制访问")
+        assertTrue(newClient(s5).preSign("c", "1", "11", "22", "123456") is SignFetchResult.RateLimited)
+
+        val s6 = FakeServer()
+        s6.enqueue(body = "{\"result\":0}")
+        s6.enqueue(throwIo = "timeout")
+        s6.enqueue(throwIo = "timeout")
+        assertTrue(newClient(s6).preSign("c", "1", "11", "22", "123456") is SignFetchResult.NetworkError)
+    }
+
+    @Test
+    fun `preSign invalid input rejected without requests`(): Unit = runBlocking {
+        val server = FakeServer()
+        assertTrue(newClient(server).preSign("", "1", "11", "22", "123456") is SignFetchResult.NeedLogin)
+        assertTrue(newClient(server).preSign("c", "1", "11", "22", "abc") is SignFetchResult.Rejected)
+        assertTrue(server.requests.isEmpty())
     }
 
     // ───────────────────────── 反作弊上报链 ─────────────────────────
@@ -406,30 +509,87 @@ class XuexitongSignClientTest {
     )
 
     @Test
-    fun `submitSign location submit sends expected params once`(): Unit = runBlocking {
+    fun `submitSign location submit posts signed native form with refreshed session`(): Unit = runBlocking {
         val server = FakeServer()
+        server.enqueue(
+            body = nativeSessionReply(name = "董芝光", cid = "cid-test-1", sc = "sc-test-1"),
+            setCookies = listOf("vc3=bound_vc3; Path=/; Domain=.chaoxing.com"),
+        )
         server.enqueue(body = "success")
         val client = newClient(server)
-        val ok = submit(client) as SignFetchResult.Ok<SignReply>
+        val ok = submit(client, latitude = "34.823293", longitude = "113.542222") as SignFetchResult.Ok<SignReply>
         assertTrue(ok.data.ok)
         assertEquals("success", ok.data.serverText)
-        assertEquals(1, server.requests.size)
-        val req = server.requests[0]
-        val url = req.url.toString()
-        assertTrue(url.startsWith("https://mobilelearn.chaoxing.com/pptSign/stuSignajax?"))
-        assertTrue(url.contains("activeId=123456"))
-        assertTrue(url.contains("uid=1001"))
-        assertTrue(url.contains("courseId=111"))
-        assertTrue(url.contains("classId=222"))
-        assertTrue(url.contains("address=%E6%B5%8B%E8%AF%95%E5%9C%B0%E5%9D%80"))
-        assertTrue(url.contains("latitude=30.500000"))
-        assertTrue(url.contains("longitude=114.300000"))
-        assertTrue(url.contains("fid=900"))
-        assertTrue(url.contains("appType=15&ifTiJiao=1"))
-        assertFalse(url.contains("clientip="))
-        assertEquals(XuexitongSignRules.NATIVE_UA, req.header("User-Agent"))
-        assertEquals("https://mobilelearn.chaoxing.com/", req.header("Referer"))
-        assertEquals("_uid=1001; fid=900", req.header("Cookie"))
+        assertEquals(2, server.requests.size)
+        assertEquals(XuexitongSignRules.URL_USER_LOGIN_4U, server.requests[0].url.toString())
+
+        val req = server.requests[1]
+        assertEquals("POST", req.method)
+        assertEquals("https://mobilelearn.chaoxing.com/pptSign/stuSignajax", req.url.toString())
+        assertTrue(req.header("User-Agent").orEmpty().startsWith("Dalvik/"))
+        assertTrue(req.header("User-Agent").orEmpty().contains("(schild:"))
+        assertEquals(XuexitongSignRules.locationSignReferer("123456"), req.header("Referer"))
+        assertTrue(req.header("Cookie").orEmpty().contains("vc3=bound_vc3"))
+        assertTrue(req.header("Cookie").orEmpty().contains("_uid=1001"))
+
+        val f = formMap(req)
+        assertEquals("董芝光", f["name"])
+        assertEquals("测试地址", f["address"])
+        assertEquals("123456", f["activeId"])
+        assertEquals("111", f["courseId"])
+        assertEquals("1001", f["uid"])
+        assertEquals("", f["clientip"])
+        assertEquals("34.823293", f["latitude"])
+        assertEquals("113.542222", f["longitude"])
+        assertEquals("0", f["fid"])
+        assertEquals("15", f["appType"])
+        assertEquals("1", f["ifTiJiao"])
+        assertEquals("-1", f["vpProbability"])
+        assertEquals("0", f["ifCFP"])
+        assertTrue(!f["deviceCode"].isNullOrBlank())
+
+        val locStr = f["locationResult"].orEmpty()
+        val locJson = kotlinx.serialization.json.Json.parseToJsonElement(locStr) as kotlinx.serialization.json.JsonObject
+        val signCfg = locJson["signConfig"] as kotlinx.serialization.json.JsonObject
+        val cxtime = signCfg["cxtime"]!!.toString().trim('"')
+        val expectedLoc = XuexitongSignRules.buildLocationResult(
+            "cid-test-1", cxtime, "34.823293", "113.542222", "测试地址", "sc-test-1",
+        )
+        assertEquals(expectedLoc, locStr)
+    }
+
+    @Test
+    fun `submitSign location submit maps server ended and locationAuth error without fake success`(): Unit = runBlocking {
+        // 预签缓存原生会话后，submitSign 直接复用（不再重复 userLogin4Uname）
+        val server = FakeServer()
+        server.enqueue(body = nativeSessionReply(), setCookies = listOf("vc3=v2; Path=/"))
+        server.enqueue(body = "<html><title>签到</title></html>")
+        val client = newClient(server)
+        assertTrue(client.preSign("_uid=1001; fid=900", "1001", "111", "222", "123456") is SignFetchResult.Ok)
+        assertEquals(2, server.requests.size)
+
+        server.enqueue(body = "签到已结束")
+        val ended = submit(client)
+        assertTrue(ended is SignFetchResult.Ended)
+        assertEquals(3, server.requests.size) // 复用缓存，未再调 userLogin4Uname
+
+        server.enqueue(body = "success2")
+        assertTrue(submit(client) is SignFetchResult.Ended)
+        assertEquals(4, server.requests.size)
+
+        server.enqueue(body = "locationAuthError_LCR004")
+        val authErr = submit(client)
+        assertTrue(authErr is SignFetchResult.Rejected)
+        assertTrue((authErr as SignFetchResult.Rejected).message.contains("位置防伪鉴权未通过"))
+        assertEquals(5, server.requests.size)
+
+        // 未做预签直接提交，但设备参数接口失败时不盲发提交请求
+        val sFail = FakeServer()
+        sFail.enqueue(code = 500)
+        sFail.enqueue(code = 500)
+        val failed = submit(newClient(sFail))
+        assertTrue(failed is SignFetchResult.ParseFailed)
+        assertEquals(1, sFail.requests.size) // userLogin4Uname HTTP 500 未打 stuSignajax，直接安全中止
     }
 
     @Test
@@ -466,7 +626,7 @@ class XuexitongSignClientTest {
         server.enqueue(body = "<html><head><title>安全验证</title></head><body>验证</body></html>")
         server.enqueue(body = "签到成功")
         val client = newClient(server)
-        val ok = submit(client, name = "张三") as SignFetchResult.Ok<SignReply>
+        val ok = submit(client, kind = SignKind.LOCATION_NO_SUBMIT, name = "张三") as SignFetchResult.Ok<SignReply>
         assertTrue(ok.data.ok)
         assertEquals(2, server.requests.size)
         assertTrue(server.requests[0].url.toString().contains("name=%E5%BC%A0%E4%B8%89"))
@@ -481,18 +641,18 @@ class XuexitongSignClientTest {
         // 去 name 重试后仍是 WAF HTML → ParseFailed，只重试一次
         server.enqueue(body = "<html><head><title>安全验证</title></head></html>")
         server.enqueue(body = "<html><head><title>安全验证</title></head></html>")
-        assertTrue(submit(client, name = "张三") is SignFetchResult.ParseFailed)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT, name = "张三") is SignFetchResult.ParseFailed)
         assertEquals(2, server.requests.size)
 
         // 无 name 时登录页 HTML → NeedLogin
         server.enqueue(body = "<html><head><title>用户登录</title></head></html>")
-        assertTrue(submit(client, name = "") is SignFetchResult.NeedLogin)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT, name = "") is SignFetchResult.NeedLogin)
         assertEquals(3, server.requests.size)
 
         // 第一次是登录页 HTML，去 name 重试后成功 → Ok
         server.enqueue(body = "<html><head><title>用户登录</title></head></html>")
         server.enqueue(body = "success")
-        assertTrue(submit(client, name = "张三") is SignFetchResult.Ok)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT, name = "张三") is SignFetchResult.Ok)
         assertEquals(5, server.requests.size)
     }
 
@@ -502,24 +662,24 @@ class XuexitongSignClientTest {
         val client = newClient(server)
 
         server.enqueue(body = "请先登录")
-        assertTrue(submit(client) is SignFetchResult.NeedLogin)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT) is SignFetchResult.NeedLogin)
 
         server.enqueue(body = "您已被限制访问")
-        assertTrue(submit(client) is SignFetchResult.RateLimited)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT) is SignFetchResult.RateLimited)
 
         server.enqueue(code = 302, location = "https://passport2.chaoxing.com/login")
-        assertTrue(submit(client) is SignFetchResult.NeedLogin)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT) is SignFetchResult.NeedLogin)
 
         server.enqueue(code = 302, location = "https://example.com/other")
-        val redir = submit(client) as SignFetchResult.NetworkError
+        val redir = submit(client, kind = SignKind.LOCATION_NO_SUBMIT) as SignFetchResult.NetworkError
         assertTrue(redir.message.contains("重定向"))
 
         server.enqueue(code = 403)
-        assertTrue(submit(client) is SignFetchResult.NeedLogin)
+        assertTrue(submit(client, kind = SignKind.LOCATION_NO_SUBMIT) is SignFetchResult.NeedLogin)
 
         val before = server.requests.size
         server.enqueue(throwIo = "timeout")
-        val timeout = submit(client) as SignFetchResult.NetworkError
+        val timeout = submit(client, kind = SignKind.LOCATION_NO_SUBMIT) as SignFetchResult.NetworkError
         assertTrue(timeout.message.contains("timeout"))
         assertEquals(1, server.requests.size - before) // sign 超时不重试
     }

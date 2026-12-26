@@ -85,6 +85,8 @@ data class PickupPackage(
     val detail: PickupDetail? = null,
     /** 上次按单号查驿站取件码的时间；查不到时用于「暂未入库」标记与每日重查节流 */
     val codeCheckedAt: Long? = null,
+    /** 上次对「有取件码的待取件件」复核是否已取件的时间（独立节流，不影响「暂未入库」UI 标记） */
+    val pickedCheckedAt: Long? = null,
 )
 
 /** 按运单号查驿站的结果（菜鸟等）：取件码 / 驿站 / 是否已取件。 */

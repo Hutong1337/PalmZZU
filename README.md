@@ -6,7 +6,7 @@
 [![Release](https://img.shields.io/github/v/release/Hutong1337/PalmZZU?style=flat&label=release)](https://github.com/Hutong1337/PalmZZU/releases)
 [![Android](https://img.shields.io/badge/Android-12%2B-3ddc84?style=flat&logo=android&logoColor=white)](#构建)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7f52ff?style=flat&logo=kotlin&logoColor=white)](#技术栈)
-[![Tests](https://img.shields.io/badge/unit%20tests-1359-brightgreen?style=flat)](#构建)
+[![Tests](https://img.shields.io/badge/unit%20tests-1385-brightgreen?style=flat)](#构建)
 
 > ⚠️ PalmZZU **永久免费、永久开源**：所有实际功能对所有人完全开放，没有功能限制、次数限制或试用期；
 > 仅开放**自愿赞助**，赞助不改变任何功能，也不改变任何其他用户的使用体验（与郑州大学官方无关）。
@@ -124,6 +124,12 @@
 
 ## 更新记录
 
+**1.2.15（2026-12-26）**
+
+这一版修复了快递已取件后状态不同步的问题，已取件包裹会自动转为「已签收」；改进了学习通定位签到，按官方客户端校验方式提交位置，修复签到前误报「活动已结束」和部分活动无法提交；签到结果改为以个人考勤为准，已过期回包不再误报成功；签到地址改为按坐标自动解析街道地址，本机地点备注不再上传，活动列表也会正确显示「进行中 / 已结束」。
+
+完整历史版本见 [CHANGELOG.md](CHANGELOG.md)。
+
 **1.2.14（2026-12-21）**
 
 这一版新增「任务」系统与首页「现在先做」卡片，支持学习目标拆步骤、生活随手记、任务提醒与拖拽排序；新增考试信息同步，可把当前学期考试安排显示在课表；改进了「检查一下」与搜题（三种模式、可拖拽浮层和简评 / 详解），学习通定位签到支持获取当前位置与常用地点一键填入；快递取件支持自动识别快递公司、自动补全取件码，并新增「调试与反馈」分组与加入 QQ 群入口。
@@ -154,7 +160,7 @@
 关掉后手动入口照常能查、能下。
 
 手动安装：到 [Releases](https://github.com/Hutong1337/PalmZZU/releases) 下载
-`PalmZZU-<版本号>.apk`（当前为 `1.2.14`）安装即可（Android 12 / API 31 及以上）。
+`PalmZZU-<版本号>.apk`（当前为 `1.2.15`）安装即可（Android 12 / API 31 及以上）。
 
 - 装在手机上会走系统的"未知来源应用"授权；Flyme / MIUI 这类系统还需要在
   「设置 → 应用 → 权限」里给文件管理器或浏览器放行"安装未知应用"。

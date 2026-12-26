@@ -59,6 +59,17 @@ object XuexitongCoordinates {
         return gcj02ToBd09(gLat, gLon)
     }
 
+    /** BD-09 → GCJ-02（反地理编码接口入参用），返回 `lat to lon`。 */
+    fun bd09ToGcj02(lat: Double, lon: Double): Pair<Double, Double> {
+        val x = lon - 0.0065
+        val y = lat - 0.006
+        val z = sqrt(x * x + y * y) - 0.00002 * sin(y * X_PI)
+        val theta = atan2(y, x) - 0.000003 * cos(x * X_PI)
+        val gcjLon = z * cos(theta)
+        val gcjLat = z * sin(theta)
+        return gcjLat to gcjLon
+    }
+
     /** 转成学习通表单常用的纯数字文本：保留 6 位小数、固定英文小数点。 */
     fun format(lat: Double, lon: Double): Pair<String, String> =
         fmt(lat) to fmt(lon)

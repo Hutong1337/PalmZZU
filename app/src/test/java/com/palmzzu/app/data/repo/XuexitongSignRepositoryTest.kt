@@ -1,5 +1,7 @@
 package com.palmzzu.app.data.repo
 
+import com.palmzzu.app.domain.xuexitong.AttendState
+import com.palmzzu.app.domain.xuexitong.AttendStatus
 import com.palmzzu.app.data.xuexitong.XuexitongSessionSource
 import com.palmzzu.app.data.xuexitong.XuexitongSignGateway
 import com.palmzzu.app.domain.xuexitong.LocationSignRequest
@@ -22,8 +24,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 定位签到仓库：假网关 + 假会话，钉住零请求门控、防连点、流程顺序、抖动与两路对照。 */
+/** 定位签到仓库：假网关 + 假会话，钉住零请求门控、防连点、反解析地址、考勤核验、流程顺序与抖动。 */
 class XuexitongSignRepositoryTest {
+
+    private companion object {
+        val SIGNED_1 = AttendStatus(AttendState.SIGNED, 1)
+        val NOT_SIGNED_0 = AttendStatus(AttendState.NOT_SIGNED, 0)
+    }
 
     private class FakeSession(
         var cookie: String? = "_uid=1001; fid=900; uf=abc",
@@ -69,6 +76,10 @@ class XuexitongSignRepositoryTest {
         var antiCheatResult: SignFetchResult<String> = SignFetchResult.Ok("code 已上报")
         var signResult: SignFetchResult<SignReply> = SignFetchResult.Ok(SignReply(true, "success"))
         var preSignGate: CompletableDeferred<Unit>? = null
+        var geoResult: SignFetchResult<String> = SignFetchResult.Ok("中国河南省郑州市中原区沟赵乡湖滨路")
+        var preAttendResult: SignFetchResult<AttendStatus> = SignFetchResult.Ok(NOT_SIGNED_0)
+        val postAttendResults = ArrayDeque<SignFetchResult<AttendStatus>>()
+        var postAttendDefault: SignFetchResult<AttendStatus> = SignFetchResult.Ok(SIGNED_1)
 
         var coursesCalls = 0
         var activeInfoCalls = 0
@@ -76,6 +87,9 @@ class XuexitongSignRepositoryTest {
         var preSignCalls = 0
         var antiCheatCalls = 0
         var signCalls = 0
+        var geoCalls = 0
+        var attendCalls = 0
+        val geoArgs = mutableListOf<Pair<String, String>>()
         val signCallsLog = mutableListOf<SignCall>()
         val activeListArgs = mutableListOf<Pair<String, String>>()
         val preSignArgs = mutableListOf<Triple<String, String, String>>()
@@ -98,6 +112,32 @@ class XuexitongSignRepositoryTest {
             activeListCalls++
             activeListArgs += courseId to classId
             return activeListResult
+        }
+
+        private var needPreCheck = true
+
+        override suspend fun fetchAttendStatus(cookies: String, activeId: String): SignFetchResult<AttendStatus> {
+            attendCalls++
+            return if (needPreCheck) {
+                needPreCheck = false
+                preAttendResult
+            } else {
+                postAttendResults.removeFirstOrNull() ?: postAttendDefault
+            }
+        }
+
+        override suspend fun reverseGeocodeAddress(
+            latitude: String,
+            longitude: String,
+        ): SignFetchResult<String> {
+            geoCalls++
+            needPreCheck = true
+            geoArgs += latitude to longitude
+            return geoResult
+        }
+
+        fun nextFlow() {
+            needPreCheck = true
         }
 
         override suspend fun preSign(
@@ -144,8 +184,14 @@ class XuexitongSignRepositoryTest {
     private fun repo(
         client: FakeClient,
         session: FakeSession,
+        delays: MutableList<Long> = mutableListOf(),
         jitter: (Double, Double) -> Pair<String, String> = { _, _ -> "30.500100" to "114.300100" },
-    ) = XuexitongSignRepository(client = client, session = session, jitterShift = jitter)
+    ) = XuexitongSignRepository(
+        client = client,
+        session = session,
+        jitterShift = jitter,
+        sleepMs = { delays += it },
+    )
 
     private fun request(
         activeId: String = "https://x.test/sign?activeId=123456",
@@ -205,7 +251,7 @@ class XuexitongSignRepositoryTest {
         assertTrue(flow is SignFlowResult.Stopped && flow.reason == SignStopReason.NOT_READY)
         assertTrue((flow as SignFlowResult.Stopped).message.contains("还没连接"))
         assertEquals(0, client.coursesCalls + client.activeInfoCalls + client.activeListCalls +
-            client.preSignCalls + client.antiCheatCalls + client.signCalls)
+            client.preSignCalls + client.antiCheatCalls + client.signCalls + client.geoCalls + client.attendCalls)
         assertTrue(session.markExpiredCalls.isEmpty())
         assertFalse(repo.submitting.value)
 
@@ -256,23 +302,23 @@ class XuexitongSignRepositoryTest {
             assertEquals(114.3, lon, 1e-9)
             "30.500100" to "114.300100"
         }
-        client.activeListResult = SignFetchResult.Ok(listOf(SignActivity(id = "123456", status = "已签到")))
-
         val result = repo.submitLocationSign(request()) as SignFlowResult.Finished
         assertEquals(SignVerdict.CONFIRMED, result.verdict)
         assertEquals(SignKind.LOCATION_SUBMIT, result.kind)
         assertEquals("123456", result.activeId)
         assertTrue(result.note.contains("已确认签上"))
         assertEquals("已签到", result.statusAfter)
-        assertEquals("待签到", result.statusBefore)
+        assertEquals("未签到", result.statusBefore)
         assertTrue(result.replyOk)
         assertEquals(1, jitterCalls)
 
         assertEquals(1, client.preSignCalls)
         assertEquals(1, client.antiCheatCalls)
         assertEquals(1, client.signCalls)
-        assertEquals(1, client.activeListCalls)
-        assertEquals(listOf("111" to "222"), client.activeListArgs)
+        assertEquals(0, client.activeListCalls)
+        assertEquals(2, client.attendCalls)
+        assertEquals(1, client.geoCalls)
+        assertEquals(listOf("30.500100" to "114.300100"), client.geoArgs)
         assertEquals(Triple("111", "222", "123456"), client.preSignArgs[0])
 
         val call = client.signCallsLog[0]
@@ -283,7 +329,7 @@ class XuexitongSignRepositoryTest {
         assertEquals("222", call.classId)
         assertEquals("123456", call.activeId)
         assertEquals(SignKind.LOCATION_SUBMIT, call.kind)
-        assertEquals("测试地址", call.address)
+        assertEquals("中国河南省郑州市中原区沟赵乡湖滨路", call.address)
         assertEquals("30.500100", call.latitude)
         assertEquals("114.300100", call.longitude)
         assertFalse(repo.submitting.value)
@@ -293,7 +339,6 @@ class XuexitongSignRepositoryTest {
     @Test
     fun `jitter off keeps original coordinates and no submit kind clears coords`(): Unit = runTest {
         val client = FakeClient()
-        client.activeListResult = SignFetchResult.Ok(listOf(SignActivity(id = "123456", status = "已签到")))
         var jitterCalls = 0
         val repo = repo(client, FakeSession()) { _, _ ->
             jitterCalls++
@@ -304,13 +349,16 @@ class XuexitongSignRepositoryTest {
         assertEquals(0, jitterCalls)
         assertEquals("30.5", client.signCallsLog[0].latitude)
         assertEquals("114.3", client.signCallsLog[0].longitude)
-        assertEquals("测试地址", client.signCallsLog[0].address)
+        assertEquals("中国河南省郑州市中原区沟赵乡湖滨路", client.signCallsLog[0].address)
+        assertEquals("30.5" to "114.3", client.geoArgs[0])
 
+        client.nextFlow()
         val noSubmit = repo.submitLocationSign(
             request(kind = SignKind.LOCATION_NO_SUBMIT, address = "X", latitude = "30.5", longitude = "114.3", jitter = true),
         )
         assertTrue(noSubmit is SignFlowResult.Finished)
         assertEquals(0, jitterCalls)
+        assertEquals(1, client.geoCalls)
         val call = client.signCallsLog[1]
         assertEquals(SignKind.LOCATION_NO_SUBMIT, call.kind)
         assertEquals("", call.address)
@@ -319,50 +367,112 @@ class XuexitongSignRepositoryTest {
     }
 
     @Test
-    fun `unconfirmed when reply ok but list not signed or verify fails`(): Unit = runTest {
+    fun `geocode failure aborts before any chaoxing write and never falls back to remark`(): Unit = runTest {
         val client = FakeClient()
-        val session = FakeSession()
-        val repo = repo(client, session)
-        client.signResult = SignFetchResult.Ok(SignReply(true, "success"))
-        client.activeListResult = SignFetchResult.Ok(listOf(SignActivity(id = "123456", status = "待签到")))
-        val notSigned = repo.submitLocationSign(request()) as SignFlowResult.Finished
-        assertEquals(SignVerdict.UNCONFIRMED, notSigned.verdict)
-        assertTrue(notSigned.note.contains("不算签上"))
-        assertFalse(com.palmzzu.app.domain.xuexitong.XuexitongSignRules.counts(notSigned.verdict))
+        client.geoResult = SignFetchResult.ParseFailed("地址解析失败：此key每日调用量已达到上限")
+        val repo = repo(client, FakeSession())
 
-        // 列表查不到（没这条活动）→ UNCONFIRMED
-        client.activeListResult = SignFetchResult.Ok(emptyList())
-        val missingRow = repo.submitLocationSign(request()) as SignFlowResult.Finished
-        assertEquals(SignVerdict.UNCONFIRMED, missingRow.verdict)
-        assertEquals("", missingRow.statusAfter)
-
-        // 验证列表网络失败 → 保守 UNCONFIRMED，不宣称成功
-        client.activeListResult = SignFetchResult.NetworkError("网络异常（timeout）")
-        val net = repo.submitLocationSign(request()) as SignFlowResult.Finished
-        assertEquals(SignVerdict.UNCONFIRMED, net.verdict)
-        assertEquals("", net.statusAfter)
-
-        // 验证列表需要重登 → 标记过期，仍按两路对照给 UNCONFIRMED
-        client.activeListResult = SignFetchResult.NeedLogin("重新登录")
-        val relogin = repo.submitLocationSign(request()) as SignFlowResult.Finished
-        assertEquals(SignVerdict.UNCONFIRMED, relogin.verdict)
-        assertTrue(session.expired)
-        assertEquals(SignSessionState.EXPIRED, repo.sessionState.value)
+        val res = repo.submitLocationSign(request(address = "北2306（人机）")) as SignFlowResult.Rejected
+        assertTrue(res.message.contains("此key每日调用量已达到上限"))
+        assertEquals(1, client.geoCalls)
+        assertEquals(0, client.attendCalls)
+        assertEquals(0, client.preSignCalls)
+        assertEquals(0, client.antiCheatCalls)
+        assertEquals(0, client.signCalls)
     }
 
     @Test
-    fun `already and failed verdicts come from reply and list`(): Unit = runTest {
+    fun `pre check already signed skips write and pre check login or rate limit stops`(): Unit = runTest {
+        val client = FakeClient()
+        client.preAttendResult = SignFetchResult.Ok(SIGNED_1)
+        val repo = repo(client, FakeSession())
+        val already = repo.submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.ALREADY, already.verdict)
+        assertTrue(already.note.contains("本次未重复提交"))
+        assertEquals(0, client.preSignCalls)
+        assertEquals(0, client.signCalls)
+
+        val c2 = FakeClient()
+        c2.preAttendResult = SignFetchResult.RateLimited("限流")
+        val rate = repo(c2, FakeSession()).submitLocationSign(request()) as SignFlowResult.Stopped
+        assertEquals(SignStopReason.RATE_LIMITED, rate.reason)
+        assertEquals(0, c2.signCalls)
+
+        val s3 = FakeSession()
+        val c3 = FakeClient()
+        c3.preAttendResult = SignFetchResult.NeedLogin("重新登录")
+        val login = repo(c3, s3).submitLocationSign(request()) as SignFlowResult.Stopped
+        assertEquals(SignStopReason.NEED_LOGIN, login.reason)
+        assertEquals(0, c3.signCalls)
+        assertTrue(s3.expired)
+    }
+
+    @Test
+    fun `unconfirmed when reply ok but attend info still not signed or verify fails`(): Unit = runTest {
+        val client = FakeClient()
+        val session = FakeSession()
+        val delays = mutableListOf<Long>()
+        val repo = repo(client, session, delays)
+        client.signResult = SignFetchResult.Ok(SignReply(true, "success"))
+        client.postAttendDefault = SignFetchResult.Ok(NOT_SIGNED_0)
+        val notSigned = repo.submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.UNCONFIRMED, notSigned.verdict)
+        assertTrue(notSigned.note.contains("未签到"))
+        assertEquals("未签到", notSigned.statusAfter)
+        assertEquals(4, client.attendCalls)
+        assertEquals(listOf(800L, 1500L), delays)
+        assertFalse(com.palmzzu.app.domain.xuexitong.XuexitongSignRules.counts(notSigned.verdict))
+
+        // 先返回未签到，重查后变已签到 → CONFIRMED
+        val c2 = FakeClient()
+        val delays2 = mutableListOf<Long>()
+        c2.postAttendResults.addLast(SignFetchResult.Ok(NOT_SIGNED_0))
+        c2.postAttendResults.addLast(SignFetchResult.Ok(SIGNED_1))
+        val retryOk = repo(c2, FakeSession(), delays2).submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.CONFIRMED, retryOk.verdict)
+        assertEquals(listOf(800L), delays2)
+
+        // 核验网络失败 → 重查 3 次仍失败则保守 UNCONFIRMED 并展示失败原因
+        val c3 = FakeClient()
+        val delays3 = mutableListOf<Long>()
+        c3.postAttendDefault = SignFetchResult.NetworkError("网络异常（timeout）")
+        val net = repo(c3, FakeSession(), delays3).submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.UNCONFIRMED, net.verdict)
+        assertEquals("", net.statusAfter)
+        assertTrue(net.note.contains("考勤核验异常"))
+        assertTrue(net.note.contains("timeout"))
+        assertEquals(listOf(800L, 1500L), delays3)
+
+        // 核验解析失败（不重试网络错误以外的错误）→ 保守 UNCONFIRMED 并附原因
+        val c4 = FakeClient()
+        c4.postAttendDefault = SignFetchResult.ParseFailed("考勤状态回包格式无法识别")
+        val parse = repo(c4, FakeSession()).submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.UNCONFIRMED, parse.verdict)
+        assertTrue(parse.note.contains("考勤核验异常"))
+        assertEquals(2, c4.attendCalls) // 签前 1 + 签后首次 1
+
+        // 核验需要重登 → 标记过期，仍给 UNCONFIRMED
+        val s5 = FakeSession()
+        val c5 = FakeClient()
+        val repo5 = repo(c5, s5)
+        c5.postAttendDefault = SignFetchResult.NeedLogin("重新登录")
+        val relogin = repo5.submitLocationSign(request()) as SignFlowResult.Finished
+        assertEquals(SignVerdict.UNCONFIRMED, relogin.verdict)
+        assertTrue(s5.expired)
+        assertEquals(SignSessionState.EXPIRED, repo5.sessionState.value)
+    }
+
+    @Test
+    fun `already and failed verdicts come from reply and attendance`(): Unit = runTest {
         val client = FakeClient()
         val repo = repo(client, FakeSession())
 
         client.signResult = SignFetchResult.Ok(SignReply(false, "您已签到过了"))
-        client.activeListResult = SignFetchResult.Ok(emptyList())
         val already = repo.submitLocationSign(request()) as SignFlowResult.Finished
         assertEquals(SignVerdict.ALREADY, already.verdict)
         assertTrue(already.note.contains("之前就签过"))
 
         client.signResult = SignFetchResult.Ok(SignReply(false, "参数错误"))
-        client.activeListResult = SignFetchResult.Ok(listOf(SignActivity(id = "123456", status = "待签到")))
         val failed = repo.submitLocationSign(request()) as SignFlowResult.Finished
         assertEquals(SignVerdict.FAILED, failed.verdict)
         assertTrue(failed.note.contains("参数错误"))
@@ -440,7 +550,6 @@ class XuexitongSignRepositoryTest {
         val login = repo.submitLocationSign(request()) as SignFlowResult.Stopped
         assertEquals(SignStopReason.NEED_LOGIN, login.reason)
         assertEquals(1, client.signCalls)
-        assertEquals(0, client.activeListCalls)
         assertTrue(session.expired)
 
         val c2 = FakeClient()
@@ -488,7 +597,6 @@ class XuexitongSignRepositoryTest {
         val repo = repo(client, session)
         val gate = CompletableDeferred<Unit>()
         client.preSignGate = gate
-        client.activeListResult = SignFetchResult.Ok(listOf(SignActivity(id = "123456", status = "已签到")))
 
         val first = async { repo.submitLocationSign(request()) }
         runCurrent()

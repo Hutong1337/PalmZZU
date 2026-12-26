@@ -92,10 +92,10 @@ import com.palmzzu.app.ui.theme.AuiSpacing
  * 唯一入口：更多 → 校园服务 → 学习通签到。结构：
  * 1. 「今日签到」发现区：拉课程 → 选课 → 今日签到活动 → 点选自动填入并取签到要求；
  * 2. 签到信息卡：方式（提交位置 / 不提交位置）、签到要求解析、位置区（获取当前位置 /
- *    粘贴高德链接或坐标 / 常用地点与上次成功位置一键填入 / 手动改纬度经度地址）、
+ *    粘贴高德链接或坐标 / 常用地点与上次成功位置一键填入 / 手动改纬度经度与本机备注）、
  *    可折叠手动输入活动与课程 ID、坐标抖动开关（默认 ±8 米）；
  *    系统定位与高德坐标都会换算成学习通要的 BD-09，只会帮用户填表，不会自动提交；
- * 3. 结果卡：只认两路对照结论（CONFIRMED / UNCONFIRMED / ALREADY / FAILED），
+ * 3. 结果卡：只认服务器回包 + 学习通个人考勤核验结论（CONFIRMED / UNCONFIRMED / ALREADY / FAILED），
  *    UNCONFIRMED 明确写「不算签上」；签到前必弹二次确认。
  * 定位权限只在点「获取当前位置」时申请前台权限、仅用于本次签到；不写死学校坐标；
  * 未连接 / 失效 / 会话缺字段只引导去「作业系统 → 学习通」重登。
@@ -227,7 +227,7 @@ fun XuexitongSignScreen(
                     state.result?.let { ResultCard(it) }
                     Text(
                         text = "只支持定位签到，其他类型请在学习通 App 内完成；「获取当前位置」只在你点击后申请前台定位权限，" +
-                            "坐标按学习通使用的百度坐标（BD-09）换算；签到会真实提交到学习通，结果以「回包 + 签到列表」两路对照为准。",
+                            "坐标按学习通使用的百度坐标（BD-09）换算；签到地址按最终坐标自动解析为街道地址，结果以学习通个人考勤为准。",
                         style = AuiType.Meta,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -458,10 +458,11 @@ private fun ActivityRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (activity.status.isNotBlank()) {
+        val lifecycleLabel = XuexitongSignRules.activityLifecycleLabel(activity.status)
+        if (lifecycleLabel.isNotBlank()) {
             StatusPill(
-                text = if (activity.signed) "已签到" else activity.status,
-                tint = if (activity.signed) scheme.primary else scheme.onSurfaceVariant,
+                text = lifecycleLabel,
+                tint = scheme.onSurfaceVariant,
             )
         }
         Text(
@@ -767,9 +768,14 @@ private fun LocationInputSection(
         OutlinedTextField(
             value = state.address,
             onValueChange = vm::setAddress,
-            label = { Text("地址（可留空）") },
+            label = { Text("地点备注（仅本机用，可留空）") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "备注只在本机保存和显示；提交给学习通的地址会按最终坐标自动解析为街道地址，与学习通 App 一致。",
+            style = AuiType.Meta,
+            color = scheme.onSurfaceVariant,
         )
         TextButton(
             onClick = onSaveClick,
@@ -1060,7 +1066,7 @@ private fun ResultCard(result: SignFlowResult) {
                         )
                     }
                     Text(
-                        text = "两路对照：签前=${statusLabel(result.statusBefore)} · 签后=${statusLabel(result.statusAfter)}",
+                        text = "个人考勤核验：签前=${statusLabel(result.statusBefore)} · 签后=${statusLabel(result.statusAfter)}",
                         style = AuiType.Meta,
                         color = scheme.onSurfaceVariant,
                     )
@@ -1086,7 +1092,7 @@ private fun ResultCard(result: SignFlowResult) {
     }
 }
 
-private fun statusLabel(status: String): String = status.ifBlank { "未查到" }
+private fun statusLabel(status: String): String = status.ifBlank { "未核到" }
 
 private fun stopLabel(reason: SignStopReason): String = when (reason) {
     SignStopReason.NEED_LOGIN -> "需要重新登录"
@@ -1130,14 +1136,15 @@ private fun ConfirmSignDialog(
             SummaryRow("签到方式", state.kind.label)
             if (state.kind == SignKind.LOCATION_SUBMIT) {
                 SummaryRow("坐标（BD-09）", "${state.latitude.trim()}, ${state.longitude.trim()}")
-                SummaryRow("地址", XuexitongSignRules.normalizeAddress(state.address).ifBlank { "（未填）" })
+                SummaryRow("签到地址", "按最终坐标自动解析街道地址")
+                SummaryRow("本机备注（不上传）", XuexitongSignRules.normalizeAddress(state.address).ifBlank { "（无）" })
                 SummaryRow("坐标抖动", if (state.jitter) "开启（约 ±8 米内微调）" else "关闭")
             } else {
                 SummaryRow("位置", "不提交坐标与地址")
             }
         }
         Text(
-            text = "提交后会真实写入学习通签到记录，无法撤销；是否签上以「回包 + 签到列表」两路对照为准。",
+            text = "提交后会真实写入学习通签到记录，无法撤销；提交后自动核对学习通个人考勤，核到已签到才算签上。",
             style = AuiType.Meta,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp),
