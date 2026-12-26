@@ -337,7 +337,7 @@ PalmZZU 永久免费、永久开源，所有实际功能对所有人完全开放
 ## 致谢
 
 - [3beuml/ZZUPocket](https://github.com/3beuml/ZZUPocket) —— **本项目的上游**（MIT）：
-  PalmZZU 的架构、基础界面与大部分功能来自该项目，在其基础上二次创作
+  PalmZZU 的基础架构与部分功能来自该项目。
 
 接口协议（CAS 登录、教务 EAS、一卡通）参考了以下社区项目，均为 MIT 许可：
 
