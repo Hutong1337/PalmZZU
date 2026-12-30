@@ -87,7 +87,7 @@ class PickupGroupingTest {
             pickedAt = now - 100,
             trackingNo = "SF123",
             detail = PickupDetail(goodsName = "旧详情"),
-        )
+        ).copy(manualPicked = true)
         val incoming = pkg(id = "p1", status = PickupUiStatus.WAIT_PICKUP, updatedAt = now)
         val merged = PickupGrouping.mergePackage(existing, incoming)
         assertEquals(PickupUiStatus.PICKED, merged.status)
@@ -95,6 +95,27 @@ class PickupGroupingTest {
         assertEquals("SF123", merged.trackingNo)
         assertEquals("旧详情", merged.detail?.goodsName)
         assertEquals(now, merged.updatedAt)
+    }
+
+    @Test
+    fun `被平台回查误标为已签收的非手动件 可随平台待取件救回`() {
+        val wrongPicked = pkg(
+            id = "p1",
+            source = PickupSource.TAOBAO,
+            status = PickupUiStatus.PICKED,
+            pickedAt = now - 50,
+        ).copy(manualPicked = false)
+        val incoming = pkg(
+            id = "p1",
+            source = PickupSource.TAOBAO,
+            status = PickupUiStatus.WAIT_PICKUP,
+            code = "617-4-5403",
+            updatedAt = now,
+        )
+        val merged = PickupGrouping.mergePackage(wrongPicked, incoming)
+        assertEquals(PickupUiStatus.WAIT_PICKUP, merged.status)
+        assertEquals(null, merged.pickedAt)
+        assertEquals("617-4-5403", merged.code)
     }
 
     @Test

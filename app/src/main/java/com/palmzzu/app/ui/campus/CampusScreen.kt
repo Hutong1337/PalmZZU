@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
@@ -111,6 +112,8 @@ fun CampusScreen(
     onOpenAbout: () -> Unit = {},
     /** 更多 → 我要赞助：自愿赞助说明与订单号兑换 */
     onOpenSponsor: () -> Unit = {},
+    /** 更多 → 更新公告：最近 3 个版本的 App 内更新要点 */
+    onOpenReleaseNotes: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenWidgetSettings: () -> Unit = {},
     /** 有没有比本机新的版本：判定与弹窗都在 AppNav 统一做，这里只负责显示 */
@@ -310,6 +313,12 @@ fun CampusScreen(
                     },
                     onOpenSponsor,
                     trailingBadge = sponsorActive,
+                )
+                Entry(
+                    Icons.Filled.Campaign,
+                    "更新公告",
+                    "最近 3 个版本的更新内容",
+                    onOpenReleaseNotes,
                 )
                 // 有新 release 时副标题直接给出结论 + 图标红点；否则如实说清「会不会自动查」。
                 Entry(

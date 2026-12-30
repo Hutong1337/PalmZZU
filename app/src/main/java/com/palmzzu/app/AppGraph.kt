@@ -451,12 +451,18 @@ object AppGraph {
      * 快递取件平台适配器（拼多多 / 淘宝·菜鸟 / 顺丰）。
      * 适配器实现完成后在此装配；未装配的平台在账号页不提供登录入口，不影响本地提取。
      */
+    private val pddAntiContent: com.palmzzu.app.data.pickup.platform.pdd.PddAntiContent by lazy {
+        com.palmzzu.app.data.pickup.platform.pdd.PddAntiContent(appContext)
+    }
+
+    private val pddQrClient: com.palmzzu.app.data.pickup.platform.pdd.PddQrLoginClient by lazy {
+        com.palmzzu.app.data.pickup.platform.pdd.PddQrLoginClient(pddAntiContent)
+    }
+
     val pickupAdapters: Map<com.palmzzu.app.domain.pickup.PickupSource, com.palmzzu.app.data.pickup.platform.PlatformAdapter> by lazy {
         linkedMapOf(
             com.palmzzu.app.domain.pickup.PickupSource.PDD to
-                com.palmzzu.app.data.pickup.platform.pdd.PddAdapter(
-                    com.palmzzu.app.data.pickup.platform.pdd.PddAntiContent(appContext),
-                ),
+                com.palmzzu.app.data.pickup.platform.pdd.PddAdapter(pddAntiContent),
             com.palmzzu.app.domain.pickup.PickupSource.TAOBAO to
                 com.palmzzu.app.data.pickup.platform.taobao.TaobaoAdapter(),
             com.palmzzu.app.domain.pickup.PickupSource.SF to
@@ -478,6 +484,9 @@ object AppGraph {
             arrivalNotifier = pickupArrivalNotifier,
             clock = System::currentTimeMillis,
             scope = applicationScope,
+            sessionPrefs = appContext.getSharedPreferences("pickup_session_extra", Context.MODE_PRIVATE),
+            pddQrClient = pddQrClient,
+            loginCodeReader = com.palmzzu.app.data.pickup.sms.PddLoginCodeReader(appContext),
         )
     }
 

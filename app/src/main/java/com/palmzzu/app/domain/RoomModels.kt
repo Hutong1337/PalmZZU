@@ -169,8 +169,10 @@ object RoomOccupancyGrid {
     }
 
     /** "北1_101" → "北000001_000101"（数字补零到 6 位，长度一致才能正确比较） */
+    private val roomNumberRegex = Regex("\\d+")
+
     private fun sortKey(code: String): String =
-        code.replace(Regex("\\d+")) { m -> m.value.padStart(6, '0') }
+        code.replace(roomNumberRegex) { m -> m.value.padStart(6, '0') }
 
     /**
      * 按楼分组、组内按教室号排序。
@@ -187,7 +189,11 @@ object RoomOccupancyGrid {
             .sortedBy { (buildingId, _) -> order[buildingId] ?: Int.MAX_VALUE }
             .map { (_, list) ->
                 val name = list.first().buildingName
-                name to list.sortedWith(compareBy(byCode) { it.code })
+                // 每间教室只计算一次数字补零排序键，避免排序比较阶段 O(N log N) 次正则替换
+                val keyed = list.map { it to sortKey(it.code) }
+                    .sortedWith(compareBy({ it.second }, { it.first.code }))
+                    .map { it.first }
+                name to keyed
             }
     }
 }

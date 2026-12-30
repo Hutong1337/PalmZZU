@@ -41,9 +41,13 @@ import kotlinx.coroutines.isActive
 private const val WEB_UA =
     "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
 
+private const val DESKTOP_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+
 /**
  * 平台安全验证（WebView）弹窗：淘宝 login_check / 拼多多风控验证失败时展示官方 H5 页面，
  * 用户在页面内完成验证或登录，轮询到所需 Cookie 后自动回调 [onVerified]。
+ * 拼多多 psnl_verification 页在移动 UA 下会被风控隐藏内容，需用桌面 UA 渲染。
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -52,6 +56,9 @@ internal fun PickupWebVerificationDialog(
     busy: Boolean,
     onCancel: () -> Unit,
     onVerified: (Map<String, String>) -> Unit,
+    useDesktopUa: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val source = error.source
     val isPdd = source == PickupSource.PDD
@@ -94,6 +101,7 @@ internal fun PickupWebVerificationDialog(
         while (isActive) {
             val cookies = readPlatformCookies(hosts)
             if (required.all { !cookies[it].isNullOrBlank() }) {
+                CookieManager.getInstance().flush()
                 onVerified(cookies)
                 break
             }
@@ -160,7 +168,9 @@ internal fun PickupWebVerificationDialog(
                     settings.domStorageEnabled = true
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
-                    settings.userAgentString = WEB_UA
+                    settings.userAgentString = if (
+                        useDesktopUa || error.verificationUrl.contains("psnl_verification.html")
+                    ) DESKTOP_UA else WEB_UA
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     if (android.os.Build.VERSION.SDK_INT >= 21) {
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -179,7 +189,11 @@ internal fun PickupWebVerificationDialog(
                             request: WebResourceRequest?,
                             error: WebResourceError?,
                         ) {
-                            status = "页面加载失败，请检查网络或取消后重试"
+                            // 只关心主文档加载失败；页面内跳转 App 的自定义 scheme、统计脚本等子资源失败不影响验证
+                            val desc = error?.description?.toString().orEmpty()
+                            if (request?.isForMainFrame == true && !desc.contains("ERR_ABORTED")) {
+                                status = "页面加载失败（${desc.ifBlank { error?.errorCode.toString() }}），请检查网络或取消重试"
+                            }
                         }
 
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -196,6 +210,11 @@ internal fun PickupWebVerificationDialog(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.End,
         ) {
+            if (actionLabel != null && onAction != null) {
+                TextButton(onClick = onAction, enabled = !busy) {
+                    Text(actionLabel, style = AuiType.Meta)
+                }
+            }
             TextButton(onClick = onCancel, enabled = !busy) {
                 Text(if (busy) "正在完成登录…" else "取消")
             }

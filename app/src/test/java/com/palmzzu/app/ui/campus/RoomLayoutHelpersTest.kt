@@ -208,4 +208,32 @@ class RoomLayoutHelpersTest {
     fun `空节次列表返回空分组`() {
         assertEquals(emptyList<Pair<String, Int>>(), sessionGroups(emptyList(), emptyList()))
     }
+
+    @Test
+    fun `相邻同状态节次合并为时间段 空闲汇总文案准确`() {
+        val periods = listOf(
+            Period(1, "第1节", 800, 845, "MORNING", 0),
+            Period(2, "第2节", 855, 940, "MORNING", 0),
+            Period(3, "第3节", 1000, 1045, "MORNING", 0),
+            Period(4, "第4节", 1055, 1140, "MORNING", 0),
+            Period(5, "第5节", 1400, 1445, "AFTERNOON", 1),
+        )
+        // 1-2 空闲，3-4 有课，5 空闲
+        val occupied = listOf(false, false, true, true, false)
+        val segs = roomSegments(occupied, periods)
+        assertEquals(3, segs.size)
+        assertEquals("第1-2节", segs[0].unitLabel)
+        assertEquals("08:00", segs[0].startTime)
+        assertEquals("09:40", segs[0].endTime)
+        assertEquals(true, segs[0].free)
+        assertEquals("第3-4节", segs[1].unitLabel)
+        assertEquals(false, segs[1].free)
+        assertEquals("第5节", segs[2].unitLabel)
+
+        val summary = roomFreeSummary(occupied, periods)
+        assertEquals("空闲时段：第1-2节 08:00–09:40；第5节 14:00–14:45", summary)
+        assertEquals("全天无课，所有节次均可用", roomFreeSummary(List(5) { false }, periods))
+        assertEquals("今日所有节次均有课", roomFreeSummary(List(5) { true }, periods))
+        assertEquals("暂无节次时间数据", roomFreeSummary(emptyList(), emptyList()))
+    }
 }

@@ -78,7 +78,10 @@ object PickupGrouping {
      */
     fun mergePackage(existing: PickupPackage?, incoming: PickupPackage): PickupPackage {
         if (existing == null) return incoming
-        val localPicked = existing.status == PickupUiStatus.PICKED && existing.pickedAt != null
+        // 只有用户手动标的已取（或短信等本地件手动标记）才不因平台「待取件」回退；
+        // 历史被回查/误判自动置为 PICKED 的平台件，允许平台待取件把它救回来。
+        val localPicked = existing.status == PickupUiStatus.PICKED && existing.pickedAt != null &&
+            (existing.manualPicked || !existing.source.isPlatform)
         val keepLocalPicked = localPicked && incoming.status != PickupUiStatus.PICKED
         val resolvedCode = when {
             incoming.code.isNotBlank() && isValidPickupCode(incoming.code) -> incoming.code
@@ -111,6 +114,7 @@ object PickupGrouping {
                 incoming.codeCheckedAt ?: existing.codeCheckedAt
             },
             pickedCheckedAt = incoming.pickedCheckedAt ?: existing.pickedCheckedAt,
+            manualPicked = existing.manualPicked && (keepLocalPicked || incoming.status == PickupUiStatus.PICKED),
         )
     }
 

@@ -14,9 +14,11 @@ import com.palmzzu.app.domain.pickup.PickupError
 import com.palmzzu.app.domain.pickup.PickupLoginMode
 import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSource
+import com.palmzzu.app.domain.pickup.PickupTrackingRules
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.TrackPoint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,17 +42,47 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
 
     private val anti = antiContent
 
-    private suspend fun postApi(credential: PickupCredential, path: String, body: String): JsonObject {
-        var lastError: PickupError? = null
-        for (attempt in 0..1) {
-            try {
-                return postApiOnce(credential, path, body)
-            } catch (e: PickupError.RateLimited) {
-                lastError = e
-                if (attempt == 0) delay(2800L) else throw e
+    private suspend fun postApi(credential: PickupCredential, path: String, body: String): JsonObject =
+        gatedRequest(retryNetwork = true) { postApiOnce(credential, path, body) }
+
+    /**
+     * 拼多多接口串行闸门 + 最小间隔 + 指数退避重试。
+     *
+     * 依据：MaShangQu 实测多接口并发打拼多多会触发 54001 风控；这里全局串行并把间隔拉到 700ms。
+     * - 限流码（43001 等）：重试 1 次（间隔 2.8s），仍失败抛 RateLimited；
+     * - 网络异常（超时/断连）：最多自动重试 2 次（0.9s / 1.8s），仍失败抛 Network——绝不误判为掉登录；
+     * - 登录/发码请求 retryNetwork=false：绝不重发验证码或重放验证码提交。
+     */
+    private suspend fun <T> gatedRequest(retryNetwork: Boolean, block: suspend () -> T): T {
+        requestGate.lock()
+        var attempt = 0
+        try {
+            while (true) {
+                val since = System.currentTimeMillis() - lastApiAt
+                if (since < MIN_API_INTERVAL_MS) delay(MIN_API_INTERVAL_MS - since)
+                try {
+                    return block()
+                } catch (e: PickupError.RateLimited) {
+                    if (attempt == 0) {
+                        attempt++
+                        delay(RATE_LIMIT_BACKOFF_MS)
+                    } else {
+                        throw e
+                    }
+                } catch (e: PickupError.Network) {
+                    if (retryNetwork && attempt < MAX_NETWORK_RETRIES) {
+                        attempt++
+                        delay(NETWORK_BACKOFF_MS * attempt)
+                    } else {
+                        throw e
+                    }
+                } finally {
+                    lastApiAt = System.currentTimeMillis()
+                }
             }
+        } finally {
+            requestGate.unlock()
         }
-        throw lastError ?: PickupError.RateLimited(PickupSource.PDD)
     }
 
     private suspend fun postApiOnce(credential: PickupCredential, path: String, body: String): JsonObject {
@@ -58,17 +90,15 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         val token = credential.token
         if (token.isBlank()) throw PickupError.NeedsRelogin(PickupSource.PDD)
         val extra = credential.extra
-        val cookie = buildString {
-            append("PDDAccessToken=").append(token)
-            extra["pdd_user_id"]?.takeIf { it.isNotBlank() }?.let { append("; pdd_user_id=").append(it) }
-            (extra["pdd_user_uin"] ?: extra["pdd_uin"])?.takeIf { it.isNotBlank() }?.let { append("; pdd_user_uin=").append(it) }
-        }
+        val cookie = buildCookie(credential)
+        val pdduid = extra["pdd_user_id"]?.takeIf { it.isNotBlank() } ?: "0"
         val resp = try {
             pickupHttp(
-                url = "$PROXY_BASE$path?pdduid=0",
+                url = "$PROXY_BASE$path?pdduid=$pdduid",
                 method = "POST",
                 headers = mapOf(
                     "User-Agent" to WX_UA,
+                    "accesstoken" to token,
                     "Cookie" to cookie,
                     "anti-content" to antiContent,
                     "Referer" to "https://mobile.yangkeduo.com/",
@@ -80,7 +110,7 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             throw PickupError.Network(PickupSource.PDD, e)
         }
         if (resp.code == 401) throw PickupError.NeedsRelogin(PickupSource.PDD)
-        if (resp.code == 403) throw PickupError.Parse(PickupSource.PDD, "拼多多接口被风控拦截（HTTP 403），请稍后重试")
+        if (resp.code == 403) throw PickupError.RiskControl(PickupSource.PDD, "HTTP 403，接口被临时拦截")
         if (resp.code !in 200..299) throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
         val json = parseJsonObjectOrNull(resp.body)
             ?: throw PickupError.Parse(PickupSource.PDD, "响应非 JSON：${resp.body.take(120)}")
@@ -90,7 +120,10 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             "", "0" -> Unit
             "40001" -> throw PickupError.NeedsRelogin(PickupSource.PDD)
             "43001", "43002", "46001", "52001" -> throw PickupError.RateLimited(PickupSource.PDD)
-            "54001", "54002", "56001" -> throw PickupError.Parse(PickupSource.PDD, "需要完成拼多多验证：$msg ($err)")
+            "54001", "54002", "56001" -> throw PickupError.RiskControl(
+                PickupSource.PDD,
+                msg.ifBlank { "需要安全验证 ($err)" },
+            )
             else -> {
                 if (json.str("success") == "false" || err.isNotBlank()) {
                     if (isLoginError(err, msg)) throw PickupError.NeedsRelogin(PickupSource.PDD)
@@ -104,8 +137,18 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
     /** 只有明确的登录/token 失效才判掉线；避免把风控提示、普通业务失败误判为需要重新登录。 */
     private fun isLoginError(code: String, msg: String): Boolean {
         if (code == "40001") return true
+        if (msg.isBlank()) return false
         val text = msg.lowercase(Locale.ROOT)
         return PDD_LOGIN_KEYWORDS.any { text.contains(it) }
+    }
+
+    private fun buildCookie(credential: PickupCredential): String {
+        val extra = credential.extra
+        return buildString {
+            append("PDDAccessToken=").append(credential.token)
+            extra["pdd_user_id"]?.takeIf { it.isNotBlank() }?.let { append("; pdd_user_id=").append(it) }
+            (extra["pdd_user_uin"] ?: extra["pdd_uin"])?.takeIf { it.isNotBlank() }?.let { append("; pdd_user_uin=").append(it) }
+        }
     }
 
     private fun parseTime(raw: String?): Long? {
@@ -147,15 +190,8 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         return null
     }
 
-    private fun resolveStatus(code: Long?, desc: String?, desc2: String?, station: String?): PickupUiStatus {
-        val d = desc.orEmpty()
-        val d2 = desc2.orEmpty()
-        if (code == 500L || code == 50L || d.contains("签收") || d.contains("已取")) return PickupUiStatus.PICKED
-        if (!station.isNullOrBlank() || code == 400L || code == 40L || d.contains("待取") || d2.contains("待取") ||
-            d2.contains("代收") || d2.contains("驿站") || Regex("到达\\[([^\\]]+)\\]").containsMatchIn(d2)
-        ) return PickupUiStatus.WAIT_PICKUP
-        return if (code == 200L || code == 20L || code == 300L || code == 30L) PickupUiStatus.IN_TRANSIT else PickupUiStatus.IN_TRANSIT
-    }
+    private fun resolveStatus(code: Long?, desc: String?, desc2: String?, station: String?): PickupUiStatus =
+        pddResolveStatus(code, desc, desc2, station)
 
     private fun mapAssistantItem(o: JsonObject): PickupPackage? {
         val tracking = o.str("tracking_number")?.takeIf { it.isNotBlank() } ?: return null
@@ -221,7 +257,10 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         }
     }
 
-    private suspend fun postLogin(path: String, phone: String, code: String?): PddLoginPayload {
+    private suspend fun postLogin(path: String, phone: String, code: String?): PddLoginPayload =
+        gatedRequest(retryNetwork = false) { postLoginOnce(path, phone, code) }
+
+    private suspend fun postLoginOnce(path: String, phone: String, code: String?): PddLoginPayload {
         val antiContent = anti.generate()
         val body = JSONObject().apply {
             put("mobile", phone)
@@ -302,6 +341,7 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         val token = result.accessToken?.takeIf { it.isNotBlank() }
             ?: throw PickupError.LoginFailed("拼多多登录响应缺少登录凭证，请重试")
         val extra = LinkedHashMap<String, String>()
+        extra["phone"] = phone
         result.uid?.takeIf { it.isNotBlank() }?.let { extra["pdd_user_id"] = it }
         result.uin?.takeIf { it.isNotBlank() }?.let { extra["pdd_uin"] = it }
         return PickupCredential(PickupSource.PDD, token, extra, System.currentTimeMillis())
@@ -433,9 +473,12 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             ?: o.str("goods_name") ?: o.str("goods_title") ?: o.str("order_title") ?: "拼多多订单"
         val statusText = o.str("order_status_desc") ?: o.str("status_desc") ?: o.str("status_text").orEmpty()
         val status = when {
-            statusText.contains("签收") || statusText.contains("完成") -> PickupUiStatus.PICKED
-            statusText.contains("待收货") || statusText.contains("运输") ||
-                statusText.contains("派送") || statusText.contains("已发货") -> PickupUiStatus.IN_TRANSIT
+            // 「待签收」是已发货/到驿站待取，不是已签收；只认明确的已签收/完成
+            PickupTrackingRules.isPickedStatusText(statusText) || statusText.contains("交易成功") ||
+                (statusText.contains("完成") && !statusText.contains("未完成")) -> PickupUiStatus.PICKED
+            statusText.contains("待签收") || statusText.contains("待取") || statusText.contains("待收货") ||
+                statusText.contains("运输") || statusText.contains("派送") ||
+                statusText.contains("已发货") -> PickupUiStatus.IN_TRANSIT
             else -> PickupUiStatus.UNSHIPPED
         }
         val created = parseTime(
@@ -564,7 +607,10 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         }
     }
 
-    private suspend fun getApi(credential: PickupCredential, pathWithQuery: String): JsonObject {
+    private suspend fun getApi(credential: PickupCredential, pathWithQuery: String): JsonObject =
+        gatedRequest(retryNetwork = true) { getApiOnce(credential, pathWithQuery) }
+
+    private suspend fun getApiOnce(credential: PickupCredential, pathWithQuery: String): JsonObject {
         val token = credential.token
         if (token.isBlank()) throw PickupError.NeedsRelogin(PickupSource.PDD)
         val extra = credential.extra
@@ -574,12 +620,14 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             (extra["pdd_user_uin"] ?: extra["pdd_uin"])?.takeIf { it.isNotBlank() }?.let { append("; pdd_user_uin=").append(it) }
         }
         val sep = if ("?" in pathWithQuery) "&" else "?"
+        val pdduid = extra["pdd_user_id"]?.takeIf { it.isNotBlank() } ?: "0"
         val resp = try {
             pickupHttp(
-                url = "$PROXY_BASE$pathWithQuery${sep}pdduid=0",
+                url = "$PROXY_BASE$pathWithQuery${sep}pdduid=$pdduid",
                 method = "GET",
                 headers = mapOf(
                     "User-Agent" to WX_UA,
+                    "accesstoken" to token,
                     "Cookie" to cookie,
                     "Referer" to "https://mobile.yangkeduo.com/",
                     "Accept" to "application/json",
@@ -589,7 +637,7 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
             throw PickupError.Network(PickupSource.PDD, e)
         }
         if (resp.code == 401) throw PickupError.NeedsRelogin(PickupSource.PDD)
-        if (resp.code == 403) throw PickupError.Parse(PickupSource.PDD, "拼多多接口被风控拦截（HTTP 403），请稍后重试")
+        if (resp.code == 403) throw PickupError.RiskControl(PickupSource.PDD, "HTTP 403，接口被临时拦截")
         if (resp.code !in 200..299) throw PickupError.Network(PickupSource.PDD, java.io.IOException("HTTP ${resp.code}"))
         val json = parseJsonObjectOrNull(resp.body)
             ?: throw PickupError.Parse(PickupSource.PDD, "响应非 JSON：${resp.body.take(120)}")
@@ -597,6 +645,10 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
         val msg = json.str("error_msg").orEmpty()
         if (err.isNotBlank() && err != "0") {
             if (isLoginError(err, msg)) throw PickupError.NeedsRelogin(PickupSource.PDD)
+            when (err) {
+                "43001", "43002", "46001", "52001" -> throw PickupError.RateLimited(PickupSource.PDD)
+                "54001", "54002", "56001" -> throw PickupError.RiskControl(PickupSource.PDD, msg.ifBlank { "需要安全验证 ($err)" })
+            }
             throw PickupError.Parse(PickupSource.PDD, "$msg ($err)")
         }
         if (json.str("success") == "false") {
@@ -677,7 +729,39 @@ class PddAdapter(antiContent: PddAntiContent) : PlatformAdapter {
 
         private val PDD_LOGIN_KEYWORDS = listOf(
             "未登录", "请先登录", "请登录", "登录失效", "登录已失效", "登录过期",
-            "登录超时", "重新登录", "token失效", "token expired", "invalid token", "access_token",
+            "登录超时", "重新登录", "token失效", "token已失效", "token expired", "invalid token", "会话已过期",
         )
+        private val requestGate = Mutex()
+        @Volatile private var lastApiAt: Long = 0L
+        const val MIN_API_INTERVAL_MS = 700L
+        const val RATE_LIMIT_BACKOFF_MS = 2800L
+        const val NETWORK_BACKOFF_MS = 900L
+        const val MAX_NETWORK_RETRIES = 2
     }
+}
+
+/**
+ * 拼多多物流状态归一（status_type 参考 MaShangQu-APP 实测：200=运输中、400=待取件、500=已签收）：
+ * - 文案明确「已签收 / 已取件」优先判已签收（已用 isPickedStatusText 排除「待签收 / 未签收」）；
+ * - 驿站待取特征（驿站名、取件码、待取/代收文案、code=400）优先于 code=500，防止带旧文案误判；
+ * - 仅在无待取特征时按 code=500 判已签收。
+ */
+internal fun pddResolveStatus(
+    code: Long?,
+    desc: String?,
+    desc2: String?,
+    station: String?,
+): PickupUiStatus {
+    val d = desc.orEmpty()
+    val d2 = desc2.orEmpty()
+    val explicitWait = code == 400L || !station.isNullOrBlank() ||
+        d.contains("待取") || d2.contains("待取") || d.contains("待签收") || d.contains("未签收") ||
+        d.contains("待提") || d2.contains("待提") || d.contains("取件码") || d2.contains("取件码") ||
+        d2.contains("代收") || d2.contains("驿站") || Regex("""到达\[([^\]]+)\]""").containsMatchIn(d2)
+    if (PickupTrackingRules.isPickedStatusText(d) || PickupTrackingRules.isPickedStatusText(d2)) {
+        return PickupUiStatus.PICKED
+    }
+    if (explicitWait) return PickupUiStatus.WAIT_PICKUP
+    if (code == 500L) return PickupUiStatus.PICKED
+    return PickupUiStatus.IN_TRANSIT
 }

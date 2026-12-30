@@ -52,7 +52,7 @@ class RoomViewModelTest {
         coEvery { roomRepo.campuses(any()) } returns listOf(campus)
         coEvery { roomRepo.buildings(any(), any()) } returns emptyList()
 
-        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }, computeDispatcher = dispatcher)
         advanceUntilIdle()
 
         // 字典回来了：校区被选中、课程节次按空表落位。
@@ -78,7 +78,7 @@ class RoomViewModelTest {
         val roomRepo = mockk<RoomRepository>(relaxed = true)
         coEvery { roomRepo.campuses(any()) } throws RuntimeException("断网")
 
-        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo })
+        val vm = RoomViewModel(repo = roomRepo, scheduleRepoProvider = { scheduleRepo }, computeDispatcher = dispatcher)
         advanceUntilIdle()
 
         // 关键断言：部署失败的路径也必须把 loading 收回来，否则刷新按钮会被守卫永久拦下。

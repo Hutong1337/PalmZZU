@@ -37,6 +37,9 @@ object UpdateEndpoints {
 
     const val GITHUB_LATEST_API = "https://api.github.com/repos/$OWNER_REPO/releases/latest"
 
+    /** 历史正式版列表（更新公告页取前 10 条解析后再筛最近 3 个正式版） */
+    const val GITHUB_RELEASES_LIST_API = "https://api.github.com/repos/$OWNER_REPO/releases?per_page=10"
+
     /** 浏览器的统一兜底入口（更新弹窗里的「打开 Releases 页」） */
     const val RELEASES_PAGE = "https://github.com/$OWNER_REPO/releases"
 

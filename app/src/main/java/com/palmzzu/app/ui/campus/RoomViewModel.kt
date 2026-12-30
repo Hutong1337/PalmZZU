@@ -17,11 +17,14 @@ import com.palmzzu.app.domain.RoomOccupation
 import com.palmzzu.app.domain.RoomOccupancyGrid
 import com.palmzzu.app.domain.RoomRow
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.palmzzu.app.domain.ROOM_PAGE_SIZE
 import com.palmzzu.app.domain.RoomSnapshotSummary
 import com.palmzzu.app.domain.ROOM_PAGE_SIZE_LARGE
@@ -117,6 +120,8 @@ data class RoomUiState(
 class RoomViewModel(
     private val repo: RoomRepository = AppGraph.roomRepository,
     scheduleRepoProvider: () -> ScheduleRepository = { AppGraph.scheduleRepository },
+    /** 占用网格计算与分组的执行调度器：默认后台线程；单测传测试调度器保证可确定推进 */
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val scheduleRepo: ScheduleRepository by lazy(scheduleRepoProvider)
     private val _state = MutableStateFlow(RoomUiState())
@@ -154,13 +159,14 @@ class RoomViewModel(
             } else {
                 null
             }
-            _state.update {
-                it.copy(periods = periods, semesterRange = range)
-            }
             // ① 先用本地快照渲染（教务挂了/断网也能看今天早上抓到的状态）。
             // ⚠️ 快照渲染必须放在任何网络调用之前：断网时 campuses() 会抛，
             // 走不到快照渲染的话明明有数据也整页红条（2026-11-05 用户蜂窝实测，#15 复发）。
-            val shownFromCache = renderCachedSnapshot()
+            // 性能：节次表 + 快照行/分组合并成一次 _state.update 发射，避免先空态再满屏数据的二次重组。
+            val (initialState, shownFromCache) = prepareCachedSnapshot(
+                _state.value.copy(periods = periods, semesterRange = range),
+            )
+            _state.update { initialState }
             runCatching { refreshLocalSnapshots() } // 筛选面板"本地保存"区的数据源
             Log.i(
                 TAG,
@@ -262,7 +268,9 @@ class RoomViewModel(
         }
         if (filtered.isEmpty()) return false
         allRooms = filtered
-        val groups = rebuildGroups(filtered, s.buildings.map { it.id }, s.selectedUnits)
+        val groups = withContext(computeDispatcher) {
+            rebuildGroups(filtered, s.buildings.map { it.id }, s.selectedUnits)
+        }
         _state.update {
             it.copy(
                 loading = false,
@@ -388,50 +396,53 @@ class RoomViewModel(
      * 作息变了也不会错位。不依赖校区字典（断网时字典拿不到，快照自带 campusId）。
      */
     private suspend fun renderCachedSnapshot(): Boolean {
-        val s = _state.value
+        val (next, ok) = prepareCachedSnapshot(_state.value)
+        if (ok) _state.update { next }
+        return ok
+    }
+
+    /** 读取快照并在后台计算占用格与分组；返回合并后的新状态与是否命中（由调用方一次性发射）。 */
+    private suspend fun prepareCachedSnapshot(base: RoomUiState): Pair<RoomUiState, Boolean> {
+        val s = base
         val snap = runCatching {
             scheduleRepo.cachedRoomSnapshotAnyCampus(s.date.toString())
-        }.getOrNull() ?: return false
-        if (snap.rows.isEmpty()) return false
+        }.getOrNull() ?: return s to false
+        if (snap.rows.isEmpty()) return s to false
         val units = s.periods.map { it.startTime to it.endTime }
-        val rows = snap.rows.map { r ->
-            RoomRow(
-                id = r.roomId,
-                code = r.code,
-                buildingId = r.buildingId,
-                buildingName = r.buildingName,
-                campusName = r.campusName,
-                occupied = RoomOccupancyGrid.grid(r.occupations, units),
-            )
+        val (rows, groups) = withContext(computeDispatcher) {
+            val computed = snap.rows.map { r ->
+                RoomRow(
+                    id = r.roomId,
+                    code = r.code,
+                    buildingId = r.buildingId,
+                    buildingName = r.buildingName,
+                    campusName = r.campusName,
+                    occupied = RoomOccupancyGrid.grid(r.occupations, units),
+                )
+            }
+            computed to rebuildGroups(computed, s.buildings.map { it.id }, s.selectedUnits)
         }
         allRooms = rows
-        val groups = rebuildGroups(rows, s.buildings.map { it.id }, s.selectedUnits)
         val snapCampusId = snap.campusId
         val snapCampusName = rows.firstOrNull()?.campusName.orEmpty()
-        _state.update {
-            it.copy(
-                loading = false,
-                error = null,
-                // 快照自带 campusId：字典没起来时用它顶上（校区名同取快照），
-                // 这样后续 refresh 的 fetch 有 campusId 可用，不会卡死
-                campusId = s.campusId ?: snapCampusId,
-                campuses = s.campuses.ifEmpty {
-                    listOfNotNull(
-                        snapCampusId?.let { id ->
-                            Campus(id = id, nameZh = snapCampusName)
-                        },
-                    )
-                },
-                snapshotCampusName = snapCampusName.ifBlank { null },
-                groups = groups,
-                loadedRooms = rows.size,
-                lastFetchedAt = snap.fetchedAt,
-                fromCache = true,
-                // 只要来自快照就必须标时间，避免被当成"此刻的实时状态"
-                notice = noticeOf(snap.fetchedAt),
-            )
-        }
-        return true
+        return s.copy(
+            loading = false,
+            error = null,
+            campusId = s.campusId ?: snapCampusId,
+            campuses = s.campuses.ifEmpty {
+                listOfNotNull(
+                    snapCampusId?.let { id ->
+                        Campus(id = id, nameZh = snapCampusName)
+                    },
+                )
+            },
+            snapshotCampusName = snapCampusName.ifBlank { null },
+            groups = groups,
+            loadedRooms = rows.size,
+            lastFetchedAt = snap.fetchedAt,
+            fromCache = true,
+            notice = noticeOf(snap.fetchedAt),
+        ) to true
     }
 
     private fun orderedBuildings(
@@ -483,23 +494,24 @@ class RoomViewModel(
         Log.i(TAG, "fetch：拿到 ${result.data.size} 间（page=$page/${result.page?.totalPages}）")
         val units = s.periods.map { it.startTime to it.endTime }
         val buildingNames = s.buildings.associate { it.id to it.nameZh }
-        val newRows = result.data.filterNot { it.virtual }.map { room ->
-            RoomRow(
-                id = room.id,
-                code = RoomNames.numberOf(room.nameZh, room.code),
-                buildingId = room.buildingId,
-                buildingName = buildingNames[room.buildingId] ?: "未知楼栋",
-                campusName = room.campusNameZh.orEmpty(),
-                // 纯展示用：分组和过滤都靠它
-                occupied = RoomOccupancyGrid.grid(
-                    room.roomOccupationInfoVms.map {
-                        RoomOccupation(it.startTime, it.endTime, it.activityType.orEmpty())
-                    },
-                    units,
-                ),
-                rawNameZh = room.nameZh,
-                rawCode = room.code,
-            )
+        val newRows = withContext(computeDispatcher) {
+            result.data.filterNot { it.virtual }.map { room ->
+                RoomRow(
+                    id = room.id,
+                    code = RoomNames.numberOf(room.nameZh, room.code),
+                    buildingId = room.buildingId,
+                    buildingName = buildingNames[room.buildingId] ?: "未知楼栋",
+                    campusName = room.campusNameZh.orEmpty(),
+                    occupied = RoomOccupancyGrid.grid(
+                        room.roomOccupationInfoVms.map {
+                            RoomOccupation(it.startTime, it.endTime, it.activityType.orEmpty())
+                        },
+                        units,
+                    ),
+                    rawNameZh = room.nameZh,
+                    rawCode = room.code,
+                )
+            }
         }
         allRooms = if (reset) newRows else (allRooms + newRows).distinctBy { it.id }
         // 原始行同步累积（与 allRooms 同口径：剔除虚拟教室）——翻到最后一页时一次性落库
@@ -524,7 +536,7 @@ class RoomViewModel(
         }
         if (version != fetchVersion) return
         val order = s.buildings.map { it.id }
-        val groups = rebuildGroups(allRooms, order, s.selectedUnits)
+        val groups = withContext(computeDispatcher) { rebuildGroups(allRooms, order, s.selectedUnits) }
         _state.update {
             it.copy(
                 loading = false,

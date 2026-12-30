@@ -59,7 +59,7 @@
    身份码兼容顶层 `data.identityCode` 与嵌套 `data.data.identityCode`。
    - **平台同步**：摘要卡右侧“平台同步”可点击，同步中显示进度；完成后按各平台登录态提示结果，某一平台需重新登录不影响其他平台。
    - **订单卡片**：商品标题置顶并用主色高亮、来源状态 `StatusPill` 置右、取件码/运单号居中；底部只展示快递公司单号（`快递单号 xxx`），界面不展示平台订单号（`orderNo` 仅用于内部匹配与接口查询）；标题优先取带订单号条目的商品名。
-   - **驿站与取件码**：菜鸟驿站包裹按 `pickedWaybill`/签收时间判定是否已取（`status=3` 不代表已取）；取件码格式为 `前3位货架-中间层数-后4位序号`，货架号 ≤500 显示“松园驿站”，>500 显示“柳园驿站”（规则仅用于代码解析，不写入界面提示文案）；拼多多“取件出示单号后五位 …”提示语不作为取件码展示。
+   - **驿站与取件码**：菜鸟驿站包裹判定已取以 `status`/`signTime` 为准（实测 `status="3"` 为在站待取，`"4"` 为已取出库，`pickedWaybill` 字段不稳定不作唯一判据；`multiOneSearch` 单查同理，`codeOf` 过滤脱敏 `***`）；同 id 合并仅「手动标记已取（`manualPicked=true`）」或本地提取件拒绝被平台待取件回退，自动误标的已签收可随平台待取件恢复；已签收卡片与菜单隐藏取件码，仅展示并复制快递单号；取件码格式为 `前3位货架-中间层数-后4位序号`，货架号 ≤500 显示“松园驿站”，>500 显示“柳园驿站”（规则仅用于代码解析，不写入界面提示文案）；拼多多“取件出示单号后五位 …”提示语不作为取件码展示。
    - **淘宝订单**：`mtop.taobao.order.queryboughtlistV2` 读取 `data.result.mainOrders`（`orderInfo.id` / `subOrders[0].itemInfo.title` / `statusInfo.text`），
      待发货映射为未发货；已发货订单串行调用 `https://buyertrade.taobao.com/trade/json/transit_step.do?bizOrderId=<orderId>` 补运单/快递/轨迹，再与菜鸟驿站件按运单号合并。
    - **拼多多物流详情**：订单号存在时调用 `GET /proxy/api/order/{order_sn}/shipping?query_type=2&entry_source=2&ts=…`，读取 `shipping.traces`（`info` / `display_time` / `statusTag`）；
@@ -124,3 +124,5 @@
 - **淘宝**：多处响应字段采用通配/近似解析；身份码 `ret` 数组解析、`_m_h5_tk` 重试与嵌套 `identityCode` 解析已修复并真机验证；登录页 csrf/UA/commonFields 修复已真机验证。
 - **京东**：登录方式与适配器、状态维护代码已全部删除；`PickupSource.JD` 仅用于兼容读取旧本地数据，不再显示入口或参与同步。
 - **历史日志文件**（`.compile.log`、`.test*.log` 等）位于仓库根，来源未确认，未擅自删除。
+
+拼多多登录与风控补充（2026-12-30）：业务请求带 `accesstoken` 头与 Cookie 双通道，URL `pdduid` 带真实用户 id（无则 `0`），全部业务与短信请求走串行 `requestGate`（间隔 ≥700ms）；网络异常（超时/断连）自动指数退避重试最多 2 次且绝不标记 `needRelogin`，HTTP 403 / 54001 / 54002 / 56001 映射 `PickupError.RiskControl`（不踢登录）。新增拼多多 App 扫码授权登录（`api/cupid/query_qr_code` → `check_qr_code` → `sigerus/auth/ticket`），同机通过存相册 + 跳拼多多 App + 2.5s 轮询完成；重登支持记住手机号 + 主动点击后 60s 内轮询收件箱自动提取登录验证码提交（排除取件码），「掉线后自动抢回会话」开关默认关闭，开启后掉线自动重登并限制 30 分钟最多 2 次自动发码。

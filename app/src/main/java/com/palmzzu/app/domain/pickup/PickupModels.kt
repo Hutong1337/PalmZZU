@@ -87,6 +87,8 @@ data class PickupPackage(
     val codeCheckedAt: Long? = null,
     /** 上次对「有取件码的待取件件」复核是否已取件的时间（独立节流，不影响「暂未入库」UI 标记） */
     val pickedCheckedAt: Long? = null,
+    /** 用户手动「标记已取」的标记；区别于平台/回查自动判定的已签收，手动标记不被同步回退 */
+    val manualPicked: Boolean = false,
 )
 
 /** 按运单号查驿站的结果（菜鸟等）：取件码 / 驿站 / 是否已取件。 */
@@ -182,11 +184,16 @@ data class PickupSyncReport(
 enum class PickupLoginMode { SMS_CODE, SMS_AND_CAPTCHA }
 
 /** 适配器统一抛这些（Repository 按平台降级）。 */
-sealed class PickupError(message: String) : Exception(message) {
+sealed class PickupError(message: String, cause: Throwable? = null) : Exception(message, cause) {
     class NeedsRelogin(val source: PickupSource) : PickupError("登录已失效")
     class NeedActivate(val source: PickupSource, val detail: String) : PickupError(detail)
-    class RateLimited(val source: PickupSource) : PickupError("请求过于频繁")
-    class Network(val source: PickupSource, cause: Throwable) : PickupError("网络错误：${cause.javaClass.simpleName}")
+    class RateLimited(val source: PickupSource) : PickupError("请求过于频繁，请稍后重试")
+    /** 网络层失败（超时/断连/DNS）：不代表登录失效，仓库层绝不据此标记 needRelogin */
+    class Network(val source: PickupSource, cause: Throwable) :
+        PickupError("网络异常：${readableNetworkCause(cause)}（登录状态不受影响）", cause)
+    /** 平台风控/安全验证拦截：区别于掉登录，不踢用户下线 */
+    class RiskControl(val source: PickupSource, val detail: String) :
+        PickupError("触发${source.displayName}安全风控：$detail（不影响已登录状态，可稍后重试或完成安全验证）")
     class Parse(val source: PickupSource, val detail: String) : PickupError("解析失败：$detail")
     class Unsupported(val source: PickupSource) : PickupError("不支持")
     class LoginFailed(val reason: String) : PickupError(reason)
@@ -200,10 +207,30 @@ sealed class PickupError(message: String) : Exception(message) {
     class PhoneTailRequired(val source: PickupSource) : PickupError("需要验证收件手机后 4 位")
 }
 
+/** 验证码短信已发出、但未能自动完成登录（无权限或超时）：UI 应直接弹出登录框并预填手机号。 */
+class PddSmsCodeSentException(
+    val phone: String,
+    override val message: String,
+) : Exception(message)
+
 /** 单号查询结果（UI 据此展示/提示）。 */
 sealed interface PickupSearchOutcome {
     data class Found(val detail: PickupDetail, val suggestedStatus: PickupUiStatus, val source: PickupSource) : PickupSearchOutcome
     data class NeedPhoneTail(val source: PickupSource) : PickupSearchOutcome // 顺丰：需要收件手机后 4 位
     data class Failed(val message: String) : PickupSearchOutcome
     data object NoPlatform : PickupSearchOutcome // 没有任何已登录且支持单号查询的平台
+}
+
+/** 把 SocketTimeout / UnknownHost / SocketException 等 Java 异常类名翻译成人能看懂的原因。 */
+internal fun readableNetworkCause(cause: Throwable): String {
+    val cls = cause.javaClass.simpleName
+    return when {
+        cause is java.net.SocketTimeoutException || cls.contains("Timeout") -> "连接超时"
+        cause is java.net.UnknownHostException -> "域名解析失败（请检查网络或 DNS）"
+        cause is javax.net.ssl.SSLException -> "安全连接异常（网络代理或证书拦截）"
+        cause is java.net.SocketException || cls.contains("Socket") ->
+            "连接被中断${cause.message?.takeIf { it.isNotBlank() && it != cls }?.let { "（$it）" } ?: ""}"
+        cause is java.io.IOException -> "网络连接中断${cause.message?.takeIf { it.isNotBlank() }?.let { "（${it.take(30)}）" } ?: "，请重试"}"
+        else -> "${cls}${cause.message?.let { ": $it" } ?: ""}"
+    }
 }

@@ -181,6 +181,8 @@ data class UiPrefs(
     val showDescriptions: Boolean = true,
     /** 底栏第三格：记录 / 资讯雷达 / 不显示（见 [DockThirdSlot]） */
     val dockThirdSlot: DockThirdSlot = DockThirdSlot.FOCUS,
+    /** 底部导航栏是否在「流水」与「更多」之间显示「快递」tab（默认关） */
+    val dockPickupEnabled: Boolean = false,
     /**
      * 课程提醒：是否在上课前推送通知（默认关 —— 主动开启时才申请通知权限，不打扰新用户）。
      * 只弹普通通知，不响铃/不振屏之外的额外打扰；走系统闹钟做按需唤醒，无常驻服务。

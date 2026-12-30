@@ -1,5 +1,16 @@
 package com.palmzzu.app.data.pickup
 
+import android.content.SharedPreferences
+import com.palmzzu.app.data.pickup.platform.pdd.PddQrLoginClient
+import com.palmzzu.app.data.pickup.sms.PddLoginCodeReader
+import com.palmzzu.app.domain.pickup.PddQrCode
+import com.palmzzu.app.domain.pickup.PddQrPollOutcome
+import com.palmzzu.app.domain.pickup.PddQrSession
+import com.palmzzu.app.domain.pickup.PddVerifyPlan
+import com.palmzzu.app.domain.pickup.PddVerifySubmitResult
+import com.palmzzu.app.domain.pickup.PddSmsCodeSentException
+import kotlinx.coroutines.delay
+
 import android.util.Log
 import com.palmzzu.app.core.log.AppLog
 import com.palmzzu.app.data.pickup.notify.ArrivalNotifier
@@ -41,7 +52,7 @@ import kotlinx.coroutines.sync.withLock
  * - 包裹列表 [packages] / 地址本 [addresses] 的 StateFlow 与落盘；
  * - 本地提取刷新 [refreshLocal]（短信扫描，不走节流）与通知监听实时入库 [mergeLocal]；
  * - 平台同步 [refreshPlatforms]（10 分钟前台节流、失败按平台降级、首次基线不提醒）；
- * - 平台短信验证码登录/退出/身份码/单号查询/手动保存（不支持扫码、Cookie/令牌粘贴与京东登录）；
+ * - 平台短信验证码登录/拼多多扫码授权登录/退出/身份码/单号查询/手动保存；
  * - 已取 / 撤销 / 删除与保留期清理；地址本增删改与默认地址唯一置顶。
  *
  * 合并语义、保留期规则全是 `domain/pickup/PickupGrouping` 的纯函数；写操作串行化（[mutex]），
@@ -56,9 +67,17 @@ class PickupRepository(
     private val arrivalNotifier: ArrivalNotifier = PickupArrivalNotifier.NoOp,
     private val clock: () -> Long = System::currentTimeMillis,
     private val scope: CoroutineScope,
+    private val sessionPrefs: SharedPreferences? = null,
+    private val pddQrClient: PddQrLoginClient? = null,
+    private val loginCodeReader: PddLoginCodeReader? = null,
 ) {
     private val mutex = Mutex()
     private val syncMutex = Mutex()
+    private val autoReloginMutex = Mutex()
+    private val _pddAutoReloginEnabled = MutableStateFlow(
+        sessionPrefs?.getBoolean(KEY_PDD_AUTO_RELOGIN, false) ?: false,
+    )
+    val pddAutoReloginEnabled: StateFlow<Boolean> = _pddAutoReloginEnabled.asStateFlow()
 
     private val credentials = LinkedHashMap<PickupSource, PickupCredential>()
     private var baselineSources: Set<String> = emptySet()
@@ -205,7 +224,7 @@ class PickupRepository(
         mutex.withLock {
             val now = clock()
             val current = _packages.value.map { p ->
-                if (p.id != id) p else p.copy(status = PickupUiStatus.PICKED, pickedAt = now, updatedAt = now)
+                if (p.id != id) p else p.copy(status = PickupUiStatus.PICKED, pickedAt = now, manualPicked = true, updatedAt = now)
             }
             if (current == _packages.value) return
             _packages.value = current
@@ -381,6 +400,7 @@ class PickupRepository(
                             (source to PlatformLoginState(source, false, true, now))
                         _platformErrors.value = _platformErrors.value - source
                         logLoginBehavior(source, "登录态失效", "同步触发重登复核，会话探测失败")
+                        if (source == PickupSource.PDD) triggerAutoReloginInBackground()
                     }
                 } catch (e: Exception) {
                     val msg = e.message ?: e.javaClass.simpleName
@@ -500,6 +520,7 @@ class PickupRepository(
         logLoginOperation(source, "发送登录验证码")
         try {
             adapter.sendSmsCode(phone, payload)
+            rememberPhone(source, phone)
             logLoginBehavior(source, "登录验证码发送成功")
         } catch (e: CancellationException) {
             throw e
@@ -546,7 +567,28 @@ class PickupRepository(
         onLoggedIn(source, credential)
     }
 
+    private suspend fun rememberPhone(source: PickupSource, phone: String) {
+        if (phone.length == 11 && phone.all { it.isDigit() }) {
+            sessionPrefs?.edit()?.putString("phone_${source.name}", phone)?.apply()
+        }
+    }
+
+    suspend fun rememberedPhone(source: PickupSource): String? {
+        val saved = sessionPrefs?.getString("phone_${source.name}", null)?.takeIf { it.isNotBlank() }
+        if (saved != null) return saved
+        return mutex.withLock { credentials[source]?.extra?.get("phone") }
+    }
+
+    fun setPddAutoReloginEnabled(enabled: Boolean) {
+        _pddAutoReloginEnabled.value = enabled
+        sessionPrefs?.edit()?.putBoolean(KEY_PDD_AUTO_RELOGIN, enabled)?.apply()
+        if (enabled && _loginStates.value[PickupSource.PDD]?.needRelogin == true) {
+            triggerAutoReloginInBackground()
+        }
+    }
+
     private suspend fun onLoggedIn(source: PickupSource, credential: PickupCredential) {
+        credential.extra["phone"]?.let { rememberPhone(source, it) }
         var saveError: Throwable? = null
         mutex.withLock {
             authInitialized = true
@@ -562,6 +604,147 @@ class PickupRepository(
             logLoginBehavior(source, "登录成功，凭证已保存，触发首次同步")
         }
         scope.launch { runCatching { refreshPlatforms(force = true) } }
+    }
+
+    // ---------- 拼多多扫码登录与免输重登 ----------
+
+    suspend fun createPddQrCode(): PddQrCode {
+        val client = pddQrClient ?: throw PickupError.Unsupported(PickupSource.PDD)
+        logLoginOperation(PickupSource.PDD, "生成扫码登录二维码")
+        return client.createQr()
+    }
+
+    suspend fun pollPddQr(session: PddQrSession): PddQrPollOutcome {
+        val client = pddQrClient ?: return PddQrPollOutcome.Failed("扫码登录暂不可用")
+        val outcome = try {
+            client.poll(session)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            PddQrPollOutcome.Pending
+        }
+        if (outcome is PddQrPollOutcome.Success) {
+            onLoggedIn(PickupSource.PDD, outcome.credential)
+        }
+        return outcome
+    }
+
+    /** 扫码命中 54002 后自动分派二次验证方式（短信码原生输码 / 选择题 / 官方验证页）。 */
+    suspend fun preparePddSecondaryVerify(session: PddQrSession): PddVerifyPlan {
+        val client = pddQrClient ?: return PddVerifyPlan.WebPage(
+            "https://mobile.yangkeduo.com/psnl_verification.html?from=qr_code_login",
+        )
+        return client.prepareVerify(session)
+    }
+
+    suspend fun submitPddVerifySms(session: PddQrSession, code: String): PddVerifySubmitResult {
+        val client = pddQrClient ?: return PddVerifySubmitResult.Failed("扫码登录暂不可用")
+        val result = client.submitVerifySms(session, code)
+        if (result is PddVerifySubmitResult.Success) {
+            onLoggedIn(PickupSource.PDD, result.credential)
+        }
+        return result
+    }
+
+    suspend fun submitPddQuizAnswer(
+        session: PddQrSession,
+        questionId: Int,
+        optionKeys: List<String>,
+    ): PddVerifySubmitResult {
+        val client = pddQrClient ?: return PddVerifySubmitResult.Failed("扫码登录暂不可用")
+        val result = client.submitQuizAnswer(session, questionId, optionKeys)
+        if (result is PddVerifySubmitResult.Success) {
+            onLoggedIn(PickupSource.PDD, result.credential)
+        }
+        return result
+    }
+
+    suspend fun openPddWebVerify(session: PddQrSession): String {
+        val client = pddQrClient ?: return "https://mobile.yangkeduo.com/psnl_verification.html?from=qr_code_login"
+        return client.openWebVerifyPlan(session).url
+    }
+
+    /** 网页内验证通过后若 Cookie 尚未自动下发，手动按票据补发收尾。 */
+    suspend fun finishPddQrVerify(session: PddQrSession): PddVerifySubmitResult {
+        val client = pddQrClient ?: return PddVerifySubmitResult.Failed("扫码登录暂不可用")
+        return when (val out = client.finishVerification(session)) {
+            is PddQrPollOutcome.Success -> {
+                onLoggedIn(PickupSource.PDD, out.credential)
+                PddVerifySubmitResult.Success(out.credential)
+            }
+            is PddQrPollOutcome.NeedVerify ->
+                PddVerifySubmitResult.Failed("服务端仍要求验证（票据可能已过期），请重新扫码")
+            is PddQrPollOutcome.Failed -> PddVerifySubmitResult.Failed(out.message)
+            else -> PddVerifySubmitResult.Failed("验证尚未完成，请稍后再点一次")
+        }
+    }
+
+    private fun triggerAutoReloginInBackground() {
+        if (!_pddAutoReloginEnabled.value) return
+        scope.launch {
+            if (!autoReloginMutex.tryLock()) return@launch
+            try {
+                runCatching {
+                    autoReloginPddWithSmsLocked(hasSmsPermission = loginCodeReader?.hasPermission() == true, isAutomatic = true)
+                }.onFailure { logLoginBehavior(PickupSource.PDD, "自动重登未成功：${it.message}") }
+            } finally {
+                autoReloginMutex.unlock()
+            }
+        }
+    }
+
+    suspend fun autoReloginPddWithSms(hasSmsPermission: Boolean, isAutomatic: Boolean = false) {
+        if (!autoReloginMutex.tryLock()) throw PickupError.LoginFailed("正在自动重登中，请稍候")
+        try {
+            autoReloginPddWithSmsLocked(hasSmsPermission, isAutomatic)
+        } finally {
+            autoReloginMutex.unlock()
+        }
+    }
+
+    private suspend fun autoReloginPddWithSmsLocked(hasSmsPermission: Boolean, isAutomatic: Boolean) {
+        val phone = rememberedPhone(PickupSource.PDD)
+            ?: throw PickupError.LoginFailed("尚未记录手机号，请先手动登录一次")
+        if (isAutomatic) {
+            val now = clock()
+            val window = sessionPrefs?.getString(KEY_PDD_AUTO_SMS_TIMES, "").orEmpty()
+                .split(',').mapNotNull { it.toLongOrNull() }
+                .filter { now - it < AUTO_SMS_WINDOW_MS }
+            if (window.size >= AUTO_SMS_MAX_COUNT) {
+                throw PickupError.LoginFailed("自动重登已达频控保护上限（30 分钟最多 2 次），请手动重登")
+            }
+            sessionPrefs?.edit()?.putString(KEY_PDD_AUTO_SMS_TIMES, (window + now).joinToString(","))?.apply()
+        }
+        logLoginOperation(PickupSource.PDD, if (isAutomatic) "自动重登：发送短信" else "一键重登：发送短信")
+        sendSmsCode(PickupSource.PDD, phone)
+        val masked = phone.take(3) + "****" + phone.takeLast(4)
+        if (!hasSmsPermission) {
+            throw PddSmsCodeSentException(phone, "验证码已发送至 $masked，请手动输入完成登录")
+        }
+        val reader = loginCodeReader
+        if (reader == null) {
+            throw PddSmsCodeSentException(phone, "验证码已发送至 $masked，请手动输入完成登录")
+        }
+        val sinceMs = clock() - 12_000L
+        val triedCodes = mutableSetOf<String>()
+        repeat(AUTO_SMS_POLLS) {
+            val codes = runCatching { reader.readCodesSince(sinceMs) }.getOrDefault(emptyList())
+            for (candidate in codes) {
+                if (!triedCodes.add(candidate)) continue
+                try {
+                    logLoginOperation(PickupSource.PDD, "自动重登：尝试短信验证码")
+                    loginWithSmsCode(PickupSource.PDD, phone, candidate)
+                    return
+                } catch (e: PickupError.NeedsVerification) {
+                    throw e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            delay(AUTO_SMS_POLL_INTERVAL_MS)
+        }
+        throw PddSmsCodeSentException(phone, "自动读取验证码超时，请手动输入短信中的验证码")
     }
 
     /** 菜鸟驿站身份码（仅淘宝）；未登录抛 NeedsRelogin，未激活原样抛 NeedActivate。 */
@@ -677,7 +860,7 @@ class PickupRepository(
             val credential = creds[source] ?: continue
             try {
                 val detail = adapter.searchByTrackingNo(credential, no, phoneTail)
-                val status = if (detail.statusDesc.orEmpty().let { it.contains("签收") || it.contains("已取") }) {
+                val status = if (PickupTrackingRules.isPickedStatusText(detail.statusDesc)) {
                     PickupUiStatus.PICKED
                 } else {
                     PickupUiStatus.WAIT_PICKUP
@@ -1133,6 +1316,12 @@ class PickupRepository(
     }
 
     private companion object {
+        private const val KEY_PDD_AUTO_RELOGIN = "pdd_auto_relogin_enabled"
+        private const val KEY_PDD_AUTO_SMS_TIMES = "pdd_auto_sms_times"
+        private const val AUTO_SMS_WINDOW_MS = 30L * 60 * 1000L
+        private const val AUTO_SMS_MAX_COUNT = 2
+        private const val AUTO_SMS_POLLS = 30
+        private const val AUTO_SMS_POLL_INTERVAL_MS = 2000L
         const val TAG = "PickupRepository"
         const val TAG_LOGIN = "PICKUP_LOGIN"
         const val TAG_SYNC = "PICKUP_SYNC"

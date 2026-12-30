@@ -87,6 +87,7 @@ class UiPrefsStore(context: Context) {
                 stored = p[KEY_DOCK_THIRD_SLOT],
                 legacyShowFocusInDock = p[KEY_SHOW_FOCUS_IN_DOCK],
             ),
+            dockPickupEnabled = p[KEY_DOCK_PICKUP_ENABLED] ?: false,
             classReminderEnabled = p[KEY_CLASS_REMINDER_ENABLED] ?: false,
             classReminderLeadMinutes = p[KEY_CLASS_REMINDER_LEAD]?.takeIf { it in 1..60 } ?: 15,
             classReminderLateMinutes = p[KEY_CLASS_REMINDER_LATE]?.takeIf { it in 0..60 } ?: 5,
@@ -292,6 +293,8 @@ class UiPrefsStore(context: Context) {
 
     suspend fun setDockThirdSlot(v: DockThirdSlot) = store.edit { p -> p[KEY_DOCK_THIRD_SLOT] = v.name }
 
+    suspend fun setDockPickupEnabled(v: Boolean) = store.edit { p -> p[KEY_DOCK_PICKUP_ENABLED] = v }
+
     /** 流水消费额度（分）；0 = 关闭该周期的警示。 */
     suspend fun setLiuShuiLimit(period: String, cents: Long) = store.edit { p ->
         when (period) {
@@ -489,6 +492,9 @@ class UiPrefsStore(context: Context) {
 
         /** 底栏第三格三态（DockThirdSlot.name） */
         val KEY_DOCK_THIRD_SLOT = stringPreferencesKey("dock_third_slot")
+
+        /** 底部导航栏「快递」tab 开关（默认 false） */
+        val KEY_DOCK_PICKUP_ENABLED = booleanPreferencesKey("dock_pickup_enabled")
 
         /**
          * 0.36.x 的旧布尔键：**只读**，用于映射到 [DockThirdSlot]。

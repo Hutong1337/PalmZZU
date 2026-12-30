@@ -26,8 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -60,28 +66,54 @@ internal fun UnitHeaderRow(periods: List<Period>, marks: List<UnitDivider?>, cur
                 }
             }
         }
-        // ── 节次序号行：与占格行同构（同权重格子 + 同宽分隔带），列列对齐 ──
-        Row {
-            Text(
-                text = "教室",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(CODE_COL_WIDTH.dp),
-            )
-            periods.forEachIndexed { index, period ->
-                marks.getOrNull(index)?.let { UnitDividerMark(height = 14.dp, kind = it) }
+        // ── 节次序号 + 开课时间：与占格行同构，当前节次胶囊高亮，一眼对应「现在」 ──
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.width(CODE_COL_WIDTH.dp)) {
                 Text(
-                    text = "${period.indexNo}",
-                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
-                    color = if (period.indexNo == currentUnit) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    fontWeight = if (period.indexNo == currentUnit) FontWeight.Bold else FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f),
+                    text = "教室",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    text = "点行看明细",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, lineHeight = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                )
+            }
+            periods.forEachIndexed { index, period ->
+                marks.getOrNull(index)?.let { UnitDividerMark(height = 28.dp, kind = it) }
+                val isNow = period.indexNo == currentUnit
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(
+                            if (isNow) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                        )
+                        .padding(vertical = 2.dp),
+                ) {
+                    Text(
+                        text = "${period.indexNo}",
+                        style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                        color = if (isNow) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = period.startText.removePrefix("0"),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, lineHeight = 9.sp),
+                        color = if (isNow) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -136,11 +168,18 @@ internal fun RoomRowView(
     unitMarks: List<UnitDivider?>,
     currentUnit: Int,
     onLongPress: () -> Unit,
+    onClick: () -> Unit = {},
 ) {
-    val occupiedColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-    val emptyColor = MaterialTheme.colorScheme.surface
-    val hairline = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val highlight = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.3f)
+    // 空闲=实心深绿+白字「空」，有课=浅灰底+灰字「课」，当前节次列紫框。
+    // 性能：整行格子（底色、描边、分隔线、文字）全部在一块 Canvas 上绘制，替代原来
+    // 每行 12 组「Box + Text + 分割线」共 40+ 个 Compose 节点，显著降低进页首帧组合与测量耗时。
+    val occupiedBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val occupiedFg = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+    val freeBg = Color(0xFF237A43)
+    val freeFg = Color.White
+    val currentBorder = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    val sessionLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+    val pairLine = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     val cells = if (room.occupied.size >= unitMarks.size) {
         room.occupied
     } else {
@@ -152,40 +191,94 @@ internal fun RoomRowView(
     ) {
         Text(
             text = room.code,
-            style = AuiType.Micro,
+            style = AuiType.Micro.copy(fontWeight = FontWeight.Medium),
             maxLines = 1,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .width(CODE_COL_WIDTH.dp)
-                .combinedClickable(onClick = {}, onLongClick = onLongPress),
+                .clip(RoundedCornerShape(6.dp))
+                .combinedClickable(onClick = onClick, onLongClick = onLongPress),
         )
-        cells.forEachIndexed { index, occupied ->
-            // 两节连排 = 窄虚线；上/下午/晚上 = 宽实线
-            unitMarks.getOrNull(index)?.let { UnitDividerMark(height = 32.dp, kind = it) }
-            Box(Modifier.weight(1f).height(32.dp).padding(horizontal = 1.dp)) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (occupied) occupiedColor else emptyColor)
-                        .then(
-                            if (occupied) {
-                                Modifier
-                            } else {
-                                Modifier.border(0.5.dp, hairline, RoundedCornerShape(8.dp))
-                            },
-                        ),
-                )
-                // 当前节次那一列盖一层浅色，扫一眼就知道"现在"
-                if (index == currentUnit - 1) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(highlight),
+        Spacer(
+            Modifier
+                .weight(1f)
+                .height(32.dp)
+                .drawBehind {
+                    val count = cells.size
+                    if (count == 0 || size.width <= 0f) return@drawBehind
+                    val padPx = 1.dp.toPx()
+                    val corner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    val borderPx = 1.5.dp.toPx()
+                    val pairGapPx = UNIT_PAIR_GAP.toPx()
+                    val sessionGapPx = UNIT_SESSION_GAP.toPx()
+                    val gaps = FloatArray(count) { i ->
+                        when (unitMarks.getOrNull(i)) {
+                            UnitDivider.SESSION -> sessionGapPx
+                            UnitDivider.PAIR -> pairGapPx
+                            null -> 0f
+                        }
+                    }
+                    val totalGap = gaps.sum()
+                    val slotW = ((size.width - totalGap) / count).coerceAtLeast(1f)
+                    val freeTextPx = 10.sp.toPx()
+                    val occupiedTextPx = 9.sp.toPx()
+                    val freePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = freeFg.toArgb()
+                        textSize = freeTextPx
+                        typeface = android.graphics.Typeface.DEFAULT_BOLD
+                        textAlign = android.graphics.Paint.Align.CENTER
+                    }
+                    val occupiedPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                        color = occupiedFg.toArgb()
+                        textSize = occupiedTextPx
+                        typeface = android.graphics.Typeface.DEFAULT
+                        textAlign = android.graphics.Paint.Align.CENTER
+                    }
+                    val sessionStroke = 1.dp.toPx()
+                    val pairStroke = 0.7.dp.toPx()
+                    val dashEffect = android.graphics.DashPathEffect(
+                        floatArrayOf(3.dp.toPx(), 3.dp.toPx()),
+                        0f,
                     )
-                }
-            }
-        }
+                    val linePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                    val canvas = drawContext.canvas.nativeCanvas
+                    var x = 0f
+                    cells.forEachIndexed { index, occupied ->
+                        val gapW = gaps[index]
+                        if (gapW > 0f) {
+                            val kind = unitMarks.getOrNull(index)
+                            val cx = x + gapW / 2f
+                            linePaint.pathEffect = if (kind == UnitDivider.PAIR) dashEffect else null
+                            linePaint.strokeWidth = if (kind == UnitDivider.SESSION) sessionStroke else pairStroke
+                            linePaint.color = (if (kind == UnitDivider.SESSION) sessionLine else pairLine).toArgb()
+                            canvas.drawLine(cx, 0f, cx, size.height, linePaint)
+                        }
+                        val innerLeft = x + gapW + padPx
+                        val innerW = (slotW - 2 * padPx).coerceAtLeast(1f)
+                        val centerX = innerLeft + innerW / 2f
+                        drawRoundRect(
+                            color = if (occupied) occupiedBg else freeBg,
+                            topLeft = Offset(innerLeft, 0f),
+                            size = Size(innerW, size.height),
+                            cornerRadius = corner,
+                        )
+                        if (index == currentUnit - 1) {
+                            val inset = borderPx / 2f
+                            drawRoundRect(
+                                color = currentBorder,
+                                topLeft = Offset(innerLeft + inset, inset),
+                                size = Size(innerW - 2 * inset, size.height - 2 * inset),
+                                cornerRadius = CornerRadius(corner.x - inset, corner.y - inset),
+                                style = Stroke(width = borderPx),
+                            )
+                        }
+                        val p = if (occupied) occupiedPaint else freePaint
+                        val baseline = size.height / 2f - (p.ascent() + p.descent()) / 2f
+                        canvas.drawText(if (occupied) "课" else "空", centerX, baseline, p)
+                        x += gapW + slotW
+                    }
+                },
+        )
     }
 }
 

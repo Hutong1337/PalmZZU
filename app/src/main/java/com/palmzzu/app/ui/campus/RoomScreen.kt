@@ -116,6 +116,7 @@ fun RoomScreen(
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    var detailRoom by remember { mutableStateOf<RoomRow?>(null) }
     val currentUnit = vm.currentUnitNo()
     // 节次分界（两节连排/时段）从 periods 推导：表头和数据行共用一份，行列不错位
     val unitMarks = remember(state.periods) { unitDividers(state.periods) }
@@ -266,6 +267,17 @@ fun RoomScreen(
                 }
             }
 
+            // 常驻图例与当前结论：放在表格上方、滚动区之外，进页面第一眼就能看到
+            RoomLegendCard(
+                selectedUnits = state.selectedUnits,
+                unitSummary = state.unitSummary,
+                visibleCount = state.visibleCount,
+                groups = state.groups,
+                periods = state.periods,
+                currentUnit = currentUnit,
+                isToday = state.date == LocalDate.now(),
+            )
+
             UnitHeaderRow(state.periods, unitMarks, currentUnit)
 
             LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
@@ -276,6 +288,7 @@ fun RoomScreen(
                             room = room,
                             unitMarks = unitMarks,
                             currentUnit = currentUnit,
+                            onClick = { detailRoom = room },
                             onLongPress = { vm.openRaw(room) },
                         )
                     }
@@ -299,9 +312,7 @@ fun RoomScreen(
                 }
                 item {
                     Column(Modifier.padding(16.dp)) {
-                        // 图例只留一眼能对上的那句；分界线含义、原始字段入口进描述层。
-                        // 「借用走学校流程」有防误用价值，常显。
-                        HintText("填色 = 有课，空白 = 可用 · 教室借用请走学校流程")
+                        HintText("教室借用请走学校流程")
                         DescriptionText(
                             "宽实线 = 上/下午/晚上分界，窄虚线 = 两节连排分界；长按教室号可看接口原始字段" +
                                 (if (state.hiddenVirtual > 0) "；虚拟教室（${state.hiddenVirtual}）未显示" else "")
@@ -338,8 +349,159 @@ fun RoomScreen(
         )
     }
 
+    detailRoom?.let { room ->
+        RoomDayDetailDialog(
+            room = room,
+            dateText = state.date.format(ROOM_DATE_FMT) + if (state.date == LocalDate.now()) "（今天）" else "",
+            periods = state.periods,
+            onDismiss = { detailRoom = null },
+        )
+    }
+
     state.rawRoom?.let { room ->
         RawRoomDialog(room = room, onDismiss = vm::closeRaw)
     }
 }
 
+/** 表格上方的常驻图例 + 一句话结论（不随列表滚动，进来第一眼能读懂颜色与下一步操作）。 */
+@Composable
+private fun RoomLegendCard(
+    selectedUnits: Set<Int>,
+    unitSummary: String,
+    visibleCount: Int,
+    groups: List<Pair<String, List<RoomRow>>>,
+    periods: List<Period>,
+    currentUnit: Int,
+    isToday: Boolean,
+) {
+    val nowIndex = periods.indexOfFirst { it.indexNo == currentUnit }
+    val loadedRooms = remember(groups) { groups.flatMap { it.second } }
+    val freeNowCount = remember(loadedRooms, nowIndex) {
+        if (nowIndex < 0) 0 else loadedRooms.count { it.occupied.getOrNull(nowIndex) == false }
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LegendSwatch(text = "空", bg = androidx.compose.ui.graphics.Color(0xFF237A43),
+                fg = androidx.compose.ui.graphics.Color.White)
+            Spacer(Modifier.width(4.dp))
+            Text("空闲可用", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.width(12.dp))
+            LegendSwatch(
+                text = "课",
+                bg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                fg = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("有课占用", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.weight(1f))
+            Text("紫框列=当前节", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(
+            text = when {
+                selectedUnits.isNotEmpty() ->
+                    "${unitSummary}全空：以下 $visibleCount 间教室在这些节次全部空闲"
+                isToday && nowIndex >= 0 ->
+                    "当前第${currentUnit}节空闲 ${freeNowCount}/${loadedRooms.size} 间（已加载部分）· 点上方数字可按节筛选"
+                else ->
+                    "点上方数字可筛选「某节空闲」· 点教室行查看全天可用时段"
+            },
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun LegendSwatch(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(width = 20.dp, height = 16.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg),
+    ) {
+        Text(text, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold, color = fg)
+    }
+}
+
+/** 点教室行弹出的全天明细：顶部一句话可用时段结论 + 逐段「空闲/有课 + 时间」。 */
+@Composable
+private fun RoomDayDetailDialog(
+    room: RoomRow,
+    dateText: String,
+    periods: List<Period>,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        title = { Text("${room.buildingName} · ${room.code}") },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = dateText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = roomFreeSummary(room.occupied, periods),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                HorizontalDivider()
+                roomSegments(room.occupied, periods).forEach { seg ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(width = 42.dp, height = 22.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (seg.free) {
+                                        androidx.compose.ui.graphics.Color(0xFF237A43)
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                    },
+                                ),
+                        ) {
+                            Text(
+                                text = if (seg.free) "空闲" else "有课",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (seg.free) {
+                                    androidx.compose.ui.graphics.Color.White
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(seg.unitLabel, style = AuiType.RowTitle, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "${seg.startTime} – ${seg.endTime}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
+}

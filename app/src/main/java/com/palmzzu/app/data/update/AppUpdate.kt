@@ -2,6 +2,8 @@ package com.palmzzu.app.data.update
 
 import android.content.Context
 import com.palmzzu.app.AppGraph
+import com.palmzzu.app.core.ReleaseNoteVersion
+import com.palmzzu.app.core.ReleaseNotes
 import com.palmzzu.app.domain.AppRelease
 import com.palmzzu.app.domain.UpdateDownloadPhase
 import com.palmzzu.app.domain.UpdateDownloadState
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 检测更新的纯逻辑（有单测，见 AppUpdateTest）。
@@ -259,5 +262,14 @@ object UpdateCenter {
 
     suspend fun setUpdateMutedVersion(v: String?) {
         AppGraph.uiPrefsStore.setUpdateMutedVersion(v)
+    }
+
+    /**
+     * 「更新公告」页：拉 GitHub 最近 10 条 Release 并与内置兜底合并，筛出最近 3 个正式版。
+     * 远端失败/限流时静默退回内置最近 3 版，保证页面永远有内容可看。
+     */
+    suspend fun fetchReleaseNotesHistory(): List<ReleaseNoteVersion> = withContext(Dispatchers.IO) {
+        val remote = runCatching { UpdateClient.fetchRecentReleasesRaw() }.getOrDefault(emptyList())
+        ReleaseNotes.selectTopVersions(listOf(remote, ReleaseNotes.BUILT_IN_RAW), limit = 3)
     }
 }

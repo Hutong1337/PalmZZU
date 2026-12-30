@@ -166,6 +166,10 @@ class AppearanceViewModel : ViewModel() {
         viewModelScope.launch { store.setShowDescriptions(v) }
     }
 
+    fun setDockPickupEnabled(v: Boolean) {
+        viewModelScope.launch { store.setDockPickupEnabled(v) }
+    }
+
     fun setAppBackgroundEnabled(v: Boolean) {
         viewModelScope.launch { store.setAppBackgroundEnabled(v) }
     }
@@ -428,6 +432,28 @@ fun AppearanceScreen(
                         AiSwitch(
                             checked = prefs.showDescriptions,
                             onCheckedChange = { vm.setShowDescriptions(it) },
+                        )
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("底部导航栏显示「快递」", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "开启后「快递」出现在「流水」和「更多」之间",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        AiSwitch(
+                            checked = prefs.dockPickupEnabled,
+                            onCheckedChange = { vm.setDockPickupEnabled(it) },
                         )
                     }
                     EntryRow(

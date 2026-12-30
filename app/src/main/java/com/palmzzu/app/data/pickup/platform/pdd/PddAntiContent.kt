@@ -31,6 +31,7 @@ class PddAntiContent(private val context: Context) {
     @Volatile
     private var webView: WebView? = null
     private val initMutex = Mutex()
+    private val generateMutex = Mutex()
     private var pageReady: CompletableDeferred<Unit>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -113,7 +114,7 @@ class PddAntiContent(private val context: Context) {
         }
     }
 
-    suspend fun generate(): String {
+    suspend fun generate(): String = generateMutex.withLock {
         val result = withTimeoutOrNull(20_000L) {
             ensureWebView()
             pageReady?.await()
@@ -134,6 +135,6 @@ class PddAntiContent(private val context: Context) {
             if (lastErr.isNotBlank()) throw PickupError.Parse(PickupSource.PDD, "anti-content 生成失败：$lastErr")
             throw PickupError.Parse(PickupSource.PDD, "anti-content 生成超时")
         }
-        return result ?: throw PickupError.Parse(PickupSource.PDD, "anti-content 生成超时（20s）")
+        result ?: throw PickupError.Parse(PickupSource.PDD, "anti-content 生成超时（20s）")
     }
 }

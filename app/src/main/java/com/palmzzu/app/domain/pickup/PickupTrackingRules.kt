@@ -47,9 +47,10 @@ object PickupTrackingRules {
     fun isPickedUpTransitText(text: String?): Boolean {
         val t = text?.trim().orEmpty()
         if (t.isEmpty()) return false
-        // 未完成态优先排除：这些文案里也含「取件」二字
-        if (t.contains("请凭") || t.contains("及时取件") || t.contains("待取件") ||
-            t.contains("取件码") || t.contains("前往取件") || t.contains("超时")
+        // 未完成态优先排除：这些文案里也含「取件 / 签收」二字
+        if (t.contains("请凭") || t.contains("及时取件") || t.contains("待取") || t.contains("待提") ||
+            t.contains("待领") || t.contains("待签收") || t.contains("未签收") || t.contains("未取") ||
+            t.contains("取件码") || t.contains("取货码") || t.contains("前往取件") || t.contains("超时")
         ) {
             return false
         }
@@ -61,6 +62,26 @@ object PickupTrackingRules {
      * 结合物流轨迹修正订单件状态：仅当当前为 [PickupUiStatus.IN_TRANSIT] 且任一轨迹命中
      * 「完成取件」时提升为 [PickupUiStatus.PICKED]，其余原样返回。
      */
+    /**
+     * 状态文案是否明确表示「已签收 / 已取件」。
+     *
+     * 先排除「待签收 / 未签收 / 待取件」等未完成词——它们同样包含「签收」「取件」子串，
+     * 直接 `contains("签收")` 会把驿站待取件误判成已签收。
+     */
+    fun isPickedStatusText(text: String?): Boolean {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return false
+        if (t.contains("待签收") || t.contains("未签收") || t.contains("待取") || t.contains("待提") ||
+            t.contains("待领") || t.contains("未取") || t.contains("请凭") || t.contains("取件码") ||
+            t.contains("取货码") || t.contains("前往取") || t.contains("未完成")
+        ) {
+            return false
+        }
+        return t.contains("已签收") || t.contains("签收成功") || t.contains("已取件") ||
+            t.contains("已取货") || t.contains("已提货") || t.contains("取件完成") ||
+            t.contains("完成取件") || t.contains("取件成功") || t.contains("已完成")
+    }
+
     fun pickupStatusFromTransit(
         current: PickupUiStatus,
         trackDescriptions: List<String?>,

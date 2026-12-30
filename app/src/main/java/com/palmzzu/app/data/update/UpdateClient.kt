@@ -1,5 +1,7 @@
 package com.palmzzu.app.data.update
 
+import com.palmzzu.app.core.RawReleaseNote
+import com.palmzzu.app.core.ReleaseNotes
 import com.palmzzu.app.core.UpdateEndpoints
 import com.palmzzu.app.domain.AppRelease
 import com.palmzzu.app.domain.UpdateDownload
@@ -84,6 +86,20 @@ object UpdateClient {
             if (!response.isSuccessful) return null
             val body = response.body?.string()?.takeIf { it.isNotBlank() } ?: return null
             UpdateParsers.parseGithubRelease(body)
+        }
+    }
+
+    /** 「更新公告」页用：拉 GitHub 最近 10 条正式 Release 原始条目，失败返回空列表。 */
+    fun fetchRecentReleasesRaw(): List<RawReleaseNote> {
+        val request = Request.Builder()
+            .url(UpdateEndpoints.GITHUB_RELEASES_LIST_API)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        return http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return emptyList()
+            val body = response.body?.string()?.takeIf { it.isNotBlank() } ?: return emptyList()
+            ReleaseNotes.parseGithubRawReleases(body)
         }
     }
 

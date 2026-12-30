@@ -33,12 +33,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.LocalShipping
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -146,6 +148,7 @@ import com.palmzzu.app.ui.schedule.rememberScheduleBackground
 import com.palmzzu.app.ui.today.TodayScreen
 import com.palmzzu.app.ui.todo.TodoScreen
 import com.palmzzu.app.ui.update.AppUpdateDialog
+import com.palmzzu.app.ui.update.ReleaseNotesScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -185,6 +188,8 @@ enum class Destination(
      * 它是内嵌的雨课堂/学习通网页，用 tab 承载是为了"随时能回去提交"。
      */
     HOMEWORK("homework_upload", "作业系统", Icons.Filled.Assignment, Icons.Filled.Assignment),
+    /** 可选底栏 tab：默认关（外观设置开启后插在「流水」与「更多」之间） */
+    PICKUP(AppRoutes.PICKUP, "快递", Icons.Filled.LocalShipping, Icons.Outlined.LocalShipping),
     CAMPUS(AppRoutes.CAMPUS, "更多", Icons.Filled.Apps, Icons.Outlined.Apps),
 }
 
@@ -209,6 +214,7 @@ private const val ROUTE_LIBRARY = "library_web"
 private const val ROUTE_LIB_RECORDS = "library_records"
 private const val ROUTE_HOMEWORK = "homework_upload"
 private const val ROUTE_ABOUT = "about"
+private const val ROUTE_RELEASE_NOTES = "release_notes"
 private const val ROUTE_SPONSOR = "sponsor"
 private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_WIDGET_SETTINGS = "widget_settings"
@@ -276,16 +282,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
     // 底栏第三格三态：记录（默认，和 0.36.x 一致）/ 资讯雷达 / 隐藏。
     // 隐藏时收成四格（首页 / 课表 / 流水 / 更多），四格均匀排布；选中哪一格由下面的 currentRoute 判定。
     // 「流水」固定占第 4 格，不参与这套设置，这样「第三格」的说法和设置页文案都不用改。
-    // 底栏固定五格：首页 / 课表 / 作业系统 / 流水 / 更多。
-    // 「学习记录」不再占格，改从首页右上角进入（FOCUS_FROM_MORE 那条压栈路由）；
-    // 「作业系统」占正中一格 —— 提交作业是高频动作，埋在「更多」里要多点两层。
-    val dockDestinations = listOf(
-        Destination.TODAY,
-        Destination.SCHEDULE,
-        Destination.HOMEWORK,
-        Destination.LIUSHUI,
-        Destination.CAMPUS,
-    )
+    // 底栏默认五格：首页 / 课表 / 作业系统 / 流水 / 更多。
+    // 外观设置开启「底部导航栏显示快递」后变为六格：快递插在「流水」和「更多」之间。
+    val dockDestinations = buildList {
+        add(Destination.TODAY)
+        add(Destination.SCHEDULE)
+        add(Destination.HOMEWORK)
+        add(Destination.LIUSHUI)
+        if (prefs.dockPickupEnabled) add(Destination.PICKUP)
+        add(Destination.CAMPUS)
+    }
     // 资讯雷达是 tab，但文章详情是全屏页：详情打开时隐藏 dock，否则会压在正文上。
     // 状态放在 NavHost 外面，才能参与 showBottomBar 的计算。
     var newsDetailArticle by remember { mutableStateOf<NewsArticle?>(null) }
@@ -559,6 +565,7 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onOpenPickup = { navController.navigate(ROUTE_PICKUP) },
                         onOpenAiProvider = { navController.navigate(ROUTE_AI_PROVIDER) },
                         onOpenAbout = { navController.navigate(ROUTE_ABOUT) },
+                        onOpenReleaseNotes = { navController.navigate(ROUTE_RELEASE_NOTES) },
                         onOpenSponsor = { navController.navigate(ROUTE_SPONSOR) },
                         onOpenAppearance = { navController.navigate(ROUTE_APPEARANCE) },
                         onOpenWidgetSettings = { navController.navigate(ROUTE_WIDGET_SETTINGS) },
@@ -602,6 +609,9 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                 }
                 composable(ROUTE_ABOUT) {
                     AboutScreen(onBack = { navController.popBackStack() })
+                }
+                composable(ROUTE_RELEASE_NOTES) {
+                    ReleaseNotesScreen(onBack = { navController.popBackStack() })
                 }
                 composable(ROUTE_SPONSOR) {
                     SponsorScreen(onBack = { navController.popBackStack() })
@@ -746,14 +756,16 @@ fun AppNav(initialRoute: String? = null, routeToken: Int = 0, pickupHighlightId:
                         onOpenAiSettings = { navController.navigate(ROUTE_AI_PROVIDER) },
                     )
                 }
-                // 快递取件（首页组件卡片 / 更多页入口 / 新到包裹通知深链都落这里）
+                // 快递取件：默认是子页（更多页/首页卡片/通知深链进入，带返回箭头、不显示底栏）；
+                // 外观设置开启底栏「快递」后同一路由兼作底栏 tab（无返回箭头、点亮快递格、留出 dock 底部余量）。
                 composable(ROUTE_PICKUP) {
                     PickupScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = { if (!navController.popBackStack()) switchTab(Destination.TODAY.route) },
                         onOpenAddresses = { navController.navigate(ROUTE_PICKUP_ADDRESSES) },
                         onOpenAccounts = { navController.navigate(ROUTE_PICKUP_ACCOUNTS) },
                         onOpenSearch = { navController.navigate(ROUTE_PICKUP_SEARCH) },
                         highlightId = pickupHighlight,
+                        isTab = prefs.dockPickupEnabled,
                     )
                 }
                 composable(ROUTE_PICKUP_ACCOUNTS) {

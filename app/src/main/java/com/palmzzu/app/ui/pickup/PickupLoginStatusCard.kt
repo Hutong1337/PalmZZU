@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,6 +48,8 @@ internal fun PickupLoginStatusCard(
     loaded: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    pddQuickBusy: Boolean = false,
+    onPddQuickRelogin: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(AuiRadius.Card)
@@ -92,8 +95,19 @@ internal fun PickupLoginStatusCard(
                     )
                 }
             }
-        }
-    }
+            if (states[PickupSource.PDD]?.needRelogin == true && onPddQuickRelogin != null) {
+                OutlinedButton(
+                    onClick = onPddQuickRelogin,
+                    enabled = !pddQuickBusy,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (pddQuickBusy) "正在自动收验证码，通常 10 秒内完成…" else "拼多多一键重登（自动读验证码）",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }    }
 }
 
 @Composable

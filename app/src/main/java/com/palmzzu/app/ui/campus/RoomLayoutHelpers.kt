@@ -112,6 +112,46 @@ internal fun snapshotSavedLabel(rooms: Int, fetchedAt: Long): String {
     }
 }
 
+/** 连续相同状态（空闲 / 有课）节次合并成的时间段，供点行明细弹窗展示 */
+internal data class RoomSegment(
+    val firstUnit: Int,
+    val lastUnit: Int,
+    val startTime: String,
+    val endTime: String,
+    val free: Boolean,
+    val lastIndex: Int,
+) {
+    val unitLabel: String
+        get() = if (firstUnit == lastUnit) "第${firstUnit}节" else "第${firstUnit}-${lastUnit}节"
+}
+
+/** 把逐格 occupied 合并为连续时间段（按 periods 顺序，相邻同状态合并） */
+internal fun roomSegments(occupied: List<Boolean>, periods: List<Period>): List<RoomSegment> {
+    val out = ArrayList<RoomSegment>()
+    periods.forEachIndexed { i, p ->
+        val free = occupied.getOrNull(i) == false
+        val prev = out.lastOrNull()
+        if (prev != null && prev.free == free && prev.lastIndex + 1 == i) {
+            out[out.lastIndex] = prev.copy(lastUnit = p.indexNo, endTime = p.endText, lastIndex = i)
+        } else {
+            out += RoomSegment(p.indexNo, p.indexNo, p.startText, p.endText, free, i)
+        }
+    }
+    return out
+}
+
+/** 一行说清今天什么时候能用（弹窗顶部结论） */
+internal fun roomFreeSummary(occupied: List<Boolean>, periods: List<Period>): String {
+    if (periods.isEmpty()) return "暂无节次时间数据"
+    val slots = periods.size
+    val relevant = occupied.take(slots) + List(maxOf(0, slots - occupied.size)) { false }
+    if (relevant.all { !it }) return "全天无课，所有节次均可用"
+    val freeSegs = roomSegments(occupied, periods).filter { it.free }
+    if (freeSegs.isEmpty()) return "今日所有节次均有课"
+    val text = freeSegs.joinToString("；") { "${it.unitLabel} ${it.startTime}–${it.endTime}" }
+    return "空闲时段：$text"
+}
+
 /** 滑到接近底部就请求下一页 */
 internal fun derivedLoadMore(state: LazyListState) = derivedStateOf {
     val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0

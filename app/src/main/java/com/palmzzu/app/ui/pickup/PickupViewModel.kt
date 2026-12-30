@@ -10,6 +10,11 @@ import com.palmzzu.app.domain.pickup.PickupPackage
 import com.palmzzu.app.domain.pickup.PickupSearchOutcome
 import com.palmzzu.app.domain.pickup.PickupSource
 import com.palmzzu.app.domain.pickup.PickupSyncReport
+import com.palmzzu.app.domain.pickup.PddQrCode
+import com.palmzzu.app.domain.pickup.PddQrPollOutcome
+import com.palmzzu.app.domain.pickup.PddQrSession
+import com.palmzzu.app.domain.pickup.PddVerifyPlan
+import com.palmzzu.app.domain.pickup.PddVerifySubmitResult
 import com.palmzzu.app.domain.pickup.PickupUiStatus
 import com.palmzzu.app.domain.pickup.PlatformLoginState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,6 +119,55 @@ class PickupViewModel : ViewModel() {
         }
     }
 
+    val pddAutoReloginEnabled: StateFlow<Boolean> = AppGraph.pickupRepository.pddAutoReloginEnabled
+
+    fun setPddAutoRelogin(enabled: Boolean) {
+        AppGraph.pickupRepository.setPddAutoReloginEnabled(enabled)
+    }
+
+    fun loadRememberedPhone(source: PickupSource, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            onResult(runCatching { AppGraph.pickupRepository.rememberedPhone(source) }.getOrNull())
+        }
+    }
+
+    /** 一键/自动重登：自动发码并在 60s 内从收件箱抓拼多多登录验证码提交。 */
+    fun autoReloginPdd(hasSmsPermission: Boolean, onResult: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            val result = runCatching {
+                AppGraph.pickupRepository.autoReloginPddWithSms(hasSmsPermission, isAutomatic = false)
+            }
+            onResult(result)
+        }
+    }
+
+    suspend fun createPddQrNow(): Result<PddQrCode> =
+        runCatching { AppGraph.pickupRepository.createPddQrCode() }
+
+    suspend fun pollPddQrNow(session: PddQrSession): PddQrPollOutcome =
+        AppGraph.pickupRepository.pollPddQr(session)
+
+    suspend fun preparePddQrVerifyNow(session: PddQrSession): Result<PddVerifyPlan> =
+        runCatching { AppGraph.pickupRepository.preparePddSecondaryVerify(session) }
+
+    suspend fun submitPddVerifySmsNow(session: PddQrSession, code: String): Result<PddVerifySubmitResult> =
+        runCatching { AppGraph.pickupRepository.submitPddVerifySms(session, code) }
+
+    suspend fun submitPddQuizNow(
+        session: PddQrSession,
+        questionId: Int,
+        optionKeys: List<String>,
+    ): Result<PddVerifySubmitResult> =
+        runCatching { AppGraph.pickupRepository.submitPddQuizAnswer(session, questionId, optionKeys) }
+
+    suspend fun openPddQrWebVerifyNow(session: PddQrSession): String =
+        runCatching { AppGraph.pickupRepository.openPddWebVerify(session) }.getOrElse {
+            "https://mobile.yangkeduo.com/psnl_verification.html?from=qr_code_login"
+        }
+
+    suspend fun finishPddQrVerifyNow(session: PddQrSession): Result<PddVerifySubmitResult> =
+        runCatching { AppGraph.pickupRepository.finishPddQrVerify(session) }
+
     /** 安全验证 WebView 完成后回传网页 Cookie 收尾登录 */
     fun completeLoginVerification(
         source: PickupSource,
@@ -191,7 +245,7 @@ class PickupViewModel : ViewModel() {
         val current = packages.value.firstOrNull { it.id == id } ?: return
         viewModelScope.launch {
             AppGraph.pickupRepository.restore(
-                current.copy(status = PickupUiStatus.WAIT_PICKUP, pickedAt = null),
+                current.copy(status = PickupUiStatus.WAIT_PICKUP, pickedAt = null, manualPicked = false),
             )
         }
     }

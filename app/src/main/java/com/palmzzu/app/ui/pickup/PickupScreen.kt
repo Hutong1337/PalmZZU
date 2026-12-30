@@ -121,6 +121,8 @@ fun PickupScreen(
     onOpenAccounts: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     highlightId: String? = null,
+    /** 作为底部导航 tab 打开时不显示返回箭头，并给悬浮 dock 让出底部与按钮空间 */
+    isTab: Boolean = false,
     vm: PickupViewModel = viewModel(),
 ) {
     val packages by vm.packages.collectAsStateWithLifecycle()
@@ -144,6 +146,10 @@ fun PickupScreen(
     var showAddSheet by rememberSaveable { mutableStateOf(false) }
 
     var smsGranted by remember { mutableStateOf(hasSmsPermission(context)) }
+    var pddQuickBusy by remember { mutableStateOf(false) }
+    var pddManualPrefill by remember {
+        mutableStateOf<Triple<String, String?, com.palmzzu.app.domain.pickup.PickupError.NeedsVerification?>?>(null)
+    }
     var listenerEnabled by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
 
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -301,8 +307,8 @@ fun PickupScreen(
             containerColor = Color.Transparent,
             topBar = {
                 AuiTopBar(
-                    title = "快递取件",
-                    onBack = onBack,
+                    title = if (isTab) "快递" else "快递取件",
+                    onBack = if (isTab) null else onBack,
                     actions = {
                         AuiTopBarAction(
                             icon = Icons.Filled.ContactPage,
@@ -326,7 +332,12 @@ fun PickupScreen(
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(
+                    snackbarHostState,
+                    modifier = Modifier.padding(bottom = if (isTab) 84.dp else 0.dp),
+                )
+            },
         ) { padding ->
             Column(
                 modifier = Modifier
@@ -341,7 +352,42 @@ fun PickupScreen(
                     states = loginStates,
                     loaded = authLoaded,
                     onClick = onOpenAccounts,
+                    pddQuickBusy = pddQuickBusy,
+                    onPddQuickRelogin = {
+                        if (!pddQuickBusy) {
+                            pddQuickBusy = true
+                            vm.autoReloginPdd(hasSmsPermission = smsGranted) { r ->
+                                pddQuickBusy = false
+                                val err = r.exceptionOrNull()
+                                when (err) {
+                                    null -> toast("拼多多重登成功")
+                                    is com.palmzzu.app.domain.pickup.PddSmsCodeSentException -> {
+                                        pddManualPrefill = Triple(err.phone, err.message, null)
+                                    }
+                                    is com.palmzzu.app.domain.pickup.PickupError.NeedsVerification -> {
+                                        pddManualPrefill = Triple("", null, err)
+                                    }
+                                    else -> toast(err?.message ?: "自动重登未完成，可去管理页扫码登录")
+                                }
+                            }
+                        }
+                    },
                 )
+
+                pddManualPrefill?.let { (ph, msg, ver) ->
+                    PlatformLoginDialog(
+                        source = com.palmzzu.app.domain.pickup.PickupSource.PDD,
+                        vm = vm,
+                        initialPhone = ph,
+                        initialMessage = msg,
+                        initialVerification = ver,
+                        onDismiss = { pddManualPrefill = null },
+                        onResult = { r ->
+                            pddManualPrefill = null
+                            if (r.isSuccess) toast("拼多多重登成功")
+                        },
+                    )
+                }
 
                 // 摘要卡
                 GlassCard(Modifier.fillMaxWidth()) {
@@ -728,12 +774,8 @@ fun PickupScreen(
                                     onOpen = { detailTarget = pkg },
                                     onOpenDetail = { detailTarget = pkg },
                                     onCopy = {
-                                        val text = pkg.code.ifBlank { pkg.trackingNo.orEmpty() }
-                                        if (copyText(text)) {
-                                            toast(if (pkg.code.isNotBlank()) "已复制取件码" else "已复制单号")
-                                        } else {
-                                            toast("暂无可复制的取件码或单号")
-                                        }
+                                        if (copyText(pkg.trackingNo.orEmpty())) toast("已复制单号")
+                                        else toast("暂无可复制的单号")
                                     },
                                     onMarkPicked = null,
                                     onMarkWaiting = { vm.markWaiting(pkg.id) },
@@ -755,7 +797,7 @@ fun PickupScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 92.dp),
+                        .padding(top = 4.dp, bottom = if (isTab) 150.dp else 92.dp),
                 )
             }
         }
@@ -775,7 +817,7 @@ fun PickupScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 18.dp, bottom = 18.dp),
+                .padding(end = 18.dp, bottom = if (isTab) 96.dp else 18.dp),
         ) {
             Icon(
                 imageVector = Icons.Filled.Add,
@@ -898,8 +940,11 @@ private fun PickupCodeRow(
     val keyword = remember(fullTitle) { PickupTitleRules.keyword(fullTitle) }
     val canExpandTitle = keyword != fullTitle
     var titleExpanded by rememberSaveable(pkg.id) { mutableStateOf(false) }
-    val mainCode = pkg.code.ifBlank { pkg.trackingNo.orEmpty() }
+    // 已签收的包裹隐藏取件码：主行只显示快递单号；待取件才优先展示取件码
+    val mainCode = if (picked) "" else pkg.code.ifBlank { pkg.trackingNo.orEmpty() }
+    val signedTracking = pkg.trackingNo.orEmpty()
     val copyLabel = when {
+        picked -> if (signedTracking.isNotBlank()) "复制单号" else null
         pkg.code.isNotBlank() -> "复制取件码"
         !pkg.trackingNo.isNullOrBlank() -> "复制单号"
         else -> null
@@ -968,7 +1013,21 @@ private fun PickupCodeRow(
                     .clip(CircleShape)
                     .background(sourceDotColor(pkg.source, scheme)),
             )
-            if (mainCode.isNotBlank()) {
+            if (picked) {
+                Text(
+                    text = if (signedTracking.isNotBlank()) "快递单号 $signedTracking" else "暂无快递单号",
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = if (signedTracking.isNotBlank()) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            } else if (mainCode.isNotBlank()) {
                 Text(
                     text = mainCode,
                     style = TextStyle(
@@ -1071,7 +1130,7 @@ private fun PickupCodeRow(
             )
         }
         // 底部：仅展示快递公司单号（平台订单号不展示）
-        pkg.trackingNo?.takeIf { it.isNotBlank() && it != mainCode }?.let { trackingNo ->
+        pkg.trackingNo?.takeIf { !picked && it.isNotBlank() && it != mainCode }?.let { trackingNo ->
             Text(
                 text = "快递单号 $trackingNo",
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),

@@ -106,9 +106,10 @@ class TaobaoAdapter : PlatformAdapter {
         val packages = findPackages(item)
         return packages.mapNotNull { pkg ->
             val waybill = pkg.str("waybillNo") ?: pkg.str("mailNo") ?: return@mapNotNull null
-            val pickedFlag = pkg.str("pickedWaybill").equals("true", ignoreCase = true) ||
-                pkg.str("signTime")?.takeIf { it.isNotBlank() } != null ||
-                pkg.str("pickedTime")?.takeIf { it.isNotBlank() } != null
+            val st = pkg.str("status")
+            val pickedFlag = (st != null && st != "3") ||
+                pkg.str("signTime")?.isNotBlank() == true ||
+                pkg.str("pickedTime")?.isNotBlank() == true
             val arrived = parseTime(pkg.str("collectionTime") ?: pkg.str("inStoreTime") ?: pkg.str("arriveTime"))
                 ?: System.currentTimeMillis()
             val cp = pkg.str("upCpCode")
@@ -419,9 +420,7 @@ class TaobaoAdapter : PlatformAdapter {
         }.toString()
         val data = mtop.request(credential, API_MULTI_ONE_SEARCH, "1.0", body)
         val found = findWaybill(data, waybill) ?: return null
-        val picked = found.str("status") == "3" ||
-            found.str("pickedWaybill").equals("true", ignoreCase = true) ||
-            found.str("signTime")?.isNotBlank() == true
+        val picked = isMultiOneSearchPicked(found)
         return StationLookup(
             code = codeOf(found.str("pickupCode")),
             station = found.str("stationName"),
@@ -552,8 +551,8 @@ class TaobaoAdapter : PlatformAdapter {
         val found = findWaybill(data, trackingNo)
             ?: throw PickupError.Parse(PickupSource.TAOBAO, "未查询到该运单")
         val status = when {
-            found.str("status") == "3" || found.str("pickedWaybill") == "true" -> "已签收"
-            found.str("signTime")?.isNotBlank() == true -> "已签收"
+            isMultiOneSearchPicked(found) -> "已签收"
+            found.str("status") == "3" -> "待取件"
             else -> found.str("statusDesc") ?: "运输中"
         }
         val desc = found.str("stationName") ?: found.str("stationAddress")
@@ -602,4 +601,19 @@ class TaobaoAdapter : PlatformAdapter {
         const val MAX_TRANSIT_PER_SYNC = 8
         const val PICKED_ORDER_KEEP_MS = 30L * 24 * 60 * 60 * 1000
     }
+}
+
+/**
+ * multiOneSearch 已取判定（MaShangQu-APP 双样本实测 + yike-ntu-kebiao 交叉验证）：
+ * - status="3" = 在站待取（绝不是已签收）；"4" = 已取出库；
+ * - signTime / pickedTime 非空可兜底判已取；pickedWaybill 字段不稳定，仅在 status 缺失时兜底。
+ */
+internal fun isMultiOneSearchPicked(found: JsonObject): Boolean {
+    val status = found.str("status")
+    if (status == "3") return false
+    if (status == "4") return true
+    val hasSignTime = found.str("signTime")?.isNotBlank() == true ||
+        found.str("pickedTime")?.isNotBlank() == true
+    if (hasSignTime) return true
+    return status == null && found.str("pickedWaybill").equals("true", ignoreCase = true)
 }
